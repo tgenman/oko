@@ -58,7 +58,7 @@ See [package layout](package-layout.md) and [application layers](application-lay
 
 Publication status moves through `pending_collection → pending_filtering → pending_summary → ready`, with `filter_out` as a filtering outcome. Job errors and source waits are separate from publication stages. Interrupted running jobs return to pending with a delay during recovery.
 
-A publication is identified by `(platform, external_id)`. Feed/publication membership is many-to-many; publication links represent relationships such as RSS entry → article and Telegram post → Telegraph article. A Telegram album is one publication. Telegram groups, supergroups, and forums are currently unsupported. See [latest publication state](latest-publication.md) and the [glossary](../../GLOSSARY.md).
+A publication is identified by `(platform, external_id)`. A publication belongs to at most one feed (`publications.feed_id`); linked articles have none. Discovery of the same publication by another feed is an explicit error. Publication links represent relationships such as RSS entry → article and Telegram post → Telegraph article. A Telegram album is one publication. Telegram groups, supergroups, and forums are currently unsupported. See [latest publication state](latest-publication.md) and the [glossary](../../GLOSSARY.md).
 
 ## Ownership and concurrency
 
@@ -110,7 +110,7 @@ Oko stores the latest publication state, rather than an immutable history of con
 
 Media downloads stream to a temporary file, flush to disk, move into place, and commit ready state in a short transaction. Ownership and generation checks protect acceptance. Files live under `media/<publication_id>/<media_id>`. Media identity distinguishes an updated locator for the same resource from replacement content. Text remains available when one attachment fails.
 
-Opening or copying preserves material. Filtering can hide it without deleting it. Explicit viewing deletes local publication content and owned media/results; there are no permanent viewed tombstones in the current pipeline. Rediscovery or an explicit history reload can create that publication again. Source unavailability does not itself mean that the user finished reading.
+Opening or copying preserves material. Filtering can hide it without deleting it. Explicit viewing sets `publications.viewed` and keeps content, media, and results; the mark can be undone. Removing a feed sets `feeds.deleted` and hides its publications; adding the source again restores them. Source unavailability does not itself mean that the user finished reading.
 
 Folder completion uses the server's full composition, including hidden and not-yet-loaded material. Oko does not mark messages read in Telegram. See [reading composition](reading-composition.md) and [opened material](opened-material.md).
 

@@ -14,7 +14,7 @@ A reader for RSS, Telegram, and YouTube, with optional AI filtering and summarie
 
 Oko collects publications from sources you choose and organizes them into topic folders. Read saved articles, browse Telegram posts with their media, and turn available YouTube captions into summaries. Your library uses PostgreSQL and a data directory for media; you choose whether and how a model processes it.
 
-The interface follows a simple flow: **folders → cards → material**. Opening a card keeps its content. Explicitly marking it viewed finishes it and deletes its saved content, media, and generated summaries.
+The interface follows a simple flow: **folders → cards → material**. Opening a card keeps its content. Marking it read removes it from the default list but keeps its content, media, and summaries; **Show Read** brings it back.
 
 ## What you can do
 
