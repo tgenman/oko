@@ -61,7 +61,7 @@ groups:
       - alert: OkoBackupMissingOrStale
         expr: oko_backup_last_success_timestamp_seconds == 0 or time() - oko_backup_last_success_timestamp_seconds > 129600 or absent(oko_backup_last_success_timestamp_seconds)
         labels: {severity: critical}
-        annotations: {summary: 'No verified backup completed within 36 hours'}
+        annotations: {summary: 'No backup completed within 36 hours'}
       - alert: OkoBackupFailed
         expr: oko_backup_last_attempt_result{result="error"} == 1
         labels: {severity: critical}

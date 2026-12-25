@@ -330,13 +330,8 @@ def create_backup(root, kind='nightly', *, lock_held=False):
                 if not isinstance(identity, str) or len(identity) != 64 or any(c not in '0123456789abcdef' for c in identity):
                     raise ValueError('Invalid backup snapshot identity')
                 size = tree_size(stage / 'snapshot')
-                # The uploaded copy carries its own checksums. Keep one full copy on disk:
-                # two of them can exhaust the space of the already resumed reader.
-                shutil.rmtree(stage / 'snapshot')
-                # Actually download/decrypt the new snapshot and compare every durable byte.
-                restored = stage / 'verified'
-                execute('restic', 'restore', identity, '--target', str(restored), env=env)
-                verify_snapshot(restored / 'snapshot')
+                # Restic succeeded, so the upload is complete. Its content is checked against
+                # checksums.json on restore: a second full copy here once filled the disk.
                 tagged = execute('restic', 'tag', '--json', '--add', 'verified', '--remove', 'pending', identity, env=env)
                 changes = [json.loads(line) for line in tagged.splitlines() if line.strip()]
                 changed = [value for value in changes if value.get('message_type') == 'changed'

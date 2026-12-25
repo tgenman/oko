@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly verified Oko library backup
+Description=Nightly Oko library backup
 [Timer]
 OnCalendar=*-*-* 03:30:00 UTC
 Persistent=true

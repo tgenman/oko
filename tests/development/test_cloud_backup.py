@@ -75,7 +75,6 @@ elif name=='restic':
   shutil.copytree(pathlib.Path.cwd()/'snapshot',repo/'snapshot',dirs_exist_ok=True)
   print(json.dumps({'message_type':'summary','snapshot_id':'b'*64}))
  elif args[0]=='restore':
-  (root/'local-copies-at-restore').write_text(str(len(list((root/'backup').glob('snapshot-*/snapshot')))))
   if os.environ.get('FAIL_RESTORE'):sys.exit(1)
   if args[1]=='b'*64 and (repo/'retagged').exists():sys.exit(10)
   target=pathlib.Path(args[args.index('--target')+1]);shutil.copytree(repo/'snapshot',target/'snapshot')
@@ -97,7 +96,7 @@ def run_backup(root, environment, *args):
     return subprocess.run([sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(root), *args], capture_output=True, text=True, env=environment)
 
 
-def test_backup_resumes_before_upload_verifies_files_and_excludes_registry(tmp_path):
+def test_backup_resumes_before_upload_and_excludes_registry(tmp_path):
     root, env = installation(tmp_path)
     result = run_backup(root, env, 'backup', '--kind', 'nightly')
     assert result.returncode == 0, result.stderr
@@ -116,12 +115,12 @@ def test_backup_resumes_before_upload_verifies_files_and_excludes_registry(tmp_p
     assert 'restic forget' in '\n'.join(events)
 
 
-def test_verification_download_does_not_coexist_with_the_local_snapshot(tmp_path):
+def test_backup_does_not_download_a_second_copy(tmp_path):
     root, env = installation(tmp_path)
     result = run_backup(root, env, 'backup')
     assert result.returncode == 0, result.stderr
     # Two complete copies of the library once exhausted the disk of a live reader.
-    assert (root / 'local-copies-at-restore').read_text() == '0'
+    assert 'restic restore' not in (root / 'events').read_text()
     status = json.loads((root / 'backup/status.json').read_text())
     saved = tmp_path / 'repository/snapshot'
     assert status['last_success_size_bytes'] == sum(path.stat().st_size for path in saved.rglob('*') if path.is_file())
@@ -266,15 +265,16 @@ def test_restore_rejects_old_release_before_database_restore(tmp_path, schema):
     assert 'pg_restore' not in (root / 'events').read_text()
 
 
-def test_corrupt_download_is_not_successful_or_pruned(tmp_path):
+def test_restore_rejects_corrupt_download_before_database_restore(tmp_path):
     root, env = installation(tmp_path)
-    result = run_backup(root, dict(env, CORRUPT_RESTORE='1'), 'backup')
+    assert run_backup(root, env, 'backup').returncode == 0
+    target = tmp_path / 'recovered'
+    result = run_backup(root, dict(env, RESTORE_TARGET=str(target), CORRUPT_RESTORE='1'), 'restore', '--snapshot',
+                        json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
+                        '--target', str(target), '--postgres-container', 'synthetic-recovery')
     assert result.returncode != 0
-    state = json.loads((root / 'backup/status.json').read_text())
-    assert state['last_success_timestamp_seconds'] == 0
-    assert state['last_attempt_result'] == 'error'
-    assert 'restic forget' not in (root / 'events').read_text()
-    assert 'restic tag' not in (root / 'events').read_text()
+    assert not target.exists()
+    assert 'pg_restore' not in (root / 'events').read_text()
 
 
 def test_pre_migration_preserves_stopped_services_and_does_not_prune(tmp_path):

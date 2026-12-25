@@ -196,7 +196,7 @@ def test_failed_release_never_reports_success_or_restores_database(machine, fail
         assert receipt['success'] is False and receipt['rolled_back'] is True
 
 
-def test_pre_migration_backup_is_verified_before_schema_change(machine):
+def test_pre_migration_backup_is_uploaded_before_schema_change(machine):
     root, manifest, env = machine
     manifest.write_text(json.dumps(release(NEW, schema=4)))
     env['TARGET_SCHEMA'] = '4'
