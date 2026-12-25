@@ -131,5 +131,9 @@ def test_preview_failure_reason_lives_in_job_and_not_publication_content(tmp_pat
             job=db.execute("SELECT status,reason_code,reason_message FROM jobs WHERE kind='fetch' AND item=%s",(item,)).fetchone()
         manifest=content.get('extra',{}).get('_reader',{}).get('source_manifest',{})
         assert not {'preview_fragment','preview_error','post_web_unavailable'} & manifest.keys()
-        assert job['status']=='unavailable' and job['reason_code']=='post-web-unavailable'
+        assert job['status']=='unavailable' and job['reason_code']=='post-preview-failed'
         assert 'фрагмент' in job['reason_message']
+        # A failed request is not the same as a post published only in Telegram.
+        assert client.get('/api/v3/status/details').json()['problems']['count']==1
+        source=client.get('/api/v3/collection-status').json()['sources'][0]
+        assert source['state']=='error' and source['error_count']==1

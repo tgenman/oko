@@ -22,7 +22,7 @@ def assert_not_reported(client):
     assert source['state'] == 'complete' and source['error_count'] == 0 and source['operation'] is None
     details = client.get('/api/v3/collection-status/'+source['feed_id']).json()
     assert details['operations'] == []
-    assert not details['last_error'] or details['last_error']['resolved']
+    assert details['last_error'] is None
 
 
 def test_other_failures_next_to_a_telegram_only_post_are_still_reported(tmp_path):
@@ -84,6 +84,12 @@ def test_whole_post_restriction_is_saved_as_unavailable_without_ai(tmp_path):
         assert cards[0]['title'] == 'Пост доступен только в Telegram'
         assert not any(job['operation'] in ('filter','theses') and job['status'] in ('pending','running') for job in material['jobs'])
         assert codex.inputs == []
+        # Earlier releases saved the same outcome as an unresolved source error.
+        with database(tmp_path) as db:
+            db.execute("UPDATE jobs SET collection_attempt=jsonb_set(collection_attempt,'{last_error,resolved}','false') WHERE reason_code='post-web-unavailable'")
+            db.execute("UPDATE feeds SET last_collection_result=jsonb_set(last_collection_result,'{last_error,resolved}','false')")
+            assert db.execute("SELECT last_collection_result #>> '{last_error,resolved}' FROM feeds").fetchone()[0] == 'false'
+        assert_not_reported(client)
         baseline = len(fetches)
         client.post('/api/v3/collect'); settled(client)
         assert len(fetches) == baseline
