@@ -75,6 +75,7 @@ elif name=='restic':
   shutil.copytree(pathlib.Path.cwd()/'snapshot',repo/'snapshot',dirs_exist_ok=True)
   print(json.dumps({'message_type':'summary','snapshot_id':'b'*64}))
  elif args[0]=='restore':
+  (root/'local-copies-at-restore').write_text(str(len(list((root/'backup').glob('snapshot-*/snapshot')))))
   if os.environ.get('FAIL_RESTORE'):sys.exit(1)
   if args[1]=='b'*64 and (repo/'retagged').exists():sys.exit(10)
   target=pathlib.Path(args[args.index('--target')+1]);shutil.copytree(repo/'snapshot',target/'snapshot')
@@ -113,6 +114,58 @@ def test_backup_resumes_before_upload_verifies_files_and_excludes_registry(tmp_p
     assert (saved / 'checksums.json').is_file()
     assert 'verified' in next(line for line in events if line.startswith('restic tag'))
     assert 'restic forget' in '\n'.join(events)
+
+
+def test_verification_download_does_not_coexist_with_the_local_snapshot(tmp_path):
+    root, env = installation(tmp_path)
+    result = run_backup(root, env, 'backup')
+    assert result.returncode == 0, result.stderr
+    # Two complete copies of the library once exhausted the disk of a live reader.
+    assert (root / 'local-copies-at-restore').read_text() == '0'
+    status = json.loads((root / 'backup/status.json').read_text())
+    saved = tmp_path / 'repository/snapshot'
+    assert status['last_success_size_bytes'] == sum(path.stat().st_size for path in saved.rglob('*') if path.is_file())
+
+
+def test_insufficient_space_fails_before_stopping_services(tmp_path):
+    root, env = installation(tmp_path)
+    (root / 'backup/status.json').write_text(json.dumps(dict(last_success_timestamp_seconds=123, last_success_size_bytes=456)))
+    # A sparse file has a huge copy size without occupying the test machine.
+    with (root / 'data/media/huge.bin').open('wb') as output:
+        output.truncate(8 * 1024 ** 4)
+    result = run_backup(root, env, 'backup')
+    assert result.returncode != 0
+    assert 'InsufficientSpace' in result.stderr
+    state = json.loads((root / 'backup/status.json').read_text())
+    assert state['last_attempt_result'] == 'error'
+    assert state['error_class'] == 'InsufficientSpace'
+    assert state['last_success_timestamp_seconds'] == 123
+    events = (root / 'events').read_text() if (root / 'events').exists() else ''
+    assert ' stop ' not in events and 'pg_dump' not in events and 'restic' not in events
+
+
+def test_size_estimate_tolerates_files_removed_by_the_live_reader(tmp_path, monkeypatch):
+    from importlib.util import module_from_spec, spec_from_file_location
+    spec = spec_from_file_location('cloud_backup', ROOT / 'deployment/backup.py')
+    backup = module_from_spec(spec)
+    spec.loader.exec_module(backup)
+    (tmp_path / 'kept').write_bytes(b'12345')
+    scan = os.scandir
+
+    class Vanished:
+        name, path = 'gone', str(tmp_path / 'gone')
+        def is_dir(self, **_): return False
+        def stat(self, **_): raise FileNotFoundError(self.path)
+
+    class Scan:
+        def __init__(self, path): self.entries = scan(path)
+        def __enter__(self): return iter([Vanished(), *self.entries])
+        def __exit__(self, *_): self.entries.close()
+
+    monkeypatch.setattr(backup.os, 'scandir', Scan)
+    assert backup.tree_size(tmp_path) == 5
+    monkeypatch.undo()
+    assert backup.tree_size(tmp_path / 'missing') == 0
 
 
 def test_failed_upload_preserves_last_success_and_never_prunes(tmp_path):
@@ -283,6 +336,7 @@ def test_sigkill_during_dump_can_recover_original_services_from_durable_receipt(
             time.sleep(.02)
         assert (root / 'running').read_text() == 'no'
         assert (root / 'backup/resume.json').is_file()
+        assert list((root / 'backup').glob('snapshot-*'))
     finally:
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate(timeout=5)
@@ -290,3 +344,4 @@ def test_sigkill_during_dump_can_recover_original_services_from_durable_receipt(
     assert result.returncode == 0, result.stderr
     assert (root / 'running').read_text() == 'yes'
     assert not (root / 'backup/resume.json').exists()
+    assert not list((root / 'backup').glob('snapshot-*'))

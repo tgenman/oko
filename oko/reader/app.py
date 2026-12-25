@@ -62,7 +62,8 @@ def create_app(root: Path, *, source: FeedAdapter | None = None, token: str | No
         raise ValueError('Lifetime durations must be finite and positive')
     token = token or secrets.token_urlsafe(32)
     instance_id = secrets.token_hex(16)
-    runtime = Host(root, source, clock, fault, shutdown, source_feed, rss_enabled, rss_transport, ai_transport, codex_client, youtube_captions, youtube_history, wall_clock, database_url)
+    runtime = Host(root, source, clock, fault, shutdown, source_feed, rss_enabled, rss_transport, ai_transport, codex_client, youtube_captions, youtube_history, wall_clock, database_url,
+                   supervised=persistent)
     application = ReaderApplication(runtime.execution, runtime.jobs, clock=clock, wall_clock=wall_clock,
         sources=runtime.collection._sources, sync_sources=runtime.collection._sync_sources,
         interval_changed=lambda value: setattr(runtime.collection, '_collection_interval', value),

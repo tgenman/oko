@@ -16,6 +16,15 @@ import subprocess
 import sys
 
 ROOT = Path('/srv/oko')
+# Left for the live PostgreSQL, its dump, logs and the Restic cache during a backup.
+SPACE_RESERVE = 3 * 1024 ** 3
+# Process state, staging and private log files are not durable library state.
+EXCLUDED_DATA = {'runtime.json', 'runtime.tmp', 'instance.lock', 'access.lock', 'staging',
+                 'launcher.log', 'debug.json', '.DS_Store'}
+
+
+class InsufficientSpace(RuntimeError):
+    pass
 
 
 def private_file(path):
@@ -113,6 +122,39 @@ def safe_copy(source, target, excluded=()):
                 safe_copy(child, target / child.name)
     else:
         raise ValueError('Backup source must be a regular file or directory')
+
+
+def tree_size(root, excluded=()):
+    """Measure a possibly live tree: the reader may remove entries during the walk."""
+    total = 0
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.name in excluded:
+                    continue
+                try:
+                    total += (tree_size(entry.path) if entry.is_dir(follow_symlinks=False)
+                              else entry.stat(follow_symlinks=False).st_size)
+                except FileNotFoundError:
+                    continue
+    except FileNotFoundError:
+        pass
+    return total
+
+
+def remove_stale_snapshots(root):
+    """Caller owns the lock, so any staging directory was left by a killed backup."""
+    for path in (root / 'backup').glob('snapshot-*'):
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+
+
+def require_space(root):
+    """Refuse before any downtime: a full disk also breaks the live reader and database."""
+    required = tree_size(root / 'data', EXCLUDED_DATA) + SPACE_RESERVE
+    available = shutil.disk_usage(root / 'backup').free
+    if available < required:
+        raise InsufficientSpace(f'Backup needs {required} free bytes, only {available} available')
 
 
 def hashes(root):
@@ -230,10 +272,7 @@ def snapshot_locked(root, target):
                     'pg_dump', '-U', 'postgres', '-d', 'oko',
                     '--format=custom', '--no-owner', '--no-acl', stdout=dump)
         (target / 'database.dump').chmod(0o600)
-        # Only durable library state; process state, staging and private log files are excluded.
-        excluded = {'runtime.json', 'runtime.tmp', 'instance.lock', 'access.lock', 'staging',
-                    'launcher.log', 'debug.json', '.DS_Store'}
-        safe_copy(root / 'data', target / 'data', excluded)
+        safe_copy(root / 'data', target / 'data', EXCLUDED_DATA)
         safe_copy(root / 'release.json', target / 'release.json')
         config = json.loads((root / 'backup/config.json').read_text())
         omitted = {'docker', Path(config['password_file']).name, Path(config['credentials_file']).name}
@@ -278,6 +317,8 @@ def create_backup(root, kind='nightly', *, lock_held=False):
         try:
             recover_locked(root)
             env = configuration(root)
+            remove_stale_snapshots(root)
+            require_space(root)
             with tempfile.TemporaryDirectory(prefix='snapshot-', dir=root / 'backup') as stage:
                 stage = Path(stage)
                 pause = snapshot_locked(root, stage / 'snapshot')
@@ -288,11 +329,14 @@ def create_backup(root, kind='nightly', *, lock_held=False):
                 identity = summary['snapshot_id']
                 if not isinstance(identity, str) or len(identity) != 64 or any(c not in '0123456789abcdef' for c in identity):
                     raise ValueError('Invalid backup snapshot identity')
+                size = tree_size(stage / 'snapshot')
+                # The uploaded copy carries its own checksums. Keep one full copy on disk:
+                # two of them can exhaust the space of the already resumed reader.
+                shutil.rmtree(stage / 'snapshot')
                 # Actually download/decrypt the new snapshot and compare every durable byte.
                 restored = stage / 'verified'
                 execute('restic', 'restore', identity, '--target', str(restored), env=env)
                 verify_snapshot(restored / 'snapshot')
-                size = sum(path.stat().st_size for path in (stage / 'snapshot').rglob('*') if path.is_file())
                 tagged = execute('restic', 'tag', '--json', '--add', 'verified', '--remove', 'pending', identity, env=env)
                 changes = [json.loads(line) for line in tagged.splitlines() if line.strip()]
                 changed = [value for value in changes if value.get('message_type') == 'changed'
@@ -405,6 +449,7 @@ def main():
     elif args.command == 'recover':
         with maintenance(args.root):
             recovered = recover_locked(args.root)
+            remove_stale_snapshots(args.root)
             if recovered:
                 state_path = args.root / 'backup/status.json'
                 try:

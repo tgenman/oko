@@ -74,6 +74,15 @@ state. No live PostgreSQL directory, monitoring history,
 Docker registry bearer, Restic recovery password, logs or ephemeral staging is
 copied. Backup files remain root-private before Restic encrypts them.
 
+Before any downtime the command requires free space for one full copy of durable
+reader files plus a 3 GiB reserve for PostgreSQL, its dump, logs and the Restic
+cache. Otherwise the attempt fails with `error_class=InsufficientSpace`: a nightly
+run leaves the services running, and a deployment, which has already stopped them,
+resumes the previous release. Staging left by a killed backup is removed under the
+lock by the next `recover` or `backup`. The local snapshot is removed after upload and before the
+verification download, so both full copies never occupy the disk together: on
+2026-12-24 and 2026-12-25 that overlap filled the disk and broke the reader.
+
 Reader/helper resume in their previous running/stopped state after the immutable
 local snapshot is complete, **before** upload/download/retention. Other maintenance
 continues to wait on the lock. A backup receives `pending` first; after a full
