@@ -67,6 +67,73 @@ test('touch hold opens card, feed and folder menus without selecting them', {tim
   }
 });
 
+test(
+  'releasing a hold keeps menu focus when a frame runs before the touch mouse events',
+  {timeout: 30000},
+  async () => {
+    const r = await reader();
+    try {
+      await r.page.setViewportSize({width: 390, height: 844});
+      await r.start([material('a'), material('b')]);
+      await r.page.bringToFront();
+      const c = await r.page.context().newCDPSession(r.page);
+      await c.send('Emulation.setTouchEmulationEnabled', {enabled: true});
+      const box = (await r.page.locator('[data-card="a"]').boundingBox())!;
+      const point = {x: box.x + 100, y: box.y + box.height / 2};
+      await c.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [point]});
+      await expect(r.page.locator('#news-context-menu')).toBeVisible();
+      await r.page.locator('#all-folders').focus();
+      // Under load a frame may run between pointerup and the mouse events derived
+      // from the same touch; an immediate callback makes that order deterministic.
+      await r.page.evaluate(() => {
+        window.requestAnimationFrame = (callback) => {
+          callback(performance.now());
+          return 0;
+        };
+      });
+      await c.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      await r.page.waitForTimeout(300);
+      await expect(r.page.locator('#news-context-menu [role=menuitem]:not(:disabled)').first()).toBeFocused();
+      expect(r.errors).toEqual([]);
+    } finally {
+      await r.close();
+    }
+  },
+);
+
+test('releasing a hold does not activate the menu item under the finger', {timeout: 30000}, async () => {
+  const r = await reader();
+  try {
+    await r.page.setViewportSize({width: 390, height: 844});
+    await r.start(Array.from({length: 30}, (_, i) => material('item-' + i)));
+    await r.page.bringToFront();
+    const c = await r.page.context().newCDPSession(r.page);
+    await c.send('Emulation.setTouchEmulationEnabled', {enabled: true});
+    // Near the bottom edge the menu is shifted up and opens under the finger.
+    const row = r.page.locator('[data-card="item-6"]');
+    await row.evaluate((el) => el.scrollIntoView({block: 'end'}));
+    const box = (await row.boundingBox())!;
+    const point = {x: 195, y: box.y + box.height / 2};
+    await c.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [point]});
+    const menu = r.page.locator('#news-context-menu');
+    await expect(menu).toBeVisible();
+    await r.page.screenshot({path: artifactPath('mobile-bottom-card-context-menu.png')});
+    expect(
+      await r.page.evaluate(
+        ({x, y}) => !!document.elementFromPoint(x, y)?.closest('#news-context-menu [role=menuitem]:not(:disabled)'),
+        point,
+      ),
+    ).toBe(true);
+    await c.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await r.page.waitForTimeout(300);
+    await expect(menu).toBeVisible();
+    await expect(r.page.locator('#news-read-dialog')).toHaveCount(0);
+    expect(r.errors).toEqual([]);
+  } finally {
+    await r.close();
+  }
+});
+
 test('touch scroll on a card does not open a menu', {timeout: 30000}, async () => {
   const r = await reader();
   try {
