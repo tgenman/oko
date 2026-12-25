@@ -10,15 +10,28 @@ from tests.support.codex import CodexService
 
 class Models(CodexService):
     async def catalog(self):
-        return [dict(model='test-small', display_name='Small', default=True,
-                     reasoning_efforts=['low', 'high'], default_reasoning_effort='low', fast_supported=True),
-                dict(model='test-large', display_name='Large', default=False,
-                     reasoning_efforts=['high'], default_reasoning_effort='high', fast_supported=False)]
+        return [
+            dict(
+                model='test-small',
+                display_name='Small',
+                default=True,
+                reasoning_efforts=['low', 'high'],
+                default_reasoning_effort='low',
+                fast_supported=True,
+            ),
+            dict(
+                model='test-large',
+                display_name='Large',
+                default=False,
+                reasoning_efforts=['high'],
+                default_reasoning_effort='high',
+                fast_supported=False,
+            ),
+        ]
 
 
 def configuration(model='test-small', effort='low', fast=False):
-    return {kind: dict(model=model, reasoning_effort=effort, fast=fast)
-            for kind in ('filter', 'theses')}
+    return {kind: dict(model=model, reasoning_effort=effort, fast=fast) for kind in ('filter', 'theses')}
 
 
 def test_reader_saves_independent_execution_choices_and_restores_them(tmp_path):
@@ -36,31 +49,46 @@ def test_reader_saves_independent_execution_choices_and_restores_them(tmp_path):
 
 def test_invalid_choices_and_catalog_failure_preserve_saved_settings(tmp_path):
     from oko.processing.contracts import ProcessingError
+
     class Broken(Models):
-        failed=False
+        failed = False
+
         async def catalog(self):
             if self.failed:
                 raise ProcessingError('Каталог недоступен')
             return await super().catalog()
-    service=Broken()
-    with TestClient(create_app(tmp_path,token='test',codex_client=service),headers=HEADERS) as client:
+
+    service = Broken()
+    with TestClient(create_app(tmp_path, token='test', codex_client=service), headers=HEADERS) as client:
         presence(client, 'reader')
-        initial=configuration()
-        assert client.put('/api/v3/processors/codex',json=initial).status_code==200
-        for model, effort, fast in [('unknown','low',False),('test-large','low',False),('test-large','high',True)]:
-            assert client.put('/api/v3/processors/codex',json=configuration(model,effort,fast)).status_code==400
-            assert client.get('/api/v3/processors/codex').json()['configuration']==initial
-        service.failed=True
-        assert client.get('/api/v3/processors/codex/models').status_code==503
-        assert client.put('/api/v3/processors/codex',json=configuration('test-large','high')).status_code==503
-        assert client.get('/api/v3/processors/codex').json()['configuration']==initial
+        initial = configuration()
+        assert client.put('/api/v3/processors/codex', json=initial).status_code == 200
+        for model, effort, fast in [
+            ('unknown', 'low', False),
+            ('test-large', 'low', False),
+            ('test-large', 'high', True),
+        ]:
+            assert client.put('/api/v3/processors/codex', json=configuration(model, effort, fast)).status_code == 400
+            assert client.get('/api/v3/processors/codex').json()['configuration'] == initial
+        service.failed = True
+        assert client.get('/api/v3/processors/codex/models').status_code == 503
+        assert client.put('/api/v3/processors/codex', json=configuration('test-large', 'high')).status_code == 503
+        assert client.get('/api/v3/processors/codex').json()['configuration'] == initial
 
 
 def load_materials(client):
     from tests.support.reader import wait_for
+
     client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
     presence(client, 'reader')
-    cards = wait_for(client, lambda: (cards if len(cards := read_all_cards(client, '/api/v3/cards')) == 3 and all(not c['loading'] for c in cards) else None))
+    cards = wait_for(
+        client,
+        lambda: (
+            cards
+            if len(cards := read_all_cards(client, '/api/v3/cards')) == 3 and all(not c['loading'] for c in cards)
+            else None
+        ),
+    )
     return cards[0]['id']
 
 
@@ -68,30 +96,45 @@ def test_delayed_theses_finish_with_old_choice_after_settings_save(tmp_path):
     import asyncio, json, threading
     from tests.support.synthetic_source import SyntheticSource
     from tests.support.reader import wait_for
+
     entered, released = threading.Event(), threading.Event()
-    entered_items=[]
+    entered_items = []
+
     class Held(Models):
         async def complete(self, prompt, schema, directory, choice):
             self.inputs.append(choice.model)
-            entered_items.append(json.loads(prompt.split('\n',1)[1])['sources'][0]['id'])
+            entered_items.append(json.loads(prompt.split('\n', 1)[1])['sources'][0]['id'])
             entered.set()
             while not released.is_set():
-                await asyncio.sleep(.01)
-            source = json.loads(prompt.split('\n',1)[1])['sources'][0]
-            return json.dumps({'points':[{'text':choice.model,'sources':[{'id':source['id'],'url':source['url']}]}]})
+                await asyncio.sleep(0.01)
+            source = json.loads(prompt.split('\n', 1)[1])['sources'][0]
+            return json.dumps(
+                {'points': [{'text': choice.model, 'sources': [{'id': source['id'], 'url': source['url']}]}]}
+            )
+
     service = Held()
-    with TestClient(create_app(tmp_path,token='test',source=SyntheticSource(),codex_client=service),headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', source=SyntheticSource(), codex_client=service), headers=HEADERS
+    ) as client:
         item = load_materials(client)
-        client.put('/api/v3/processors/codex',json=configuration())
-        client.patch('/api/v3/feeds/fixture',json={'public_ai':True})
-        client.patch('/api/v3/settings/oko/global',json={'theses':True})
+        client.put('/api/v3/processors/codex', json=configuration())
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         assert entered.wait(2)
-        item=entered_items[0]  # Assert provenance for the request actually held by the fixture.
+        item = entered_items[0]  # Assert provenance for the request actually held by the fixture.
         try:
-            assert client.put('/api/v3/processors/codex',json=configuration('test-large','high')).status_code==200
+            assert client.put('/api/v3/processors/codex', json=configuration('test-large', 'high')).status_code == 200
         finally:
             released.set()
-        material = wait_for(client,lambda: (m if summary(m:=client.get('/api/v3/publication/'+item).json()) else None))
-        assert material['processing_metadata']['summary']['model']=='test-small'
-        wait_for(client,lambda: all(summary(client.get('/api/v3/publication/'+c['id']).json()) for c in read_all_cards(client, '/api/v3/cards')))
-        assert service.inputs[0]=='test-small' and service.inputs[1:]==['test-large','test-large']
+        material = wait_for(
+            client, lambda: m if summary(m := client.get('/api/v3/publication/' + item).json()) else None
+        )
+        assert material['processing_metadata']['summary']['model'] == 'test-small'
+        wait_for(
+            client,
+            lambda: all(
+                summary(client.get('/api/v3/publication/' + c['id']).json())
+                for c in read_all_cards(client, '/api/v3/cards')
+            ),
+        )
+        assert service.inputs[0] == 'test-small' and service.inputs[1:] == ['test-large', 'test-large']

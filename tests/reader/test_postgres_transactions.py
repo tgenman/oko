@@ -1,4 +1,5 @@
 """Repository transaction ownership against real PostgreSQL and independent readers."""
+
 from tests.support.storage_action import storage_action
 from tests.support.publications import body_text
 from tests.support.cards import read_all_cards
@@ -20,6 +21,7 @@ def database(postgres_url):
             yield db
         finally:
             db.close()
+
     yield connect
 
 
@@ -32,11 +34,13 @@ def test_one_commit_publishes_data_and_callbacks_to_an_independent_reader(databa
             writer.execute("INSERT INTO state VALUES ('test','saved')")
             with writer:
                 writer.execute("INSERT INTO jobs(kind,item) VALUES ('fetch','article')")
-            writer.after_commit(lambda: callbacks.append(reader.execute("SELECT value FROM state WHERE key='test'").fetchone()[0]))
+            writer.after_commit(
+                lambda: callbacks.append(reader.execute("SELECT value FROM state WHERE key='test'").fetchone()[0])
+            )
             assert reader.execute("SELECT 1 FROM state WHERE key='test'").fetchone() is None
             assert callbacks == []
         assert callbacks == ['saved']
-        assert dict(reader.execute("SELECT kind,item FROM jobs").fetchone()) == {'kind': 'fetch', 'item': 'article'}
+        assert dict(reader.execute('SELECT kind,item FROM jobs').fetchone()) == {'kind': 'fetch', 'item': 'article'}
         assert not reader.in_transaction
 
 
@@ -61,8 +65,10 @@ def test_caught_inner_failure_aborts_every_write_and_drops_callbacks(database):
 
 def test_projection_failure_rolls_back_data_and_jobs(database):
     with database() as db:
+
         def fail():
             raise RuntimeError('projection failure')
+
         db.before_commit = fail
         with pytest.raises(RuntimeError, match='projection failure'), transaction(db):
             db.execute("INSERT INTO state VALUES ('test','uncommitted')")
@@ -84,25 +90,38 @@ def test_reader_http_collection_media_settings_viewed_and_restart(postgres_url, 
     from tests.support.youtube import PNG
 
     fail_delete = [False]
-    offset = [0.]
+    offset = [0.0]
     failed_deletions = []
     requests = []
+
     def fault(point):
         if point == 'before_delete' and fail_delete[0]:
             failed_deletions.append(point)
             raise OSError('synthetic interrupted file cleanup')
+
     def response(request):
         requests.append(request.url.path)
         if request.url.path == '/feed':
             return httpx.Response(200, text=rss())
         if request.url.path == '/image.png':
             return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
-        return httpx.Response(200, text='<html><title>Collected title</title><article><p>Collected text survives restart.</p><img src="https://source.test/image.png"></article></html>')
+        return httpx.Response(
+            200,
+            text='<html><title>Collected title</title><article><p>Collected text survives restart.</p><img src="https://source.test/image.png"></article></html>',
+        )
 
     def app():
-        return create_app(tmp_path, token='test', api_only=True, database_url=postgres_url,
-                          rss_enabled=True, rss_transport=httpx.MockTransport(response), fault=fault,
-                          clock=lambda:time.monotonic()+offset[0],wall_clock=lambda:time.time()+offset[0])
+        return create_app(
+            tmp_path,
+            token='test',
+            api_only=True,
+            database_url=postgres_url,
+            rss_enabled=True,
+            rss_transport=httpx.MockTransport(response),
+            fault=fault,
+            clock=lambda: time.monotonic() + offset[0],
+            wall_clock=lambda: time.time() + offset[0],
+        )
 
     with TestClient(app(), headers=HEADERS) as client:
         assert client.get('/api/v3/status').status_code == 200
@@ -115,7 +134,15 @@ def test_reader_http_collection_media_settings_viewed_and_restart(postgres_url, 
         assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
         card = wait_cards(client)[0]
         item = card['id']
-        material = wait_for(client, lambda: (value if (value := client.get('/api/v3/publication/' + item).json()) and any(media['url'] is not None for media in value['media']) else None))
+        material = wait_for(
+            client,
+            lambda: (
+                value
+                if (value := client.get('/api/v3/publication/' + item).json())
+                and any(media['url'] is not None for media in value['media'])
+                else None
+            ),
+        )
         assert 'Collected text' in body_text(material)
         frame = client.get('/api/v3/navigation')
         assert frame.status_code == 200, frame.text
@@ -160,12 +187,28 @@ def test_reader_role_needs_no_schema_ownership_or_migration_credentials(postgres
     role = 'reader_' + uuid4().hex
     with psycopg.connect(postgres_url, autocommit=True) as admin:
         schema = admin.execute('SELECT current_schema()').fetchone()[0]
-        admin.execute(sql.SQL('CREATE ROLE {} LOGIN PASSWORD {}').format(sql.Identifier(role), sql.Literal('synthetic-reader-only')))
+        admin.execute(
+            sql.SQL('CREATE ROLE {} LOGIN PASSWORD {}').format(
+                sql.Identifier(role), sql.Literal('synthetic-reader-only')
+            )
+        )
         try:
-            admin.execute(sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(schema), sql.Identifier(role)))
-            admin.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA {} TO {}').format(sql.Identifier(schema), sql.Identifier(role)))
-            admin.execute(sql.SQL('REVOKE INSERT,UPDATE,DELETE ON oko_schema_migrations FROM {}').format(sql.Identifier(role)))
-            admin.execute(sql.SQL('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}').format(sql.Identifier(schema), sql.Identifier(role)))
+            admin.execute(
+                sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(schema), sql.Identifier(role))
+            )
+            admin.execute(
+                sql.SQL('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA {} TO {}').format(
+                    sql.Identifier(schema), sql.Identifier(role)
+                )
+            )
+            admin.execute(
+                sql.SQL('REVOKE INSERT,UPDATE,DELETE ON oko_schema_migrations FROM {}').format(sql.Identifier(role))
+            )
+            admin.execute(
+                sql.SQL('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}').format(
+                    sql.Identifier(schema), sql.Identifier(role)
+                )
+            )
             reader_dsn = make_conninfo(postgres_url, user=role, password='synthetic-reader-only')
             store = Store(tmp_path, lambda _: None, database_url=reader_dsn)
             try:
@@ -179,7 +222,17 @@ def test_reader_role_needs_no_schema_ownership_or_migration_credentials(postgres
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     reader.execute('CREATE TABLE reader_cannot_install_schema(id integer)')
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                    migrate(reader, [*MIGRATIONS, Migration(MIGRATIONS[-1].version + 1, 'forbidden', 'CREATE TABLE reader_cannot_migrate(id integer)')])
+                    migrate(
+                        reader,
+                        [
+                            *MIGRATIONS,
+                            Migration(
+                                MIGRATIONS[-1].version + 1,
+                                'forbidden',
+                                'CREATE TABLE reader_cannot_migrate(id integer)',
+                            ),
+                        ],
+                    )
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     reader.execute('DELETE FROM oko_schema_migrations')
         finally:
@@ -189,6 +242,7 @@ def test_reader_role_needs_no_schema_ownership_or_migration_credentials(postgres
 
 def test_one_store_owns_recovery_even_with_a_different_data_root(postgres_url, tmp_path):
     from tests.support.storage import Store
+
     owner = Store(tmp_path / 'owner', lambda _: None, database_url=postgres_url)
     try:
         with pytest.raises(ValueError, match='Another Oko reader'):
@@ -205,6 +259,7 @@ def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_pat
     from tests.support.storage import Store
     from oko.storage.postgres_migrations import migrate
     from oko.storage.postgres_schema import MIGRATIONS
+
     reader = Store(tmp_path, lambda _: None, database_url=postgres_url)
     assert isinstance(reader.db, PostgresConnection)
     backend = reader.db._db.info.backend_pid
@@ -215,19 +270,21 @@ def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_pat
             assert reader.work_enabled() is False
         finally:
             reader.db.close()
-        assert not migrator.execute("SELECT 1 FROM pg_locks WHERE pid=%s AND locktype='advisory'",(backend,)).fetchone()
+        assert not migrator.execute(
+            "SELECT 1 FROM pg_locks WHERE pid=%s AND locktype='advisory'", (backend,)
+        ).fetchone()
         migrate(migrator, MIGRATIONS)
 
 
-def test_close_waits_for_connection_owner_before_releasing_schema(postgres_url,tmp_path):
+def test_close_waits_for_connection_owner_before_releasing_schema(postgres_url, tmp_path):
     import threading
     import psycopg
     from tests.support.storage import Store
     from oko.storage.postgres_migrations import migrate
     from oko.storage.postgres_schema import MIGRATIONS
 
-    reader=Store(tmp_path,lambda _:None,database_url=postgres_url)
-    held,release,closed=threading.Event(),threading.Event(),threading.Event()
+    reader = Store(tmp_path, lambda _: None, database_url=postgres_url)
+    held, release, closed = threading.Event(), threading.Event(), threading.Event()
 
     def use_connection():
         with reader.db.access_lock:
@@ -238,23 +295,24 @@ def test_close_waits_for_connection_owner_before_releasing_schema(postgres_url,t
         reader.db.close()
         closed.set()
 
-    owner=threading.Thread(target=use_connection)
-    closer=threading.Thread(target=close_connection)
+    owner = threading.Thread(target=use_connection)
+    closer = threading.Thread(target=close_connection)
     try:
         owner.start()
         assert held.wait(10)
         closer.start()
-        assert not closed.wait(.2)
-        with psycopg.connect(postgres_url,autocommit=True) as migrator:
-            with pytest.raises(RuntimeError,match='another reader or migration'):
-                migrate(migrator,MIGRATIONS)
+        assert not closed.wait(0.2)
+        with psycopg.connect(postgres_url, autocommit=True) as migrator:
+            with pytest.raises(RuntimeError, match='another reader or migration'):
+                migrate(migrator, MIGRATIONS)
             release.set()
             assert closed.wait(10)
-            migrate(migrator,MIGRATIONS)
+            migrate(migrator, MIGRATIONS)
     finally:
         release.set()
         owner.join(timeout=10)
-        if closer.ident is not None:closer.join(timeout=10)
+        if closer.ident is not None:
+            closer.join(timeout=10)
 
 
 def test_read_snapshot_is_consistent_and_rejects_writes(database):
@@ -277,9 +335,11 @@ def test_read_snapshot_is_consistent_and_rejects_writes(database):
 
 def test_commit_callback_can_open_a_fresh_transaction(database):
     with database() as db:
+
         def after_commit():
             with transaction(db):
                 db.execute("INSERT INTO state VALUES ('nested-callback','saved')")
+
         with transaction(db):
             db.execute("INSERT INTO state VALUES ('outer','saved')")
             db.after_commit(after_commit)

@@ -1,4 +1,5 @@
 """Public deployment CLI with synthetic operating-system executables."""
+
 import json
 import os
 from pathlib import Path
@@ -13,18 +14,33 @@ NEW = 'b' * 40
 
 
 def release(sha, schema=3):
-    return dict(version=1, sha=sha, platform='linux/amd64',
-                image='ghcr.io/tgenman/oko-runtime@sha256:' + sha[0] * 64,
-                helper=dict(release=sha, protocol=1),
-                codex=dict(version='0.164.0', target='x86_64-unknown-linux-musl',
-                           archive_url='https://github.com/openai/codex/releases/download/example/archive.tar.gz',
-                           archive_sha256='c' * 64, binary_sha256='d' * 64, code_mode_host_sha256='e' * 64),
-                schema=dict(minimum=schema, maximum=schema))
+    return dict(
+        version=1,
+        sha=sha,
+        platform='linux/amd64',
+        image='ghcr.io/tgenman/oko-runtime@sha256:' + sha[0] * 64,
+        helper=dict(release=sha, protocol=1),
+        codex=dict(
+            version='0.164.0',
+            target='x86_64-unknown-linux-musl',
+            archive_url='https://github.com/openai/codex/releases/download/example/archive.tar.gz',
+            archive_sha256='c' * 64,
+            binary_sha256='d' * 64,
+            code_mode_host_sha256='e' * 64,
+        ),
+        schema=dict(minimum=schema, maximum=schema),
+    )
 
 
 def invoke(root, *args, env=None, data=None):
-    return subprocess.run([sys.executable, str(ROOT / 'deployment/deploy.py'), '--root', str(root), *args],
-                          input=data, capture_output=True, text=True, env=env, timeout=30)
+    return subprocess.run(
+        [sys.executable, str(ROOT / 'deployment/deploy.py'), '--root', str(root), *args],
+        input=data,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
 
 
 def test_invalid_release_is_rejected_before_any_operating_system_change(tmp_path):
@@ -54,27 +70,50 @@ def machine(tmp_path):
     (root / 'synthetic-state.json').write_text(json.dumps(state))
     (root / 'release.json').write_text(json.dumps(release(OLD)))
     (root / 'system').mkdir()
-    (root / 'system/helper.json').write_text(json.dumps(dict(release=OLD, token_file='/var/lib/oko-codex/bridge-token',
-                                                           scratch_root='/run/oko-codex/jobs', socket_path='/srv/oko/ipc/helper.sock')))
+    (root / 'system/helper.json').write_text(
+        json.dumps(
+            dict(
+                release=OLD,
+                token_file='/var/lib/oko-codex/bridge-token',
+                scratch_root='/run/oko-codex/jobs',
+                socket_path='/srv/oko/ipc/helper.sock',
+            )
+        )
+    )
     (root / 'system/oko-codex.service').write_text('original helper unit')
     (root / 'data/media').mkdir(parents=True)
     (root / 'data/media/image.bin').write_bytes(b'synthetic-persistent-media')
     (root / 'secrets').mkdir()
     for role in ('reader', 'migrator'):
         path = root / 'secrets' / ('database-' + role)
-        path.write_text('postgresql://' + role + ':private-' + role + '-canary@postgres:5432/oko?options=-csearch_path%3Doko,public')
+        path.write_text(
+            'postgresql://' + role + ':private-' + role + '-canary@postgres:5432/oko?options=-csearch_path%3Doko,public'
+        )
         path.chmod(0o600)
     (root / 'backup').mkdir()
-    for name, content in [('password', 'synthetic-backup-key'), ('credentials', 'AWS_ACCESS_KEY_ID=test\nAWS_SECRET_ACCESS_KEY=test\n')]:
+    for name, content in [
+        ('password', 'synthetic-backup-key'),
+        ('credentials', 'AWS_ACCESS_KEY_ID=test\nAWS_SECRET_ACCESS_KEY=test\n'),
+    ]:
         path = root / 'backup' / name
         path.write_text(content)
         path.chmod(0o600)
-    (root / 'backup/config.json').write_text(json.dumps(dict(repository=str(tmp_path / 'repository'),
-        password_file=str(root / 'backup/password'), credentials_file=str(root / 'backup/credentials'))))
+    (root / 'backup/config.json').write_text(
+        json.dumps(
+            dict(
+                repository=str(tmp_path / 'repository'),
+                password_file=str(root / 'backup/password'),
+                credentials_file=str(root / 'backup/credentials'),
+            )
+        )
+    )
     binary = tmp_path / 'bin'
     binary.mkdir()
     program = binary / 'synthetic'
-    program.write_text('#!' + sys.executable + '''
+    program.write_text(
+        '#!'
+        + sys.executable
+        + """
 import json,os,pathlib,shutil,sys
 r=pathlib.Path(os.environ['SYNTH_ROOT']); name=pathlib.Path(sys.argv[0]).name; args=sys.argv[1:]
 state=json.loads((r/'synthetic-state.json').read_text())
@@ -134,14 +173,17 @@ elif name=='restic':
   print(json.dumps({'message_type':'changed','old_snapshot_id':'c'*64,'new_snapshot_id':'d'*64}))
  elif args[0]=='restore':
   target=pathlib.Path(args[args.index('--target')+1]);shutil.copytree(repo/'snapshot',target/'snapshot')
-''')
+"""
+    )
     program.chmod(0o755)
     for name in ('git', 'docker', 'systemctl', 'cat', 'install', 'id', 'getent', 'uv', 'runuser', 'python3', 'restic'):
         (binary / name).symlink_to(program)
     for sha in (OLD, NEW):
         source = root / 'releases' / sha
         (source / 'deployment/systemd').mkdir(parents=True)
-        (source / 'deployment/systemd/oko-codex.service').write_text('Environment=OKO_CODEX_BINARY=/opt/oko/codex/0.164.0/bin/codex\n')
+        (source / 'deployment/systemd/oko-codex.service').write_text(
+            'Environment=OKO_CODEX_BINARY=/opt/oko/codex/0.164.0/bin/codex\n'
+        )
         (source / 'deployment/compose.app.yaml').write_text('name: oko-app\n')
         (source / 'deployment/compose.infra.yaml').write_text('name: oko-infra\n')
         (source / 'oko/processing').mkdir(parents=True)
@@ -205,7 +247,7 @@ def test_pre_migration_backup_is_uploaded_before_schema_change(machine):
     receipt = json.loads(result.stdout)
     assert receipt['schema_version'] == 4 and receipt['migrated'] is True
     assert receipt['backup']['last_attempt_result'] == 'success'
-    assert receipt['backup']['snapshot_id'] == 'd'*64
+    assert receipt['backup']['snapshot_id'] == 'd' * 64
     commands = [json.loads(line) for line in (root / 'commands.jsonl').read_text().splitlines()]
     verified = next(i for i, command in enumerate(commands) if command[:2] == ['restic', 'tag'])
     migration = next(i for i, command in enumerate(commands) if 'oko.storage.postgres_migrations' in command)
@@ -215,9 +257,9 @@ def test_pre_migration_backup_is_uploaded_before_schema_change(machine):
     assert rollback.returncode != 0
     assert 'incompatible database schema' in rollback.stderr
     assert json.loads((root / 'release.json').read_text())['sha'] == NEW
-    state=json.loads((root / 'synthetic-state.json').read_text())
+    state = json.loads((root / 'synthetic-state.json').read_text())
     assert state['reader'] is False and state['helper'] is False
-    assert state['schema']==4
+    assert state['schema'] == 4
 
 
 @pytest.mark.parametrize('failure', ['backup', 'migration'])

@@ -23,6 +23,7 @@ def test_clear_debug_is_authorized_persistent_and_accepts_new_errors(tmp_path):
 def test_debug_captures_background_traceback_and_survives_restart(tmp_path):
     class Broken:
         changes = None
+
         async def discover(self, cursor):
             raise RuntimeError('broken collector test-secret')
 
@@ -38,7 +39,7 @@ def test_debug_captures_background_traceback_and_survives_restart(tmp_path):
             errors = response.json()['groups']
             if errors:
                 break
-            time.sleep(.02)
+            time.sleep(0.02)
         assert 'broken collector' in errors[-1]['message']
         assert 'RuntimeError' in errors[-1]['traceback']
         assert 'discover' in errors[-1]['traceback']
@@ -50,8 +51,14 @@ def test_debug_captures_background_traceback_and_survives_restart(tmp_path):
 
 
 def test_groups_repeat_without_counting_delivery_twice_and_hide_credentials(tmp_path):
-    payload = {'source': 'browser:feed-a', 'message': 'Oops password=private api_key=hiddenkey',
-               'traceback': 'Error at action app.js:42', 'error_type': 'Error', 'location': 'app.js:42', 'event_id': 'one'}
+    payload = {
+        'source': 'browser:feed-a',
+        'message': 'Oops password=private api_key=hiddenkey',
+        'traceback': 'Error at action app.js:42',
+        'error_type': 'Error',
+        'location': 'app.js:42',
+        'event_id': 'one',
+    }
     with TestClient(create_app(tmp_path, token='test-secret'), headers=HEADERS) as client:
         client.post('/api/v3/diagnostics', json=payload)
         client.post('/api/v3/diagnostics', json=payload)
@@ -73,21 +80,26 @@ def test_groups_repeat_without_counting_delivery_twice_and_hide_credentials(tmp_
 
 def test_handled_api_errors_record_once_and_disk_failure_does_not_break_reader(tmp_path):
     app = create_app(tmp_path, token='test-secret')
+
     @app.get('/api/v3/wrapped')
     async def wrapped():
         from oko.diagnostics import record_caught
+
         try:
             raise ValueError('original failure')
         except ValueError as error:
             record_caught('inner')
             raise RuntimeError('outer failure') from error
+
     with TestClient(app, headers=HEADERS) as client:
         client.get('/api/v3/wrapped')
         groups = client.get('/api/v3/diagnostics').json()['groups']
         assert len(groups) == 1 and groups[0]['count'] == 1
         assert groups[0]['message'] == 'original failure'
         assert client.post('/api/v3/feeds/verify', json={'url': ''}).status_code == 422
-        assert client.get('/api/v3/diagnostics').json()['groups'] == groups  # validation reports sanitized typed errors, not raw input
+        assert (
+            client.get('/api/v3/diagnostics').json()['groups'] == groups
+        )  # validation reports sanitized typed errors, not raw input
         temporary = tmp_path / 'debug.tmp'
         temporary.mkdir()
         saved = client.post('/api/v3/diagnostics', json={'source': 'browser', 'message': 'disk failed'}).json()
@@ -99,7 +111,9 @@ def test_handled_api_errors_record_once_and_disk_failure_does_not_break_reader(t
 
 
 def test_complete_credentials_are_masked_in_persistent_group(tmp_path):
-    message = 'password="correct horse battery staple" Authorization: Basic dXNlcjpwYXNz password=\'secret with spaces\''
+    message = (
+        'password="correct horse battery staple" Authorization: Basic dXNlcjpwYXNz password=\'secret with spaces\''
+    )
     with TestClient(create_app(tmp_path, token='test-secret'), headers=HEADERS) as client:
         client.post('/api/v3/diagnostics', json={'source': 'browser', 'message': message, 'traceback': message})
         shown = client.get('/api/v3/diagnostics').text

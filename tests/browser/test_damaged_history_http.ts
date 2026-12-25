@@ -14,12 +14,12 @@ import {productionReader} from './http-reader';
 import {openAdmin, openReading} from './admin-navigation';
 import {artifactPath} from './artifacts';
 
-const repo=process.cwd();
-const requireFromRepo=createRequire(path.join(repo,'package.json'));
-const {expect}=requireFromRepo('playwright/test') as typeof import('playwright/test');
-const python=process.env.OKO_PYTHON || path.join(repo,'.venv/bin/python');
+const repo = process.cwd();
+const requireFromRepo = createRequire(path.join(repo, 'package.json'));
+const {expect} = requireFromRepo('playwright/test') as typeof import('playwright/test');
+const python = process.env.OKO_PYTHON || path.join(repo, '.venv/bin/python');
 
-const seed=String.raw`
+const seed = String.raw`
 import json, os, sys
 from pathlib import Path
 import psycopg
@@ -69,7 +69,7 @@ with isolated_database(base) as dsn:
     sys.stdin.readline()
 `;
 
-const snapshot=String.raw`
+const snapshot = String.raw`
 import json,sys
 from pathlib import Path
 import psycopg
@@ -82,71 +82,110 @@ with psycopg.connect(Path(sys.argv[1]).read_text().strip(),row_factory=dict_row)
     print(json.dumps(dict(history=row,members=members,publication=publication),sort_keys=True,default=str))
 `;
 
-test('damaged saved history leaves reading available and does not offer destructive recovery', {timeout:90000},async t=>{
- if(!process.env.OKO_TEST_POSTGRES_URL)throw new Error('Set OKO_TEST_POSTGRES_URL to a disposable synthetic PostgreSQL');
- const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'oko-damaged-history-browser-'));
- const dsnFile=path.join(tmp,'database-url');
- const child=spawn(python,['-u','-c',seed,path.join(tmp,'seed'),dsnFile],{cwd:repo,stdio:['pipe','pipe','pipe']});
- let stderr='';child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-12000);});
- const lines=createInterface({input:child.stdout});
- let reader:Awaited<ReturnType<typeof productionReader>>|undefined;
- try {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const first=await Promise.race([
-   once(lines,'line').then(values=>String(values[0])),
-   once(child,'exit').then(values=>{throw new Error(`Synthetic seed exited (${values[0]}): ${stderr}`);}),
-   new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error(`Synthetic seed timed out: ${stderr}`)),30000);}),
-  ]).finally(()=>clearTimeout(timer));
-  const fixture=JSON.parse(first) as {feeds:{bad:string;good:string};items:{bad:string;good:string}};
-  const dbSnapshot=()=>JSON.parse(execFileSync(python,['-c',snapshot,dsnFile,fixture.feeds.bad,fixture.items.bad],{cwd:repo,encoding:'utf8'}));
-  const before=dbSnapshot();
-  expect(before.history.selection).toBe('{broken');
-  reader=await productionReader(t,{collection:false,databaseUrlFile:dsnFile});
-  const {page,api,origin,token}=reader;
-  const historyWrites:string[]=[];
-  const errors:string[]=[];
-  page.on('pageerror',error=>errors.push(error.message));
-  page.on('request',request=>{const url=new URL(request.url());if(url.pathname.startsWith('/api/v3/feeds/')&&url.pathname.endsWith('/history')&&request.method()!=='GET')historyWrites.push(request.method()+' '+url.pathname);});
-  await page.goto(origin+'/#token='+token);
-  await expect(page.locator(`[data-feed="${fixture.feeds.bad}"]`)).toBeVisible();
-  await expect(page.locator(`[data-feed="${fixture.feeds.good}"]`)).toBeVisible();
-  await page.locator(`[data-feed="${fixture.feeds.bad}"]`).click();
-  await expect(page.locator('#cards [data-card]')).toHaveCount(1);
-  await page.locator('#cards [data-card]').click();
-  await expect(page.locator('#title')).toContainText('Bad publication');
-  await expect(page.locator('#text')).toContainText('Bad synthetic body');
-  await page.screenshot({path:artifactPath('oko-damaged-history-reading.png'),fullPage:true});
-  const status=await api('status/details');
-  const problems=status.problems.current.filter(p=>p.code==='history_invalid');
-  expect(problems).toHaveLength(1);expect(problems[0]!.recovery).toEqual([]);
-  expect(problems[0]!.affected.some(a=>a.kind==='feed'&&a.feed_id===fixture.feeds.bad)).toBe(true);
-  await openAdmin(page);await page.locator('#status-toggle').click();
-  const problem=page.locator('.status-problem').filter({hasText:'Saved History Needs Attention'});
-  await expect(problem).toBeVisible();
-  await expect(problem).toContainText('Saved History Needs Attention');
-  await expect(problem.locator('.status-action')).toHaveCount(0);
-  await page.screenshot({path:artifactPath('oko-damaged-history-problem.png'),fullPage:true});
-  await page.locator('#status-close').click();await openReading(page);
-  await page.locator('#feeds-open').click();
-  await page.locator('#feed-tree').getByRole('button',{name:'Bad feed',exact:true}).click();
-  await page.getByRole('button',{name:'Connection and Options',exact:true}).click();
-  await expect(page.locator('#history-progress')).toHaveText('Saved history needs attention');
-  await expect(page.locator('#rss-load-history-start')).toBeDisabled();
-  await page.screenshot({path:artifactPath('oko-damaged-history-settings.png'),fullPage:true});
-  expect(historyWrites).toEqual([]);expect(errors).toEqual([]);
-  expect(dbSnapshot()).toEqual(before);
- } finally {
-  if(reader)await reader.close();
-  child.stdin.end('\n');
-  if(child.exitCode===null && child.signalCode===null){
-   const exited=once(child,'exit');const timer=setTimeout(()=>child.kill('SIGKILL'),5000);
-   try {await exited;} finally {clearTimeout(timer);}
-  }
-  lines.close();await fs.rm(tmp,{recursive:true,force:true});
- }
-});
+test(
+  'damaged saved history leaves reading available and does not offer destructive recovery',
+  {timeout: 90000},
+  async (t) => {
+    if (!process.env.OKO_TEST_POSTGRES_URL)
+      throw new Error('Set OKO_TEST_POSTGRES_URL to a disposable synthetic PostgreSQL');
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'oko-damaged-history-browser-'));
+    const dsnFile = path.join(tmp, 'database-url');
+    const child = spawn(python, ['-u', '-c', seed, path.join(tmp, 'seed'), dsnFile], {
+      cwd: repo,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr = (stderr + chunk).slice(-12000);
+    });
+    const lines = createInterface({input: child.stdout});
+    let reader: Awaited<ReturnType<typeof productionReader>> | undefined;
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const first = await Promise.race([
+        once(lines, 'line').then((values) => String(values[0])),
+        once(child, 'exit').then((values) => {
+          throw new Error(`Synthetic seed exited (${values[0]}): ${stderr}`);
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Synthetic seed timed out: ${stderr}`)), 30000);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      const fixture = JSON.parse(first) as {feeds: {bad: string; good: string}; items: {bad: string; good: string}};
+      const dbSnapshot = () =>
+        JSON.parse(
+          execFileSync(python, ['-c', snapshot, dsnFile, fixture.feeds.bad, fixture.items.bad], {
+            cwd: repo,
+            encoding: 'utf8',
+          }),
+        );
+      const before = dbSnapshot();
+      expect(before.history.selection).toBe('{broken');
+      reader = await productionReader(t, {collection: false, databaseUrlFile: dsnFile});
+      const {page, api, origin, token} = reader;
+      const historyWrites: string[] = [];
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (
+          url.pathname.startsWith('/api/v3/feeds/') &&
+          url.pathname.endsWith('/history') &&
+          request.method() !== 'GET'
+        )
+          historyWrites.push(request.method() + ' ' + url.pathname);
+      });
+      await page.goto(origin + '/#token=' + token);
+      await expect(page.locator(`[data-feed="${fixture.feeds.bad}"]`)).toBeVisible();
+      await expect(page.locator(`[data-feed="${fixture.feeds.good}"]`)).toBeVisible();
+      await page.locator(`[data-feed="${fixture.feeds.bad}"]`).click();
+      await expect(page.locator('#cards [data-card]')).toHaveCount(1);
+      await page.locator('#cards [data-card]').click();
+      await expect(page.locator('#title')).toContainText('Bad publication');
+      await expect(page.locator('#text')).toContainText('Bad synthetic body');
+      await page.screenshot({path: artifactPath('oko-damaged-history-reading.png'), fullPage: true});
+      const status = await api('status/details');
+      const problems = status.problems.current.filter((p) => p.code === 'history_invalid');
+      expect(problems).toHaveLength(1);
+      expect(problems[0]!.recovery).toEqual([]);
+      expect(problems[0]!.affected.some((a) => a.kind === 'feed' && a.feed_id === fixture.feeds.bad)).toBe(true);
+      await openAdmin(page);
+      await page.locator('#status-toggle').click();
+      const problem = page.locator('.status-problem').filter({hasText: 'Saved History Needs Attention'});
+      await expect(problem).toBeVisible();
+      await expect(problem).toContainText('Saved History Needs Attention');
+      await expect(problem.locator('.status-action')).toHaveCount(0);
+      await page.screenshot({path: artifactPath('oko-damaged-history-problem.png'), fullPage: true});
+      await page.locator('#status-close').click();
+      await openReading(page);
+      await page.locator('#feeds-open').click();
+      await page.locator('#feed-tree').getByRole('button', {name: 'Bad feed', exact: true}).click();
+      await page.getByRole('button', {name: 'Connection and Options', exact: true}).click();
+      await expect(page.locator('#history-progress')).toHaveText('Saved history needs attention');
+      await expect(page.locator('#rss-load-history-start')).toBeDisabled();
+      await page.screenshot({path: artifactPath('oko-damaged-history-settings.png'), fullPage: true});
+      expect(historyWrites).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(dbSnapshot()).toEqual(before);
+    } finally {
+      if (reader) await reader.close();
+      child.stdin.end('\n');
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit');
+        const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+        try {
+          await exited;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      lines.close();
+      await fs.rm(tmp, {recursive: true, force: true});
+    }
+  },
+);
 
-const corrupt=String.raw`
+const corrupt = String.raw`
 import sys
 from pathlib import Path
 import psycopg
@@ -154,77 +193,123 @@ with psycopg.connect(Path(sys.argv[1]).read_text().strip()) as db:
     db.execute('UPDATE initial_history SET selection=%s WHERE feed=%s',('{broken',sys.argv[2]))
 `;
 
-test('open feed settings switch to damaged when details report a newly damaged history', {timeout:90000},async t=>{
- if(!process.env.OKO_TEST_POSTGRES_URL)throw new Error('Set OKO_TEST_POSTGRES_URL to a disposable synthetic PostgreSQL');
- const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'oko-live-history-browser-'));
- const dsnFile=path.join(tmp,'database-url');
- // collection:false disables construction of external RSS adapters while
- // runtime is enabled, making the initial enabled/disabled controls meaningful.
- const child=spawn(python,['-u','-c',seed,path.join(tmp,'seed'),dsnFile,'valid'],{cwd:repo,stdio:['pipe','pipe','pipe']});
- let stderr='';child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-12000);});
- const lines=createInterface({input:child.stdout});
- let reader:Awaited<ReturnType<typeof productionReader>>|undefined;
- try {
-  let timer:ReturnType<typeof setTimeout>|undefined;
-  const first=await Promise.race([
-   once(lines,'line').then(values=>String(values[0])),
-   once(child,'exit').then(values=>{throw new Error(`Synthetic seed exited (${values[0]}): ${stderr}`);}),
-   new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error(`Synthetic seed timed out: ${stderr}`)),30000);}),
-  ]).finally(()=>clearTimeout(timer));
-  const fixture=JSON.parse(first) as {feeds:{bad:string;good:string};items:{bad:string;good:string}};
-  const dbSnapshot=()=>JSON.parse(execFileSync(python,['-c',snapshot,dsnFile,fixture.feeds.bad,fixture.items.bad],{cwd:repo,encoding:'utf8'}));
-  const before=dbSnapshot();expect(before.history.selection).not.toBe('{broken');
-  reader=await productionReader(t,{collection:false,databaseUrlFile:dsnFile});
-  const {page,api,origin,token}=reader;
-  const historyWrites:string[]=[],errors:string[]=[];
-  let afterDamage=false,detailsWithProblem=0;
-  page.on('pageerror',error=>errors.push(error.message));
-  page.on('request',request=>{const url=new URL(request.url());if(url.pathname.startsWith('/api/v3/feeds/')&&url.pathname.endsWith('/history')&&request.method()!=='GET')historyWrites.push(request.method()+' '+url.pathname);});
-  page.on('response',response=>{
-   if(!afterDamage||new URL(response.url()).pathname!=='/api/v3/status/details'||response.status()!==200)return;
-   void response.json().then(body=>{if(body.problems?.current?.some((p:{code:string})=>p.code==='history_invalid'))detailsWithProblem++;}).catch(()=>{});
-  });
-  await page.goto(origin+'/#token='+token);
-  await expect(page.locator(`[data-feed="${fixture.feeds.bad}"]`)).toBeVisible();
-  await expect(page.locator(`[data-feed="${fixture.feeds.good}"]`)).toBeVisible();
-  await page.locator('#feeds-open').click();
-  await page.locator('#feed-tree').getByRole('button',{name:'Bad feed',exact:true}).click();
-  await page.getByRole('button',{name:'Connection and Options',exact:true}).click();
-  const progress=page.locator('#history-progress');
-  await expect(progress).toBeVisible();
-  await expect(progress).not.toHaveText('Saved history needs attention');
-  await expect(page.locator('#rss-load-history-start')).toBeEnabled();
-  await expect(page.locator('#rss-load-history-count')).toBeEnabled();
-  // Mutate only the isolated synthetic schema; no reader route is called.
-  afterDamage=true;
-  execFileSync(python,['-c',corrupt,dsnFile,fixture.feeds.bad],{cwd:repo,encoding:'utf8'});
-  const damaged=dbSnapshot();expect(damaged.history.selection).toBe('{broken');
-  expect(damaged.members).toEqual(before.members);
-  // Keep the same dialog and subpage mounted: no reload, close, or reselection.
-  await expect.poll(()=>detailsWithProblem,{timeout:15000}).toBeGreaterThan(0);
-  await expect(progress).toHaveText('Saved history needs attention',{timeout:15000});
-  await expect(page.locator('#rss-load-history-start')).toBeDisabled();
-  await expect(page.locator('#rss-load-history-count')).toBeDisabled();
-  await expect(page.locator('#rss-load-history-stop')).toBeHidden();
-  await page.screenshot({path:artifactPath('oko-damaged-history-live-settings.png'),fullPage:true});
-  expect(historyWrites).toEqual([]);expect(errors).toEqual([]);
-  expect(dbSnapshot()).toEqual(damaged);
-  await page.locator('#feeds-close').click();
-  await expect(page.locator(`[data-feed="${fixture.feeds.bad}"]`)).toBeVisible();
-  await expect(page.locator(`[data-feed="${fixture.feeds.good}"]`)).toBeVisible();
-  await page.locator(`[data-feed="${fixture.feeds.bad}"]`).click();
-  await expect(page.locator('#cards [data-card]')).toHaveCount(1);
-  await page.locator('#cards [data-card]').click();
-  await expect(page.locator('#text')).toContainText('Bad synthetic body');
-  await page.screenshot({path:artifactPath('oko-damaged-history-live-reading.png'),fullPage:true});
-  expect(dbSnapshot()).toEqual(damaged);
- } finally {
-  if(reader)await reader.close();
-  child.stdin.end('\n');
-  if(child.exitCode===null&&child.signalCode===null){
-   const exited=once(child,'exit');const timer=setTimeout(()=>child.kill('SIGKILL'),5000);
-   try{await exited;}finally{clearTimeout(timer);}
-  }
-  lines.close();await fs.rm(tmp,{recursive:true,force:true});
- }
-});
+test(
+  'open feed settings switch to damaged when details report a newly damaged history',
+  {timeout: 90000},
+  async (t) => {
+    if (!process.env.OKO_TEST_POSTGRES_URL)
+      throw new Error('Set OKO_TEST_POSTGRES_URL to a disposable synthetic PostgreSQL');
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'oko-live-history-browser-'));
+    const dsnFile = path.join(tmp, 'database-url');
+    // collection:false disables construction of external RSS adapters while
+    // runtime is enabled, making the initial enabled/disabled controls meaningful.
+    const child = spawn(python, ['-u', '-c', seed, path.join(tmp, 'seed'), dsnFile, 'valid'], {
+      cwd: repo,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr = (stderr + chunk).slice(-12000);
+    });
+    const lines = createInterface({input: child.stdout});
+    let reader: Awaited<ReturnType<typeof productionReader>> | undefined;
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const first = await Promise.race([
+        once(lines, 'line').then((values) => String(values[0])),
+        once(child, 'exit').then((values) => {
+          throw new Error(`Synthetic seed exited (${values[0]}): ${stderr}`);
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Synthetic seed timed out: ${stderr}`)), 30000);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      const fixture = JSON.parse(first) as {feeds: {bad: string; good: string}; items: {bad: string; good: string}};
+      const dbSnapshot = () =>
+        JSON.parse(
+          execFileSync(python, ['-c', snapshot, dsnFile, fixture.feeds.bad, fixture.items.bad], {
+            cwd: repo,
+            encoding: 'utf8',
+          }),
+        );
+      const before = dbSnapshot();
+      expect(before.history.selection).not.toBe('{broken');
+      reader = await productionReader(t, {collection: false, databaseUrlFile: dsnFile});
+      const {page, api, origin, token} = reader;
+      const historyWrites: string[] = [],
+        errors: string[] = [];
+      let afterDamage = false,
+        detailsWithProblem = 0;
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (
+          url.pathname.startsWith('/api/v3/feeds/') &&
+          url.pathname.endsWith('/history') &&
+          request.method() !== 'GET'
+        )
+          historyWrites.push(request.method() + ' ' + url.pathname);
+      });
+      page.on('response', (response) => {
+        if (!afterDamage || new URL(response.url()).pathname !== '/api/v3/status/details' || response.status() !== 200)
+          return;
+        void response
+          .json()
+          .then((body) => {
+            if (body.problems?.current?.some((p: {code: string}) => p.code === 'history_invalid')) detailsWithProblem++;
+          })
+          .catch(() => {});
+      });
+      await page.goto(origin + '/#token=' + token);
+      await expect(page.locator(`[data-feed="${fixture.feeds.bad}"]`)).toBeVisible();
+      await expect(page.locator(`[data-feed="${fixture.feeds.good}"]`)).toBeVisible();
+      await page.locator('#feeds-open').click();
+      await page.locator('#feed-tree').getByRole('button', {name: 'Bad feed', exact: true}).click();
+      await page.getByRole('button', {name: 'Connection and Options', exact: true}).click();
+      const progress = page.locator('#history-progress');
+      await expect(progress).toBeVisible();
+      await expect(progress).not.toHaveText('Saved history needs attention');
+      await expect(page.locator('#rss-load-history-start')).toBeEnabled();
+      await expect(page.locator('#rss-load-history-count')).toBeEnabled();
+      // Mutate only the isolated synthetic schema; no reader route is called.
+      afterDamage = true;
+      execFileSync(python, ['-c', corrupt, dsnFile, fixture.feeds.bad], {cwd: repo, encoding: 'utf8'});
+      const damaged = dbSnapshot();
+      expect(damaged.history.selection).toBe('{broken');
+      expect(damaged.members).toEqual(before.members);
+      // Keep the same dialog and subpage mounted: no reload, close, or reselection.
+      await expect.poll(() => detailsWithProblem, {timeout: 15000}).toBeGreaterThan(0);
+      await expect(progress).toHaveText('Saved history needs attention', {timeout: 15000});
+      await expect(page.locator('#rss-load-history-start')).toBeDisabled();
+      await expect(page.locator('#rss-load-history-count')).toBeDisabled();
+      await expect(page.locator('#rss-load-history-stop')).toBeHidden();
+      await page.screenshot({path: artifactPath('oko-damaged-history-live-settings.png'), fullPage: true});
+      expect(historyWrites).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(dbSnapshot()).toEqual(damaged);
+      await page.locator('#feeds-close').click();
+      await expect(page.locator(`[data-feed="${fixture.feeds.bad}"]`)).toBeVisible();
+      await expect(page.locator(`[data-feed="${fixture.feeds.good}"]`)).toBeVisible();
+      await page.locator(`[data-feed="${fixture.feeds.bad}"]`).click();
+      await expect(page.locator('#cards [data-card]')).toHaveCount(1);
+      await page.locator('#cards [data-card]').click();
+      await expect(page.locator('#text')).toContainText('Bad synthetic body');
+      await page.screenshot({path: artifactPath('oko-damaged-history-live-reading.png'), fullPage: true});
+      expect(dbSnapshot()).toEqual(damaged);
+    } finally {
+      if (reader) await reader.close();
+      child.stdin.end('\n');
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit');
+        const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+        try {
+          await exited;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      lines.close();
+      await fs.rm(tmp, {recursive: true, force: true});
+    }
+  },
+);

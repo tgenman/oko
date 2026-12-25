@@ -1,4 +1,5 @@
 """Persistence effects of feed changes within the application transaction."""
+
 from typing import TYPE_CHECKING, Any
 
 from oko.storage import memberships

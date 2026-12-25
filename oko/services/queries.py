@@ -4,6 +4,7 @@ HTTP knows these facts, never the Store, connection, or physical storage layout.
 Callers hold admission across synchronous projections; input batching retains
 its existing query plan and request-local caches.
 """
+
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -21,8 +22,12 @@ from oko.services.access import repository_access
 
 
 class VersionQueries:
-    def __init__(self, access: Callable[[], AbstractContextManager[Any]],
-                 versions: Callable[[], ReaderVersions], subscriptions: Callable[[], SubscriptionRepository]) -> None:
+    def __init__(
+        self,
+        access: Callable[[], AbstractContextManager[Any]],
+        versions: Callable[[], ReaderVersions],
+        subscriptions: Callable[[], SubscriptionRepository],
+    ) -> None:
         self._access, self._versions, self._subscriptions = access, versions, subscriptions
 
     @property
@@ -53,17 +58,22 @@ class VersionQueries:
 
 
 class ReadingQueries:
-    def __init__(self, *, access: Callable[[], AbstractContextManager[Any]], facts: ReaderFacts,
-                 subscriptions: Callable[[], SubscriptionRepository], reading: Callable[[], ReadingComposition],
-                 media: Callable[[], MediaFiles],
-                 versions: Callable[[], ReaderVersions]) -> None:
+    def __init__(
+        self,
+        *,
+        access: Callable[[], AbstractContextManager[Any]],
+        facts: ReaderFacts,
+        subscriptions: Callable[[], SubscriptionRepository],
+        reading: Callable[[], ReadingComposition],
+        media: Callable[[], MediaFiles],
+        versions: Callable[[], ReaderVersions],
+    ) -> None:
         self._access, self._facts, self._subscriptions, self._reading = access, facts, subscriptions, reading
         self._media, self._versions = media, versions
 
     @repository_access
     def item(self, identity: str) -> dict[str, Any] | None:
         return self._facts.item(identity)
-
 
     @repository_access
     def inputs(self, identities: set[str], *, cards_only: bool = False) -> AbstractContextManager[None]:
@@ -77,16 +87,13 @@ class ReadingQueries:
     def material_feeds(self, identities: set[str]) -> dict[str, str]:
         return self._facts.material_feeds(identities)
 
-
     @repository_access
-    def hidden_problem_objects(self, materials: set[str], feeds: set[str]) -> tuple[set[str],set[str]]:
-        return self._facts.hidden_problem_objects(materials,feeds)
+    def hidden_problem_objects(self, materials: set[str], feeds: set[str]) -> tuple[set[str], set[str]]:
+        return self._facts.hidden_problem_objects(materials, feeds)
 
     @repository_access
     def was_viewed(self, identity: str) -> bool:
         return self._facts.was_viewed(identity)
-
-
 
     @repository_access
     def feeds(self, identity: str | None = None, *, folder: str | None = None) -> list[dict[str, Any]]:
@@ -100,7 +107,9 @@ class ReadingQueries:
         return self._subscriptions().feeds_with_history(identity)
 
     @repository_access
-    def feed_resources(self, identities: set[str] | None = None) -> dict[str, tuple[dict[str, Any], dict[str, Any] | None]]:
+    def feed_resources(
+        self, identities: set[str] | None = None
+    ) -> dict[str, tuple[dict[str, Any], dict[str, Any] | None]]:
         return self._facts.feed_resources(identities)
 
     @repository_access
@@ -147,16 +156,13 @@ class ReadingQueries:
     def card(self, identity: str) -> dict[str, Any] | None:
         return self._facts.card(identity)
 
-
     @repository_access
     def unified_publication(self, identity: str) -> dict[str, Any]:
         return self._facts.unified_publication(identity)
 
-
     @repository_access
     def media_file(self, identity: str, name: str) -> tuple[Path, str] | None:
         return self._media().visible_file(identity, name)
-
 
     @repository_access
     def processor_config(self) -> ProcessorConfig | None:
@@ -173,7 +179,6 @@ class ReadingQueries:
     @repository_access
     def work_summary(self) -> list[WorkSummary]:
         return self._facts.work_summary()
-
 
     @property
     @repository_access

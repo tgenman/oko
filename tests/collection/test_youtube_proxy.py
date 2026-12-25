@@ -1,4 +1,5 @@
 """Real SDK + real worker against owned HTTP/CONNECT fixtures only."""
+
 import asyncio
 import base64
 from contextlib import contextmanager
@@ -23,10 +24,30 @@ from oko.collection.youtube.access import CaptionsBlocked
 @pytest.fixture
 def certificate(tmp_path):
     config = tmp_path / 'openssl.cnf'
-    config.write_text('[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=youtube.test\n[ext]\nsubjectAltName=DNS:youtube.test,DNS:captions.test\nbasicConstraints=critical,CA:TRUE\n')
+    config.write_text(
+        '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=youtube.test\n[ext]\nsubjectAltName=DNS:youtube.test,DNS:captions.test\nbasicConstraints=critical,CA:TRUE\n'
+    )
     cert, key = tmp_path / 'cert.pem', tmp_path / 'key.pem'
-    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-                    '-config', str(config), '-keyout', str(key), '-out', str(cert)], check=True, capture_output=True)
+    subprocess.run(
+        [
+            'openssl',
+            'req',
+            '-x509',
+            '-newkey',
+            'rsa:2048',
+            '-nodes',
+            '-days',
+            '1',
+            '-config',
+            str(config),
+            '-keyout',
+            str(key),
+            '-out',
+            str(cert),
+        ],
+        check=True,
+        capture_output=True,
+    )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     return cert, context
@@ -67,9 +88,27 @@ def server(*, tls=None, outcome='ok', retry_after='120', caption_origin='http://
             elif path == '/watch':
                 body = '"INNERTUBE_API_KEY": "fixture"'
             elif path == '/player':
-                playability = {'status': 'LOGIN_REQUIRED', 'reason': "Sign in to confirm you’re not a bot"} if outcome == 'blocked' else {'status': 'OK'}
-                body = json.dumps({'playabilityStatus': playability, 'captions': {'playerCaptionsTracklistRenderer': {
-                    'captionTracks': [{'baseUrl': caption_origin + '/captions?signature=private-signed-url', 'name': {'runs': [{'text': 'Russian'}]}, 'languageCode': 'ru'}]}}})
+                playability = (
+                    {'status': 'LOGIN_REQUIRED', 'reason': 'Sign in to confirm you’re not a bot'}
+                    if outcome == 'blocked'
+                    else {'status': 'OK'}
+                )
+                body = json.dumps(
+                    {
+                        'playabilityStatus': playability,
+                        'captions': {
+                            'playerCaptionsTracklistRenderer': {
+                                'captionTracks': [
+                                    {
+                                        'baseUrl': caption_origin + '/captions?signature=private-signed-url',
+                                        'name': {'runs': [{'text': 'Russian'}]},
+                                        'languageCode': 'ru',
+                                    }
+                                ]
+                            }
+                        },
+                    }
+                )
             elif outcome == 'caption-error':
                 status, body = 500, 'private-signed-url'
             else:
@@ -78,13 +117,15 @@ def server(*, tls=None, outcome='ok', retry_after='120', caption_origin='http://
             self.send_response(status)
             if status == 429:
                 self.send_header('Retry-After', retry_after)
-            self.send_header('Content-Type', 'text/xml; charset=utf-8' if path == '/captions' else 'text/html; charset=utf-8')
+            self.send_header(
+                'Content-Type', 'text/xml; charset=utf-8' if path == '/captions' else 'text/html; charset=utf-8'
+            )
             self.send_header('Content-Length', str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
 
     instance = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    thread = threading.Thread(target=instance.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread = threading.Thread(target=instance.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True)
     thread.start()
     try:
         yield f'http://127.0.0.1:{instance.server_port}', calls
@@ -99,7 +140,8 @@ def sdk_environment(tmp_path, monkeypatch, origin, cert=None):
     # addresses and the fixture certificate authority. Forbid external sockets.
     customization = tmp_path / 'fixture'
     customization.mkdir()
-    (customization / 'sitecustomize.py').write_text(f'''
+    (customization / 'sitecustomize.py').write_text(
+        f"""
 import socket
 original_connect = socket.socket.connect
 def connect(sock, address):
@@ -110,20 +152,31 @@ socket.socket.connect = connect
 import youtube_transcript_api._transcripts as transcripts
 transcripts.WATCH_URL = {origin + '/watch?v={video_id}'!r}
 transcripts.INNERTUBE_API_URL = {origin + '/player?key={api_key}'!r}
-'''+ (f'''
+"""
+        + (
+            f"""
 import requests
 original_init = requests.Session.__init__
 def init(session):
     original_init(session)
     session.verify = {str(cert)!r}
 requests.Session.__init__ = init
-''' if cert else ''))
+"""
+            if cert
+            else ''
+        )
+    )
     monkeypatch.setenv('PYTHONPATH', str(customization) + os.pathsep + str(Path.cwd()))
 
 
 def worker(proxy=None):
-    result = subprocess.run([sys.executable, '-m', 'oko.collection.youtube.worker', 'abcdefghijk'],
-                            input=json.dumps({'proxy': proxy}), capture_output=True, text=True, timeout=10)
+    result = subprocess.run(
+        [sys.executable, '-m', 'oko.collection.youtube.worker', 'abcdefghijk'],
+        input=json.dumps({'proxy': proxy}),
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout), result.stdout + result.stderr
 
@@ -146,7 +199,11 @@ def test_real_sdk_https_requests_use_authenticated_connect_proxy(tmp_path, monke
 
 
 def test_real_sdk_http_proxy_and_direct_mode_ignore_environment(tmp_path, monkeypatch):
-    with server() as (direct, direct_calls), server() as (proxy, proxy_calls), server() as (environment, environment_calls):
+    with (
+        server() as (direct, direct_calls),
+        server() as (proxy, proxy_calls),
+        server() as (environment, environment_calls),
+    ):
         sdk_environment(tmp_path, monkeypatch, direct)
         monkeypatch.setenv('HTTP_PROXY', environment)
         monkeypatch.setenv('HTTPS_PROXY', environment)

@@ -4,6 +4,7 @@
 Run with .venv/bin/python tests/fixtures/docker_smoke.py --image IMAGE.
 No host DNS, launchd, credentials or personal sources are touched.
 """
+
 import argparse
 import json
 import os
@@ -28,8 +29,13 @@ from tests.support.codex import CodexService
 
 
 def docker(*args):
-    result = subprocess.run(['docker', '--context', 'desktop-linux', *map(str, args)],
-                            check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run(
+        ['docker', '--context', 'desktop-linux', *map(str, args)],
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
     return result.stdout.strip()
 
 
@@ -55,47 +61,112 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
         database_secret.write_text(f'postgresql://postgres:{password}@{database_name}:5432/oko')
         database_secret.chmod(0o600)
         docker('network', 'create', network)
-        docker('run', '-d', '--name', database_name, '--network', network,
-               '-e', 'POSTGRES_PASSWORD='+password, '-e', 'POSTGRES_DB=oko', 'postgres:18-bookworm')
+        docker(
+            'run',
+            '-d',
+            '--name',
+            database_name,
+            '--network',
+            network,
+            '-e',
+            'POSTGRES_PASSWORD=' + password,
+            '-e',
+            'POSTGRES_DB=oko',
+            'postgres:18-bookworm',
+        )
         for _ in range(60):
             try:
                 docker('exec', database_name, 'pg_isready', '-U', 'postgres', '-d', 'oko')
                 break
             except subprocess.CalledProcessError:
-                time.sleep(.5)
-        docker('run', '--rm', '--network', network, '--user', f'{os.getuid()}:{os.getgid()}',
-               '--volume', str(database_secret)+':/run/secrets/database-url:ro', '--entrypoint', 'python', image,
-               '-m', 'oko.storage.postgres_migrations', '--database-url-file', '/run/secrets/database-url')
+                time.sleep(0.5)
+        docker(
+            'run',
+            '--rm',
+            '--network',
+            network,
+            '--user',
+            f'{os.getuid()}:{os.getgid()}',
+            '--volume',
+            str(database_secret) + ':/run/secrets/database-url:ro',
+            '--entrypoint',
+            'python',
+            image,
+            '-m',
+            'oko.storage.postgres_migrations',
+            '--database-url-file',
+            '/run/secrets/database-url',
+        )
         sock = socket.socket()
         sock.bind(('127.0.0.1', bridge_port))
         bridge_port = sock.getsockname()[1]
-        app = create_app(BridgeConfig(token_file=secret, scratch_root=work / 'scratch', release='synthetic-docker', port=bridge_port),
-                         adapter_factory=CodexService)
+        app = create_app(
+            BridgeConfig(
+                token_file=secret, scratch_root=work / 'scratch', release='synthetic-docker', port=bridge_port
+            ),
+            adapter_factory=CodexService,
+        )
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level='error'))
         thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
         thread.start()
         for _ in range(200):
             if server.started:
                 break
-            time.sleep(.01)
+            time.sleep(0.01)
         assert server.started, 'synthetic Mac bridge failed to start'
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', reader_port))
             reader_port = listener.getsockname()[1]
         report['host_ports'] = {'reader': reader_port, 'bridge_loopback': bridge_port}
-        arguments = ['--persistent', '--host', '0.0.0.0', '--port', '8765', '--public-url', 'http://localhost:8765',
-                     '--codex-url', f'http://host.docker.internal:{bridge_port}',
-                     '--codex-token-file', '/run/secrets/codex', '--database-url-file', '/run/secrets/database-url',
-                     '--data', '/data', '--no-browser']
+        arguments = [
+            '--persistent',
+            '--host',
+            '0.0.0.0',
+            '--port',
+            '8765',
+            '--public-url',
+            'http://localhost:8765',
+            '--codex-url',
+            f'http://host.docker.internal:{bridge_port}',
+            '--codex-token-file',
+            '/run/secrets/codex',
+            '--database-url-file',
+            '/run/secrets/database-url',
+            '--data',
+            '/data',
+            '--no-browser',
+        ]
 
         def launch():
-            return docker('run', '--detach', '--name', name, '--platform', 'linux/arm64',
-                          '--network', network,
-                          '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
-                          '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:mode=1777',
-                          '--publish', f'127.0.0.1:{reader_port}:8765', '--volume', str(data) + ':/data',
-                          '--volume', str(secret) + ':/run/secrets/codex:ro',
-                          '--volume', str(database_secret) + ':/run/secrets/database-url:ro', image, *arguments)
+            return docker(
+                'run',
+                '--detach',
+                '--name',
+                name,
+                '--platform',
+                'linux/arm64',
+                '--network',
+                network,
+                '--user',
+                f'{os.getuid()}:{os.getgid()}',
+                '--read-only',
+                '--cap-drop',
+                'ALL',
+                '--security-opt',
+                'no-new-privileges',
+                '--tmpfs',
+                '/tmp:mode=1777',
+                '--publish',
+                f'127.0.0.1:{reader_port}:8765',
+                '--volume',
+                str(data) + ':/data',
+                '--volume',
+                str(secret) + ':/run/secrets/codex:ro',
+                '--volume',
+                str(database_secret) + ':/run/secrets/database-url:ro',
+                image,
+                *arguments,
+            )
 
         def wait_status(client):
             for _ in range(240):
@@ -106,12 +177,13 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
                         return runtime, response
                 except (OSError, ValueError, httpx.HTTPError):
                     pass
-                time.sleep(.1)
+                time.sleep(0.1)
             raise AssertionError('container reader did not become ready')
 
         launch()
-        with httpx.Client(base_url=f'http://127.0.0.1:{reader_port}', headers={'Host': 'localhost:8765'},
-                          trust_env=False, timeout=15) as client:
+        with httpx.Client(
+            base_url=f'http://127.0.0.1:{reader_port}', headers={'Host': 'localhost:8765'}, trust_env=False, timeout=15
+        ) as client:
             runtime, status = wait_status(client)
             assert status.json()['runtime_state'] == 'disabled', status.text
             assert client.get('/').status_code == 200
@@ -121,35 +193,47 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             assert client.get('/api/v3/status').status_code == 403  # probes never create browser credentials
             client.cookies.clear()
             assert client.get('/api/v3/status').status_code == 403
-            status = client.get('/api/v3/status', headers={'Authorization': 'Bearer ' + runtime['token'], 'X-Oko-Remember': '1'})
+            status = client.get(
+                '/api/v3/status', headers={'Authorization': 'Bearer ' + runtime['token'], 'X-Oko-Remember': '1'}
+            )
             assert status.status_code == 200 and 'HttpOnly' in status.headers['set-cookie']
             assert client.get('/api/v3/status').status_code == 200
-            report['checks'].append('clean client denied; bearer establishes separate remembered cookie; Host and Origin rejected')
+            report['checks'].append(
+                'clean client denied; bearer establishes separate remembered cookie; Host and Origin rejected'
+            )
             client.headers['Authorization'] = 'Bearer ' + runtime['token']
             # Explicitly enable only an empty synthetic store to allow settings commands.
             assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
             catalog = client.get('/api/v3/processors/codex/models')
             assert catalog.status_code == 200, catalog.text
             assert catalog.json()['models'][0]['model'] == 'synthetic', catalog.text
-            configuration = {kind: {'model': 'synthetic', 'reasoning_effort': 'low', 'fast': False}
-                             for kind in ('filter', 'theses')}
+            configuration = {
+                kind: {'model': 'synthetic', 'reasoning_effort': 'low', 'fast': False} for kind in ('filter', 'theses')
+            }
             configured = client.put('/api/v3/processors/codex', json=configuration)
             assert configured.status_code == 200, configured.text
             checked = client.post('/api/v3/processors/codex/check')
             assert checked.status_code == 200, checked.text
             assert checked.json()['state'] == 'available', checked.text
-            report['checks'].append('reader HTTP catalog/configure/check reach loopback Mac synthetic Codex over host.docker.internal')
-            prompt = 'Synthetic request\n' + json.dumps({'sources': [{'id': 'synthetic-source', 'url': 'https://example.invalid/synthetic'}]})
-            code = '\n'.join([
-                'import asyncio,json; from pathlib import Path',
-                'from oko.processing.codex_bridge.client import RemoteCodex',
-                'from oko.processing.execution import CodexChoice',
-                'async def run():',
-                f' c=RemoteCodex("http://host.docker.internal:{bridge_port}",Path("/run/secrets/codex").read_text())',
-                f' result=await c.complete({prompt!r},{{"type":"object"}},Path("/tmp/unused"),CodexChoice(model="synthetic",reasoning_effort="low"))',
-                ' assert json.loads(result)["points"][0]["sources"][0]["id"] == "synthetic-source"',
-                ' print("synthetic complete returned validated source")',
-                'asyncio.run(run())'])
+            report['checks'].append(
+                'reader HTTP catalog/configure/check reach loopback Mac synthetic Codex over host.docker.internal'
+            )
+            prompt = 'Synthetic request\n' + json.dumps(
+                {'sources': [{'id': 'synthetic-source', 'url': 'https://example.invalid/synthetic'}]}
+            )
+            code = '\n'.join(
+                [
+                    'import asyncio,json; from pathlib import Path',
+                    'from oko.processing.codex_bridge.client import RemoteCodex',
+                    'from oko.processing.execution import CodexChoice',
+                    'async def run():',
+                    f' c=RemoteCodex("http://host.docker.internal:{bridge_port}",Path("/run/secrets/codex").read_text())',
+                    f' result=await c.complete({prompt!r},{{"type":"object"}},Path("/tmp/unused"),CodexChoice(model="synthetic",reasoning_effort="low"))',
+                    ' assert json.loads(result)["points"][0]["sources"][0]["id"] == "synthetic-source"',
+                    ' print("synthetic complete returned validated source")',
+                    'asyncio.run(run())',
+                ]
+            )
             result = docker('exec', name, 'python', '-c', code)
             assert 'validated source' in result
             report['checks'].append('Linux RemoteCodex.complete receives synthetic result from supervised Mac job')
@@ -168,7 +252,9 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             assert status.status_code == 200 and status.json()['runtime_state'] == 'disabled', status.text
             settings = client.get('/api/v3/processors/codex')
             assert settings.status_code == 200 and settings.json()['configuration'] == configuration, settings.text
-            report['checks'].append('stop/recreate preserves disabled state, saved processor choices and browser cookie; process bearer rotates')
+            report['checks'].append(
+                'stop/recreate preserves disabled state, saved processor choices and browser cookie; process bearer rotates'
+            )
         report['result'] = 'PASS'
     except Exception as error:
         report['result'] = 'FAIL'
@@ -179,10 +265,16 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             pass
         raise
     finally:
-        subprocess.run(['docker', '--context', 'desktop-linux', 'rm', '--force', name, database_name],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run(['docker', '--context', 'desktop-linux', 'network', 'rm', network],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ['docker', '--context', 'desktop-linux', 'rm', '--force', name, database_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ['docker', '--context', 'desktop-linux', 'network', 'rm', network],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         if server:
             server.should_exit = True
         if thread:

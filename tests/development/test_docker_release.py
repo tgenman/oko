@@ -1,4 +1,5 @@
 """Release commands use synthetic Git/data directories and fake external tools."""
+
 import json
 import os
 import platform
@@ -11,8 +12,12 @@ SCRIPT = Path(__file__).resolve().parents[2] / 'scripts/oko-release'
 
 
 def invoke(repo, home, *args, env=None):
-    return subprocess.run([sys.executable, str(SCRIPT), '--repo', str(repo), '--home', str(home), *args],
-                          text=True, capture_output=True, env=env)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), '--repo', str(repo), '--home', str(home), *args],
+        text=True,
+        capture_output=True,
+        env=env,
+    )
 
 
 def repository(tmp_path):
@@ -41,7 +46,7 @@ def tools(tmp_path):
     binary = tmp_path / 'bin'
     binary.mkdir()
     log = tmp_path / 'tools.jsonl'
-    tool = '''#!{python}
+    tool = """#!{python}
 import json, os, pathlib, sys
 with open(os.environ['TOOL_LOG'], 'a') as f: f.write(json.dumps([pathlib.Path(sys.argv[0]).name, *sys.argv[1:]])+'\\n')
 if pathlib.Path(sys.argv[0]).name == 'docker':
@@ -50,7 +55,7 @@ if pathlib.Path(sys.argv[0]).name == 'docker':
 if pathlib.Path(sys.argv[0]).name == 'launchctl' and 'print' in sys.argv: sys.exit(1)
 if pathlib.Path(sys.argv[0]).name == 'uv':
     target=pathlib.Path('.venv/bin'); target.mkdir(parents=True); (target/'python').symlink_to(sys.executable)
-'''.format(python=sys.executable)
+""".format(python=sys.executable)
     for name in ('docker', 'uv', 'launchctl', 'open'):
         path = binary / name
         path.write_text(tool)
@@ -78,13 +83,23 @@ def test_prepare_freezes_source_and_uses_desktop_context_without_development_mou
     assert manifest['image'] == 'sha256:' + 'a' * 64
     assert manifest['protocol'] == 1
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert ['docker', '--context', 'desktop-linux', 'build', '--platform', 'linux/arm64',
-            '--tag', 'oko-release:' + commit, str(home / 'releases' / commit / 'source')] in calls
+    assert [
+        'docker',
+        '--context',
+        'desktop-linux',
+        'build',
+        '--platform',
+        'linux/arm64',
+        '--tag',
+        'oko-release:' + commit,
+        str(home / 'releases' / commit / 'source'),
+    ] in calls
     assert not (home / 'current.json').exists()
 
 
 def test_install_creates_private_paired_helper_without_starting_or_changing_hosts(tmp_path):
     import plistlib
+
     repo, home, env, log, commit = prepared(tmp_path)
     before = log.read_text()
     result = invoke(repo, home, 'install', '--release', commit, env=env)
@@ -136,28 +151,54 @@ def test_open_launches_localhost_8765_without_logging_reader_credential(tmp_path
     assert calls[-1] == ['open', 'http://localhost:8765/']
 
 
-def test_unreachable_helper_exits_at_deadline_and_stops_new_reader(tmp_path,monkeypatch):
+def test_unreachable_helper_exits_at_deadline_and_stops_new_reader(tmp_path, monkeypatch):
     import builtins
     import runpy
     import urllib.request
     import urllib.error
     from types import SimpleNamespace
-    maintenance=runpy.run_path(str(SCRIPT));scope=maintenance['start'].__globals__
-    home=tmp_path/'installation';(home/'secrets').mkdir(parents=True)
-    (home/'secrets/codex').write_text('synthetic-token')
-    (home/'current.json').write_text(json.dumps(dict(release='a'*40)))
-    (home/'installation.json').write_text(json.dumps(dict(launchagents=str(tmp_path/'agents'))))
-    ticks=iter([0,20]);attempts=[];stopped=[]
-    clock=SimpleNamespace(monotonic=lambda:next(ticks),sleep=lambda seconds:pytest.fail('Deadline exceeded: no more retries allowed'))
-    def importing(name,*args,**kwargs):return clock if name=='time' else builtins.__import__(name,*args,**kwargs)
-    def unavailable(*args,**kwargs):
+
+    maintenance = runpy.run_path(str(SCRIPT))
+    scope = maintenance['start'].__globals__
+    home = tmp_path / 'installation'
+    (home / 'secrets').mkdir(parents=True)
+    (home / 'secrets/codex').write_text('synthetic-token')
+    (home / 'current.json').write_text(json.dumps(dict(release='a' * 40)))
+    (home / 'installation.json').write_text(json.dumps(dict(launchagents=str(tmp_path / 'agents'))))
+    ticks = iter([0, 20])
+    attempts = []
+    stopped = []
+    clock = SimpleNamespace(
+        monotonic=lambda: next(ticks), sleep=lambda seconds: pytest.fail('Deadline exceeded: no more retries allowed')
+    )
+
+    def importing(name, *args, **kwargs):
+        return clock if name == 'time' else builtins.__import__(name, *args, **kwargs)
+
+    def unavailable(*args, **kwargs):
         attempts.append(True)
         raise urllib.error.URLError(ConnectionRefusedError('synthetic unreachable helper'))
-    monkeypatch.setattr(urllib.request.OpenerDirector,'open',unavailable)
-    for name,fn in {'helper_loaded':lambda home:False,'available':lambda *args,**kwargs:None,'run':lambda *args,**kwargs:None,'readiness':lambda home:None,'stop':lambda home:stopped.append(True)}.items():monkeypatch.setitem(scope,name,fn)
-    def compose(home,*args,**kwargs):
-        if args[0]=='ps':return ''
-        if args[0]=='exec':exec(args[-1].replace('/run/secrets/codex',str(home/'secrets/codex')),{'__builtins__':dict(vars(builtins),__import__=importing)})
-    monkeypatch.setitem(scope,'compose',compose)
-    with pytest.raises(urllib.error.URLError):maintenance['start'](home)
-    assert attempts==[True] and stopped==[True]
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, 'open', unavailable)
+    for name, fn in {
+        'helper_loaded': lambda home: False,
+        'available': lambda *args, **kwargs: None,
+        'run': lambda *args, **kwargs: None,
+        'readiness': lambda home: None,
+        'stop': lambda home: stopped.append(True),
+    }.items():
+        monkeypatch.setitem(scope, name, fn)
+
+    def compose(home, *args, **kwargs):
+        if args[0] == 'ps':
+            return ''
+        if args[0] == 'exec':
+            exec(
+                args[-1].replace('/run/secrets/codex', str(home / 'secrets/codex')),
+                {'__builtins__': dict(vars(builtins), __import__=importing)},
+            )
+
+    monkeypatch.setitem(scope, 'compose', compose)
+    with pytest.raises(urllib.error.URLError):
+        maintenance['start'](home)
+    assert attempts == [True] and stopped == [True]

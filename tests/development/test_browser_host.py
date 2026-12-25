@@ -1,4 +1,5 @@
 """The import host must release live HTTP servers when its owner goes away."""
+
 import json
 from pathlib import Path
 import select
@@ -11,13 +12,21 @@ import pytest
 
 @pytest.mark.parametrize('shutdown', ['eof', 'terminate', 'startup-failure'])
 def test_browser_host_releases_live_scenarios(tmp_path, shutdown):
-    process = subprocess.Popen([sys.executable, '-m', 'tests.support.browser_host'],
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, cwd=Path(__file__).resolve().parents[2])
+    process = subprocess.Popen(
+        [sys.executable, '-m', 'tests.support.browser_host'],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=Path(__file__).resolve().parents[2],
+    )
     try:
         origins = []
         for identity in (1, 2):
-            process.stdin.write(json.dumps(dict(id=identity, op='start', data=str(tmp_path / str(identity)), token=str(identity))) + '\n')
+            process.stdin.write(
+                json.dumps(dict(id=identity, op='start', data=str(tmp_path / str(identity)), token=str(identity)))
+                + '\n'
+            )
             process.stdin.flush()
             assert select.select([process.stdout], [], [], 15)[0], 'No startup reply'
             reply = json.loads(process.stdout.readline())

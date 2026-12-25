@@ -1,4 +1,5 @@
 """One public captions request, JSON pipe only, no cookies or content files."""
+
 import json
 import logging
 import re
@@ -34,13 +35,18 @@ def safe_details(error: Exception, proxy: str | None) -> dict[str, str]:
                 if secret:
                     value = value.replace(secret, '[hidden]').replace(unquote(secret), '[hidden]')
         return redact(re.sub(r'https?://[^\s\"\'<>]+', '[url]', value))
+
     frames = traceback.extract_tb(error.__traceback__)
     location = f'{frames[-1].filename}:{frames[-1].lineno}:{frames[-1].name}' if frames else type(error).__name__
     message = clean(str(error))
     # No source lines or exception chains: either can embed credentials/URLs.
     trace = '\n'.join(f'{frame.filename}:{frame.lineno}:{frame.name}' for frame in frames)
-    return dict(error_type=type(error).__name__, message=message, location=location,
-                traceback=trace + '\n' + type(error).__name__ + ': ' + message)
+    return dict(
+        error_type=type(error).__name__,
+        message=message,
+        location=location,
+        traceback=trace + '\n' + type(error).__name__ + ': ' + message,
+    )
 
 
 def main() -> None:
@@ -52,8 +58,10 @@ def main() -> None:
         from requests import Session
         from youtube_transcript_api import YouTubeTranscriptApi
         from youtube_transcript_api._errors import TranscriptsDisabled, NoTranscriptFound, VideoUnplayable
+
         config = json.loads(sys.stdin.read() or '{}')
         proxy = config.get('proxy')
+
         class ObservedSession(Session):
             def send(self, request: Any, **kwargs: Any) -> Any:
                 try:
@@ -62,16 +70,32 @@ def main() -> None:
                     # The SDK/requests owns retries and redirects. Observe only
                     # a request that was actually attempted.
                     failed_response = getattr(error, 'response', None)
-                    failed_url = str(getattr(getattr(error, 'request', None), 'url', '') or getattr(failed_response, 'url', '') or request.url)
-                    capture.failed(failed_url, error, purpose='publication', method=request.method,
-                                   original_url=request.url,
-                                   http_status=getattr(failed_response, 'status_code', None))
+                    failed_url = str(
+                        getattr(getattr(error, 'request', None), 'url', '')
+                        or getattr(failed_response, 'url', '')
+                        or request.url
+                    )
+                    capture.failed(
+                        failed_url,
+                        error,
+                        purpose='publication',
+                        method=request.method,
+                        original_url=request.url,
+                        http_status=getattr(failed_response, 'status_code', None),
+                    )
                     raise
                 if response.status_code >= 400:
                     from requests import HTTPError
+
                     status_error = HTTPError(f'{response.status_code} {response.reason}', response=response)
-                    capture.failed(response.url, status_error, purpose='publication', method=request.method,
-                                   original_url=request.url, http_status=response.status_code)
+                    capture.failed(
+                        response.url,
+                        status_error,
+                        purpose='publication',
+                        method=request.method,
+                        original_url=request.url,
+                        http_status=response.status_code,
+                    )
                 return response
 
         with ObservedSession() as session:
@@ -80,9 +104,15 @@ def main() -> None:
             options = {}
             if proxy:
                 from youtube_transcript_api.proxies import GenericProxyConfig
+
                 options['proxy_config'] = GenericProxyConfig(http_url=proxy, https_url=proxy)
             tracks = list(YouTubeTranscriptApi(http_client=session, **options).list(sys.argv[1]))
-            tracks.sort(key=lambda track: (0 if track.language_code == 'ru' else 1 if track.language_code == 'en' else 2, track.is_generated))
+            tracks.sort(
+                key=lambda track: (
+                    0 if track.language_code == 'ru' else 1 if track.language_code == 'en' else 2,
+                    track.is_generated,
+                )
+            )
             text = '\n'.join(snippet.text for snippet in tracks[0].fetch()) if tracks else None
         result = dict(text=text)
     except (TranscriptsDisabled, NoTranscriptFound):

@@ -1,4 +1,5 @@
 """Domain problem/recovery contracts at the reader HTTP boundary."""
+
 from tests.support.storage import database
 from oko.collection.contracts import DiscoveryResult
 import json
@@ -10,20 +11,37 @@ from tests.support.reader import wait_for
 from oko.collection.contracts import SourceError
 from tests.support.source import publication
 
-HEADERS={'Authorization':'Bearer test'}
+HEADERS = {'Authorization': 'Bearer test'}
 
 
 def test_live_model_producer_has_domain_code_and_recovery_without_server_navigation(tmp_path):
-    with TestClient(create_app(tmp_path,token='test',api_only=True),headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global',json={'theses':True})
-        problem=client.get('/api/v3/status/details').json()['problems']['current'][0]
-        assert problem['code']=='processor_not_configured'
-        assert problem['recovery']==[{'kind':'configure_processor','processor_id':'codex'}]
-        assert problem['affected']==[{'kind':'processor','processor_id':'codex'}]
-        response=client.post('/api/v3/command-observations',json={'id':'setting-failed','context':{'operation':'settings_patch','target':{'scope':'oko','owner':'global'},'keys':['prompt_theses']},'result':'failed'})
-        assert response.status_code==200,response.text
-        observed=next(p for p in client.get('/api/v3/status/details').json()['problems']['current'] if p['command_id']=='setting-failed')
-        assert observed['recovery']==[{'kind':'change_setting','target':{'scope':'oko','owner':'global'},'keys':['prompt_theses']}]
+    with TestClient(create_app(tmp_path, token='test', api_only=True), headers=HEADERS) as client:
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
+        problem = client.get('/api/v3/status/details').json()['problems']['current'][0]
+        assert problem['code'] == 'processor_not_configured'
+        assert problem['recovery'] == [{'kind': 'configure_processor', 'processor_id': 'codex'}]
+        assert problem['affected'] == [{'kind': 'processor', 'processor_id': 'codex'}]
+        response = client.post(
+            '/api/v3/command-observations',
+            json={
+                'id': 'setting-failed',
+                'context': {
+                    'operation': 'settings_patch',
+                    'target': {'scope': 'oko', 'owner': 'global'},
+                    'keys': ['prompt_theses'],
+                },
+                'result': 'failed',
+            },
+        )
+        assert response.status_code == 200, response.text
+        observed = next(
+            p
+            for p in client.get('/api/v3/status/details').json()['problems']['current']
+            if p['command_id'] == 'setting-failed'
+        )
+        assert observed['recovery'] == [
+            {'kind': 'change_setting', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': ['prompt_theses']}
+        ]
     with database(tmp_path) as db:
         for (body,) in db.execute('SELECT body FROM reader_action_results UNION ALL SELECT body FROM reader_problems'):
             assert '"page"' not in body and '"reconnect"' not in body
@@ -31,46 +49,84 @@ def test_live_model_producer_has_domain_code_and_recovery_without_server_navigat
 
 class Unavailable:
     changes = None
-    failure_code='fetch:UnexpectedExternalException'
-    async def discover(self,cursor):
-        return DiscoveryResult(tuple([publication('https://source.test/one',1800000000)]), 'one')
+    failure_code = 'fetch:UnexpectedExternalException'
 
-    async def fetch(self,publication):
-        raise SourceError('Saved source reason',code=self.failure_code)
+    async def discover(self, cursor):
+        return DiscoveryResult(tuple([publication('https://source.test/one', 1800000000)]), 'one')
+
+    async def fetch(self, publication):
+        raise SourceError('Saved source reason', code=self.failure_code)
 
 
 def test_remote_exception_does_not_expand_public_codes_and_keeps_material_recovery(tmp_path):
-    source=Unavailable()
-    with TestClient(create_app(tmp_path,token='test',api_only=True,source=source),headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global',json={'theses':False,'prompt_filters':''})
-        problem=wait_for(client,lambda:next((p for p in client.get('/api/v3/status/details').json()['problems']['current'] if p['code']=='source_unavailable'),None))
-        assert problem['message']=='Saved source reason'
-        material=problem['affected'][0]['material_id']
-        assert problem['recovery']==[{'kind':'retry_material','material_ids':[material]}]
+    source = Unavailable()
+    with TestClient(create_app(tmp_path, token='test', api_only=True, source=source), headers=HEADERS) as client:
+        client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
+        problem = wait_for(
+            client,
+            lambda: next(
+                (
+                    p
+                    for p in client.get('/api/v3/status/details').json()['problems']['current']
+                    if p['code'] == 'source_unavailable'
+                ),
+                None,
+            ),
+        )
+        assert problem['message'] == 'Saved source reason'
+        material = problem['affected'][0]['material_id']
+        assert problem['recovery'] == [{'kind': 'retry_material', 'material_ids': [material]}]
         assert 'UnexpectedExternalException' not in problem['code']
-        waiting=client.get('/api/v3/status/details').json()['work']
-        assert any(w['phase']=='waiting' and w['reason']=='retry_scheduled' and w['retry_at'] for w in waiting)
+        waiting = client.get('/api/v3/status/details').json()['work']
+        assert any(w['phase'] == 'waiting' and w['reason'] == 'retry_scheduled' and w['retry_at'] for w in waiting)
 
 
 def test_collection_recovery_target_is_admitted_and_only_schedules_that_feed(tmp_path):
     import httpx
-    calls=[]
+
+    calls = []
+
     def reply(request):
         calls.append(request.url.host)
-        return httpx.Response(200,text='<rss><channel><title>Source</title></channel></rss>')
-    with TestClient(create_app(tmp_path,token='test',api_only=True,rss_enabled=True,rss_transport=httpx.MockTransport(reply)),headers=HEADERS) as client:
-        for host in ['one.test','two.test']:
-            checked=client.post('/api/v3/feeds/verify',json={'url':'https://'+host+'/feed'}).json()
-            assert client.post('/api/v3/feeds',json={'url':checked['candidate']['url'],'verification':checked['verification'],'title':host,'folder':'Sources'}).status_code==200
+        return httpx.Response(200, text='<rss><channel><title>Source</title></channel></rss>')
+
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, rss_enabled=True, rss_transport=httpx.MockTransport(reply)),
+        headers=HEADERS,
+    ) as client:
+        for host in ['one.test', 'two.test']:
+            checked = client.post('/api/v3/feeds/verify', json={'url': 'https://' + host + '/feed'}).json()
+            assert (
+                client.post(
+                    '/api/v3/feeds',
+                    json={
+                        'url': checked['candidate']['url'],
+                        'verification': checked['verification'],
+                        'title': host,
+                        'folder': 'Sources',
+                    },
+                ).status_code
+                == 200
+            )
+
         def complete_feeds():
-            feeds=client.get('/api/v3/subscriptions').json()['feeds']
-            return feeds if len(feeds)==2 and all(f['history']['state']=='complete' for f in feeds) else None
-        feeds=wait_for(client,complete_feeds)
-        target=next(f['id'] for f in feeds if f['title']=='one.test')
+            feeds = client.get('/api/v3/subscriptions').json()['feeds']
+            return feeds if len(feeds) == 2 and all(f['history']['state'] == 'complete' for f in feeds) else None
+
+        feeds = wait_for(client, complete_feeds)
+        target = next(f['id'] for f in feeds if f['title'] == 'one.test')
         calls.clear()
-        assert client.post('/api/v3/collect',json={'scope':'feed','feed_id':target},headers={'X-Oko-Action':'one-feed'}).status_code==200
-        wait_for(client,lambda: calls)
-        assert set(calls)=={'one.test'}
-        assert client.get('/api/v3/commands/one-feed').json()['context']=={'operation':'collect','target':{'scope':'feed','feed_id':target}}
-        assert client.post('/api/v3/collect',json={'scope':'feed','feed_id':'missing'}).status_code==404
-        assert client.post('/api/v3/collect',json={'scope':'folder','folder_id':'all'}).status_code==404
+        assert (
+            client.post(
+                '/api/v3/collect', json={'scope': 'feed', 'feed_id': target}, headers={'X-Oko-Action': 'one-feed'}
+            ).status_code
+            == 200
+        )
+        wait_for(client, lambda: calls)
+        assert set(calls) == {'one.test'}
+        assert client.get('/api/v3/commands/one-feed').json()['context'] == {
+            'operation': 'collect',
+            'target': {'scope': 'feed', 'feed_id': target},
+        }
+        assert client.post('/api/v3/collect', json={'scope': 'feed', 'feed_id': 'missing'}).status_code == 404
+        assert client.post('/api/v3/collect', json={'scope': 'folder', 'folder_id': 'all'}).status_code == 404

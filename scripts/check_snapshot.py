@@ -1,4 +1,5 @@
 """Run a full local check on a captured Git working tree, with external reports."""
+
 import contextlib
 import json
 import hashlib
@@ -9,12 +10,24 @@ import subprocess
 import sys
 import tempfile
 
-from task_changes import (TaskError, blob_entry, capture, checkout_tree, content,
-                          git, index_entries, make_index, read_file, reuse_dependencies)
+from task_changes import (
+    TaskError,
+    blob_entry,
+    capture,
+    checkout_tree,
+    content,
+    git,
+    index_entries,
+    make_index,
+    read_file,
+    reuse_dependencies,
+)
 
 
 def run(root, arguments, report_dir, base):
-    untracked = [os.fsdecode(name) for name in git(root, 'ls-files', '--others', '--exclude-standard', '-z').split(b'\0') if name]
+    untracked = [
+        os.fsdecode(name) for name in git(root, 'ls-files', '--others', '--exclude-standard', '-z').split(b'\0') if name
+    ]
     code = [name for name in untracked if name.startswith(('frontend/', 'oko/', 'tests/', 'scripts/', 'api/'))]
     if code:
         raise TaskError('Stage new code before full checks: ' + ', '.join(code))
@@ -54,7 +67,9 @@ def run(root, arguments, report_dir, base):
                 env[key] = str(Path(executable).absolute())
     env['OKO_CHECK_SNAPSHOT'] = json.dumps(dict(source=str(root), checkout=str(target), head=head, tree=tree))
     if base is None:
-        comparison = subprocess.run(['git', 'merge-base', 'HEAD', 'origin/main'], cwd=root, capture_output=True, text=True)
+        comparison = subprocess.run(
+            ['git', 'merge-base', 'HEAD', 'origin/main'], cwd=root, capture_output=True, text=True
+        )
         if comparison.returncode == 0:
             base = comparison.stdout.strip()
     command = [sys.executable, str(target / 'scripts/check'), *arguments, '--in-place', '--report-dir', str(report_dir)]

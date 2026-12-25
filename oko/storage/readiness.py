@@ -1,4 +1,5 @@
 """Bounded PostgreSQL startup; failure exits the CLI so Docker can restart it."""
+
 import time
 
 import psycopg

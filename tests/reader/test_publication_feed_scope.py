@@ -1,4 +1,5 @@
 """Publication visibility does not depend on the owner's saved history."""
+
 from fastapi.testclient import TestClient
 
 from tests.support.reader import HEADERS
@@ -17,6 +18,7 @@ def test_publication_and_conditional_read_skip_history_but_hide_deleted_feed(tmp
             store = app.state.host.require_store()
             with store.db:
                 store.db.execute('UPDATE initial_history SET selection=%s WHERE feed=%s', ('{broken', feeds[0]))
+
         client.portal.call(damage)
 
         first = client.get('/api/v3/publication/' + items[0])

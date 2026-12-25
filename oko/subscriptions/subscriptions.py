@@ -1,10 +1,12 @@
 """Persistent subscription identity and field-by-field effective settings."""
+
 import hashlib
 import re
 from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit, parse_qs
 from oko.subscriptions.history import InitialHistory
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 
 class FeedURL(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, str_strip_whitespace=True)
@@ -21,7 +23,7 @@ class AddFeed(FeedURL):
 class Overrides(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     feed_refresh_minutes: int | None = Field(default=None, ge=1, le=1440)
-    telegram_http_rps: float | None = Field(default=None, ge=.1, le=10, allow_inf_nan=False)
+    telegram_http_rps: float | None = Field(default=None, ge=0.1, le=10, allow_inf_nan=False)
     retry_initial_seconds: int | None = Field(default=None, ge=60, le=3600)
     retry_max_seconds: int | None = Field(default=None, ge=60, le=3600)
     originals: bool | None = None
@@ -42,7 +44,7 @@ class FeedPatch(BaseModel):
 
     model_config = ConfigDict(extra='forbid', strict=True)
     folder_id: str | None = None
-    new_folder: str | None = Field(default=None, min_length=1, max_length=200, pattern=r"\S")
+    new_folder: str | None = Field(default=None, min_length=1, max_length=200, pattern=r'\S')
     importance: Literal['normal', 'elevated', 'high'] | None = None
     initial_days: int | None = Field(default=None, ge=1, le=3650)
     public_ai: bool | None = None
@@ -50,12 +52,19 @@ class FeedPatch(BaseModel):
 
 
 DEFAULT_FEED_REFRESH_MINUTES = 15
-GLOBAL_SERVICE_SETTINGS = frozenset(('feed_refresh_minutes', 'telegram_http_rps', 'retry_initial_seconds', 'retry_max_seconds'))
+GLOBAL_SERVICE_SETTINGS = frozenset(
+    ('feed_refresh_minutes', 'telegram_http_rps', 'retry_initial_seconds', 'retry_max_seconds')
+)
 
 
 DEFAULTS: dict[str, Any] = dict(
-    originals=True, theses=False, prompt_theses='Выдели основные тезисы публикации.',
-    prompt_filters='', filter_enabled=False, processor='codex')
+    originals=True,
+    theses=False,
+    prompt_theses='Выдели основные тезисы публикации.',
+    prompt_filters='',
+    filter_enabled=False,
+    processor='codex',
+)
 
 
 def key(value: str) -> str:

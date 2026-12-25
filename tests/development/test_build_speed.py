@@ -1,4 +1,5 @@
 """Speed optimizations retain the real CLI failure boundaries."""
+
 import json
 import os
 from pathlib import Path
@@ -11,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def run(root, *args):
-    return subprocess.run(args, cwd=root, env={**os.environ, 'OKO_PYTHON': sys.executable},
-                          capture_output=True, text=True)
+    return subprocess.run(
+        args, cwd=root, env={**os.environ, 'OKO_PYTHON': sys.executable}, capture_output=True, text=True
+    )
 
 
 def test_api_cache_reuses_only_success_for_exact_inputs_and_outputs(tmp_path):
@@ -43,7 +45,11 @@ def test_api_cache_reuses_only_success_for_exact_inputs_and_outputs(tmp_path):
 
 
 def test_published_assets_reject_damage_inventory_and_wrong_build_receipt(tmp_path):
-    code = "import {validateAssets} from " + json.dumps(str(ROOT / 'scripts/frontend-assets.mts')) + ";" + r"""
+    code = (
+        'import {validateAssets} from '
+        + json.dumps(str(ROOT / 'scripts/frontend-assets.mts'))
+        + ';'
+        + r"""
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {promises as fs} from 'node:fs';
@@ -70,21 +76,24 @@ await save(manifest);
 await fs.unlink(path.join(directory, 'transport.js'));
 await assert.rejects(validateAssets(root, 'source', 'contract'), /ENOENT/);
 """
+    )
     result = run(ROOT, 'node', '--import', 'tsx', '--input-type=module', '-e', code, str(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_browser_batches_reuse_workers_and_preserve_failures_filters_and_hooks(tmp_path):
-    files=[]
+    files = []
     for index in range(4):
-        file=tmp_path/f'test_batch_{index}.ts'
-        file.write_text("const {test,after}=require('node:test');\n"
-            +f"test('batch case {index}',()=>{{console.log('EXEC {index} '+process.pid);if({index}===1)throw Error('deliberate failure');}});\n"
-            +f"after(()=>console.log('CLEAN {index}'));\n")
+        file = tmp_path / f'test_batch_{index}.ts'
+        file.write_text(
+            "const {test,after}=require('node:test');\n"
+            + f"test('batch case {index}',()=>{{console.log('EXEC {index} '+process.pid);if({index}===1)throw Error('deliberate failure');}});\n"
+            + f"after(()=>console.log('CLEAN {index}'));\n"
+        )
         files.append(str(file))
     # Tools CI has no Chromium. Exercise the same batching owner directly;
     # suite-browser process/interrupt cleanup is tested in the browser group.
-    harness="""
+    harness = """
 const {batchTests}=require(process.argv[1]);
 const {spawnSync}=require('node:child_process');
 (async()=>{
@@ -93,22 +102,36 @@ const {spawnSync}=require('node:child_process');
   finally {await batch.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 """
-    command=('node','--require','tsx/cjs','-e',harness,'--',str(ROOT/'scripts/browser-batches.cts'),
-        '--require','tsx/cjs','--require',str(ROOT/'scripts/register-browser-typescript.cts'),
-        '--test','--test-reporter=tap','--test-concurrency=2')
-    result=run(ROOT,*command,*files)
-    assert result.returncode==1,result.stdout+result.stderr
+    command = (
+        'node',
+        '--require',
+        'tsx/cjs',
+        '-e',
+        harness,
+        '--',
+        str(ROOT / 'scripts/browser-batches.cts'),
+        '--require',
+        'tsx/cjs',
+        '--require',
+        str(ROOT / 'scripts/register-browser-typescript.cts'),
+        '--test',
+        '--test-reporter=tap',
+        '--test-concurrency=2',
+    )
+    result = run(ROOT, *command, *files)
+    assert result.returncode == 1, result.stdout + result.stderr
     import re
-    executed=re.findall(r'EXEC (\d) (\d+)',result.stdout)
-    assert {index for index,_ in executed}==set('0123'),result.stdout+result.stderr
-    assert len({pid for _,pid in executed})==2,result.stdout
-    assert set(re.findall(r'CLEAN (\d)',result.stdout))==set('0123'),result.stdout
+
+    executed = re.findall(r'EXEC (\d) (\d+)', result.stdout)
+    assert {index for index, _ in executed} == set('0123'), result.stdout + result.stderr
+    assert len({pid for _, pid in executed}) == 2, result.stdout
+    assert set(re.findall(r'CLEAN (\d)', result.stdout)) == set('0123'), result.stdout
     assert 'deliberate failure' in result.stdout
-    filtered=run(ROOT,*command,'--test-name-pattern=batch case 3',*files)
-    assert filtered.returncode==0,filtered.stdout+filtered.stderr
-    assert [index for index,_ in re.findall(r'EXEC (\d) (\d+)',filtered.stdout)]==['3'],filtered.stdout
+    filtered = run(ROOT, *command, '--test-name-pattern=batch case 3', *files)
+    assert filtered.returncode == 0, filtered.stdout + filtered.stderr
+    assert [index for index, _ in re.findall(r'EXEC (\d) (\d+)', filtered.stdout)] == ['3'], filtered.stdout
 
     Path(files[0]).write_text("throw Error('load explosion');")
-    broken=run(ROOT,*command,'--test-name-pattern=batch case 3',*files)
-    assert broken.returncode!=0,broken.stdout+broken.stderr
-    assert 'EXEC 3 ' in broken.stdout,broken.stdout
+    broken = run(ROOT, *command, '--test-name-pattern=batch case 3', *files)
+    assert broken.returncode != 0, broken.stdout + broken.stderr
+    assert 'EXEC 3 ' in broken.stdout, broken.stdout

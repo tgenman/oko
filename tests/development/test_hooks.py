@@ -1,4 +1,5 @@
 """One runner smoke test; index cases exercise the real staged checker directly."""
+
 import os
 from pathlib import Path
 import shutil
@@ -16,8 +17,10 @@ def repo(tmp_path):
     if (ROOT / 'node_modules').exists():
         (tmp_path / 'node_modules').symlink_to(ROOT / 'node_modules', target_is_directory=True)
     env = {**os.environ, 'OKO_PYTHON': sys.executable}
+
     def run(*args):
         return subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True)
+
     assert run('git', 'init', '-q').returncode == 0
     return run
 
@@ -41,7 +44,8 @@ def test_staged_checks_browser_types_from_index_across_imports(tmp_path):
     run = repo(tmp_path)
     (tmp_path / 'tests/browser').mkdir(parents=True)
     (tmp_path / 'tsconfig.browser-tests.json').write_text(
-        '{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":true,"lib":["ES2022"],"types":[]},"include":["tests/browser/*.ts"]}')
+        '{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":true,"lib":["ES2022"],"types":[]},"include":["tests/browser/*.ts"]}'
+    )
     helper = tmp_path / 'tests/browser/fixture.ts'
     helper.write_text('export function fixture(name: string) { return name; }\n')
     source = tmp_path / 'tests/browser/test_fixture.ts'
@@ -60,10 +64,23 @@ def test_staged_checks_browser_types_from_index_across_imports(tmp_path):
 def test_staged_checks_tooling_types_from_exact_index(tmp_path):
     run = repo(tmp_path)
     import json
+
     names = ['scripts/example.cts', 'scripts/example.mts']
-    (tmp_path / 'tsconfig.tooling.json').write_text(json.dumps({
-        'compilerOptions': {'strict': True, 'noEmit': True, 'skipLibCheck': True,
-                            'module': 'NodeNext', 'lib': ['ES2022'], 'types': []}, 'files': names}))
+    (tmp_path / 'tsconfig.tooling.json').write_text(
+        json.dumps(
+            {
+                'compilerOptions': {
+                    'strict': True,
+                    'noEmit': True,
+                    'skipLibCheck': True,
+                    'module': 'NodeNext',
+                    'lib': ['ES2022'],
+                    'types': [],
+                },
+                'files': names,
+            }
+        )
+    )
     for name in names:
         (tmp_path / name).write_text("export const count: number = 'invalid';\n")
     assert run('git', 'add', *names, 'tsconfig.tooling.json').returncode == 0
@@ -81,8 +98,7 @@ def test_staged_checks_tooling_types_from_exact_index(tmp_path):
     assert passed.returncode == 0, passed.stdout + passed.stderr
 
 
-@pytest.mark.skipif(shutil.which(os.environ.get('OKO_NODE', 'node')) is None,
-                    reason='JavaScript hook requires Node')
+@pytest.mark.skipif(shutil.which(os.environ.get('OKO_NODE', 'node')) is None, reason='JavaScript hook requires Node')
 def test_staged_rejects_undefined_staged_name_and_allows_valid_partial_stage(tmp_path):
     run = repo(tmp_path)
     source = tmp_path / 'example.js'

@@ -1,4 +1,5 @@
 """An isolated, disposable schema on an explicitly supplied synthetic PostgreSQL."""
+
 from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import uuid4

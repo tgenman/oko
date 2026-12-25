@@ -1,4 +1,5 @@
 """Immutable processor configuration shared by the domain and adapters."""
+
 import ipaddress
 from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -15,7 +16,15 @@ class ProcessorConfig(BaseModel):
     @classmethod
     def endpoint_valid(cls, value: str) -> str:
         parsed = urlsplit(value)
-        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('', '/'):
+        if (
+            parsed.scheme not in ('http', 'https')
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in ('', '/')
+        ):
             raise ValueError('Укажите http(s) адрес сервера без пути и авторизации')
         try:
             parsed.port

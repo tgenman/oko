@@ -1,4 +1,5 @@
 """Closed synthetic stores are reused only as sources of independent file copies."""
+
 from copy import deepcopy
 from tests.support.storage import clone_database, retain_database, release_database
 from functools import cache

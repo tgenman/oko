@@ -1,4 +1,5 @@
 """Navigation reads feed facts without losing history from full responses."""
+
 from fastapi.testclient import TestClient
 
 from tests.support.reader import HEADERS
@@ -37,11 +38,13 @@ def test_navigation_omits_history_reads_and_other_views_keep_history(tmp_path):
         assert {item['feed_id']: item['history'] for item in details.json()['initial_histories']} == histories
 
         assert client.delete('/api/v3/feeds/' + feeds[0]).status_code == 200
+
         def deleted_feed_history():
             store = app.state.host.require_store()
             basic = store.subscriptions.feeds(include_deleted=True)
             full = store.subscriptions.feeds_with_history(include_deleted=True)
             return next(f for f in basic if f['id'] == feeds[0]), next(f for f in full if f['id'] == feeds[0])
+
         basic, full = client.portal.call(deleted_feed_history)
         assert 'initial_history' not in basic
         assert full['initial_history'] is not None
@@ -58,31 +61,41 @@ def test_refresh_skips_damaged_history_but_continues_other_work(tmp_path):
     app = traced_app(tmp_path)
     with TestClient(app, headers=HEADERS) as client:
         wait_for_recovery(app)
+
         def refresh():
             store = app.state.host.require_store()
             calls = []
+
             class Media:
                 def publications_for_feed(self, feed):
                     return [feed + '-publication']
+
             class Jobs:
                 def retry_media(self, item, *, revalidate_ready=True):
                     calls.append(('media', item, revalidate_ready))
+
                 def refresh_discovery(self, feed):
                     calls.append(('discovery', feed))
+
                 def retry_feed_fetches(self, feed):
                     calls.append(('fetch', feed))
+
                 def retry_feed_processing(self, feed):
                     calls.append(('processing', feed))
+
             history = store.subscriptions.history
             original = history.status
+
             def status(feed):
                 if feed == feeds[0]:
                     raise InvalidHistoryError('synthetic damaged history')
                 return original(feed)
+
             with transaction(store.db), patch.object(history, 'status', side_effect=status):
                 for feed in feeds:
                     FeedRefresh(Media(), store.subscriptions, Jobs()).refresh(feed)
             return calls
+
         calls = client.portal.call(refresh)
         assert ('discovery', feeds[0]) not in calls
         assert ('discovery', feeds[1]) in calls
@@ -101,12 +114,17 @@ def test_full_feed_marks_invalid_history_without_mutating_basic_feed(tmp_path):
     app = traced_app(tmp_path)
     with TestClient(app, headers=HEADERS) as client:
         wait_for_recovery(app)
+
         def read():
             subscriptions = app.state.host.require_store().subscriptions
-            with reading_snapshot(), patch.object(subscriptions.history, 'statuses', return_value={feeds[0]: InvalidHistory(feeds[0])}):
+            with (
+                reading_snapshot(),
+                patch.object(subscriptions.history, 'statuses', return_value={feeds[0]: InvalidHistory(feeds[0])}),
+            ):
                 basic = subscriptions.feeds(feeds[0])[0]
                 full = subscriptions.feeds_with_history(feeds[0])[0]
                 return basic, full
+
         basic, full = client.portal.call(read)
         assert 'initial_history' not in basic
         assert full['initial_history'] is None

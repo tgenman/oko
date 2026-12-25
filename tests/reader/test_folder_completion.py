@@ -30,10 +30,16 @@ def test_folder_confirmation_retains_all_originals_and_is_repeatable(tmp_path: P
 def test_new_arrivals_require_new_confirmation_and_old_retry_leaves_them(tmp_path):
     import httpx
     from tests.support.rss import rss, import_feed, wait_cards as rss_cards
+
     current = [rss()]
+
     def response(request):
         return httpx.Response(200, text=current[0] if request.url.path == '/feed' else '<article>Текст</article>')
-    with TestClient(create_app(tmp_path, token='test-token', rss_enabled=True, rss_transport=httpx.MockTransport(response)), headers=HEADERS) as client:
+
+    with TestClient(
+        create_app(tmp_path, token='test-token', rss_enabled=True, rss_transport=httpx.MockTransport(response)),
+        headers=HEADERS,
+    ) as client:
         feed = import_feed(client)
         folder = feed['folder_id']
         presence(client, 'a')
@@ -58,11 +64,24 @@ def test_new_arrivals_require_new_confirmation_and_old_retry_leaves_them(tmp_pat
 def test_other_folder_and_wrong_folder_confirmation_are_untouched(tmp_path):
     import httpx
     from tests.support.rss import rss, import_feed, wait_cards as rss_cards
+
     def response(request):
         return httpx.Response(200, text=rss() if request.url.path == '/feed' else '<article>Другой материал</article>')
-    with TestClient(create_app(tmp_path, source=SyntheticSource(), token='test-token', rss_enabled=True, rss_transport=httpx.MockTransport(response)), headers=HEADERS) as client:
+
+    with TestClient(
+        create_app(
+            tmp_path,
+            source=SyntheticSource(),
+            token='test-token',
+            rss_enabled=True,
+            rss_transport=httpx.MockTransport(response),
+        ),
+        headers=HEADERS,
+    ) as client:
         import_feed(client)
-        other = next(f['folder_id'] for f in client.get('/api/v3/subscriptions').json()['feeds'] if f['id'] != 'fixture')
+        other = next(
+            f['folder_id'] for f in client.get('/api/v3/subscriptions').json()['feeds'] if f['id'] != 'fixture'
+        )
         presence(client, 'a')
         rss_cards(client, 4)
         preview = client.post('/api/v3/folders/fixture/completion/preview').json()

@@ -1,4 +1,5 @@
 """Update command through real local Git and replaceable build executables."""
+
 import os
 from pathlib import Path
 import shutil
@@ -31,22 +32,29 @@ def checkout(tmp_path):
     binaries = tmp_path / 'bin'
     binaries.mkdir()
     tool = binaries / 'tool'
-    tool.write_text('''#!/usr/bin/env python3
+    tool.write_text("""#!/usr/bin/env python3
 import os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
 with open(os.environ['RECORD'], 'a') as out: out.write(name + '\\n')
 sys.exit(int(os.environ.get('FAIL_' + name.upper(), '0')))
-''')
+""")
     tool.chmod(0o755)
     (binaries / 'npm').symlink_to(tool)
     (binaries / 'python').symlink_to(tool)
     record = tmp_path / 'record'
-    env = dict(os.environ, PATH=str(binaries)+os.pathsep+os.environ['PATH'], OKO_PYTHON=str(binaries/'python'), RECORD=str(record))
+    env = dict(
+        os.environ,
+        PATH=str(binaries) + os.pathsep + os.environ['PATH'],
+        OKO_PYTHON=str(binaries / 'python'),
+        RECORD=str(record),
+    )
     return origin, root, record, env
 
 
 def run(root, env):
-    return subprocess.run([sys.executable, str(root/'scripts/update-checkout')], cwd=root, env=env, text=True, capture_output=True)
+    return subprocess.run(
+        [sys.executable, str(root / 'scripts/update-checkout')], cwd=root, env=env, text=True, capture_output=True
+    )
 
 
 def test_update_builds_and_validates_only_after_fast_forward(tmp_path):

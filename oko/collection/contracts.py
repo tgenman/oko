@@ -11,10 +11,9 @@ if TYPE_CHECKING:
     from oko.collection.adapters import PublicationContent, ExternalReference, ExternalKey, AdapterIssue
 
 
-
-
 class ExternalMedia(BaseModel):
     """Source-confirmed media that this access method cannot download."""
+
     model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
     kind: Literal['audio', 'video', 'image', 'document', 'unsupported']
     source_url: str
@@ -27,10 +26,6 @@ class ExternalMedia(BaseModel):
     poster_key: str | None = None
 
 
-
-
-
-
 class ReplyPreview(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
     author: str | None = None
@@ -38,11 +33,10 @@ class ReplyPreview(BaseModel):
     source_url: str | None = None
 
 
-
-
 @dataclass(frozen=True)
 class SourceIdentity:
     """Detached Telegram claims/artwork; missing artwork differs from removal."""
+
     peer: int | None
     username: str | None
     usernames: tuple[str, ...]
@@ -54,13 +48,19 @@ class SourceIdentity:
     def from_info(cls, info: dict[str, Any] | None) -> 'SourceIdentity | None':
         if info is None:
             return None
-        return cls(info.get('peer'), info.get('username'), tuple(info.get('usernames', ())),
-                   'avatar' in info, info.get('avatar'), info.get('kind'))
+        return cls(
+            info.get('peer'),
+            info.get('username'),
+            tuple(info.get('usernames', ())),
+            'avatar' in info,
+            info.get('avatar'),
+            info.get('kind'),
+        )
 
     def as_info(self) -> dict[str, Any]:
         value: dict[str, Any] = dict(peer=self.peer, username=self.username, usernames=list(self.usernames))
         if self.kind is not None:
-            value['kind']=self.kind
+            value['kind'] = self.kind
         if self.avatar_present:
             value['avatar'] = self.avatar
         return value
@@ -92,14 +92,16 @@ class CaptionsClient(Protocol):
     async def fetch(self, video: str) -> str | None: ...
 
 
-
-
-
-
-
-
 class SourceError(Exception):
-    def __init__(self, label: str, delay: float = 60, *, remote_traceback: str = '', code: str | None = None, retryable: bool = True) -> None:
+    def __init__(
+        self,
+        label: str,
+        delay: float = 60,
+        *,
+        remote_traceback: str = '',
+        code: str | None = None,
+        retryable: bool = True,
+    ) -> None:
         self.label, self.delay = label, delay
         self.code = code
         self.retryable = retryable
@@ -113,6 +115,7 @@ class SourceError(Exception):
     def from_worker(cls, label: str, details: dict[str, Any], delay: float = 60) -> 'SourceError':
         from oko.collection.request_observation import remote
         from oko.diagnostics import redact
+
         remote(details)
         error = cls(label, delay, remote_traceback=redact(details.get('traceback', '')))
         error.remote_type = redact(details.get('error_type', ''))
@@ -125,6 +128,7 @@ class SourceError(Exception):
 
 class SourceDeferred(SourceError):
     """Shared external wait; stop further requests in the current attempt."""
+
     scope: str
 
 
@@ -135,4 +139,5 @@ class SourceUnavailable(SourceError):
 
 class SourceSkipped(SourceError):
     """An intentionally ignored publication, with no future collection."""
+
     diagnostic_skip = True

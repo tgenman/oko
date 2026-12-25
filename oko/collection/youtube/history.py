@@ -1,4 +1,5 @@
 """An owned, bounded metadata-only history worker. No per-video extraction."""
+
 import asyncio
 import json
 import sys
@@ -15,9 +16,13 @@ class HistoryClient(Protocol):
 class LocalHistory:
     async def fetch(self, channel: str, count: int, state: dict[str, Any]) -> dict[str, Any]:
         process = await asyncio.create_subprocess_exec(
-            sys.executable, '-m', 'oko.collection.youtube.history_worker',
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL)
+            sys.executable,
+            '-m',
+            'oko.collection.youtube.history_worker',
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
         assert process.stdin and process.stdout
         try:
             async with asyncio.timeout(150):

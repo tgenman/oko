@@ -1,4 +1,5 @@
 """Collection facts and writes under the shared storage lock."""
+
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ class CollectionRepository:
 
     @repository_access
     def collected_content(self, item: str, value: PublicationContent) -> tuple[SourceError | None, CollectionEffects]:
-        return self.store.collected_publication.accept_content(item,value)
+        return self.store.collected_publication.accept_content(item, value)
 
     @repository_access
     def current(self, item: str, revision: str) -> bool:
@@ -62,32 +63,47 @@ class CollectionRepository:
 
     @repository_access
     def configuration(self) -> SourceConfiguration:
-        store=self.store
-        feeds=store.subscriptions.feeds_with_history(include_deleted=True)
-        bindings=store.subscriptions.telegram.bindings()
-        settings=[]
-        dependencies=[]
+        store = self.store
+        feeds = store.subscriptions.feeds_with_history(include_deleted=True)
+        bindings = store.subscriptions.telegram.bindings()
+        settings = []
+        dependencies = []
         store.publications.sync_feeds([feed['id'] for feed in feeds])
         for feed in feeds:
-            binding=bindings.get(feed['id'])
-            access=None
-            if binding and binding['kind']=='web':
-                access=TelegramAccess('web',binding.get('username',feed.get('telegram_username')))
-            if feed['connection']!='deleting' and (feed['transport'] is not None or binding and binding['kind']=='web'):
+            binding = bindings.get(feed['id'])
+            access = None
+            if binding and binding['kind'] == 'web':
+                access = TelegramAccess('web', binding.get('username', feed.get('telegram_username')))
+            if feed['connection'] != 'deleting' and (
+                feed['transport'] is not None or binding and binding['kind'] == 'web'
+            ):
                 dependencies.append(feed['id'])
-            settings.append(SourceSettings(feed['id'],feed['transport'],(feed['original_urls'] or [''])[0],feed['initial_history'],
-                feed['connection']=='deleting',access,store.subscriptions.youtube_theses(feed['id']) if feed['transport']=='youtube' else False))
-        return SourceConfiguration(store.subscriptions.source_revision(),settings,dependencies,
-                                   [feed['id'] for feed in feeds if feed.get('initial_history_invalid')])
+            settings.append(
+                SourceSettings(
+                    feed['id'],
+                    feed['transport'],
+                    (feed['original_urls'] or [''])[0],
+                    feed['initial_history'],
+                    feed['connection'] == 'deleting',
+                    access,
+                    store.subscriptions.youtube_theses(feed['id']) if feed['transport'] == 'youtube' else False,
+                )
+            )
+        return SourceConfiguration(
+            store.subscriptions.source_revision(),
+            settings,
+            dependencies,
+            [feed['id'] for feed in feeds if feed.get('initial_history_invalid')],
+        )
 
     @repository_access
-    def binding(self, feed: str) -> dict[str,Any] | None:
+    def binding(self, feed: str) -> dict[str, Any] | None:
         return self.store.subscriptions.telegram.binding(feed)
 
     @repository_access
-    def refresh_identity(self, feed: str, info: dict[str,Any]) -> None:
+    def refresh_identity(self, feed: str, info: dict[str, Any]) -> None:
         self._require_transaction()
-        self.store.subscriptions.telegram.refresh(feed,info)
+        self.store.subscriptions.telegram.refresh(feed, info)
 
     @repository_access
     def cursor(self, feed: str) -> str | None:
@@ -96,14 +112,16 @@ class CollectionRepository:
     @repository_access
     def discovery_wait(self, feed: str, label: str, retry_at: float | None) -> None:
         self._require_transaction()
-        self.store.subscriptions.history.discovery_state(feed,dict(history_waiting=True,history_error=label,history_retry_at=retry_at))
+        self.store.subscriptions.history.discovery_state(
+            feed, dict(history_waiting=True, history_error=label, history_retry_at=retry_at)
+        )
 
     @repository_access
     def caption_ready(self) -> float:
         return self.store.youtube.ready_at()
 
     @repository_access
-    def caption_config(self) -> dict[str,str]:
+    def caption_config(self) -> dict[str, str]:
         return self.store.youtube.config()
 
     @repository_access
@@ -114,7 +132,7 @@ class CollectionRepository:
     @repository_access
     def caption_blocked(self, wall: float, delay: float) -> None:
         self._require_transaction()
-        self.store.youtube.blocked(wall,delay)
+        self.store.youtube.blocked(wall, delay)
 
     @repository_access
     def caption_completed(self) -> None:
@@ -123,27 +141,47 @@ class CollectionRepository:
 
     @repository_access
     def startup(self, injected: bool, source_feed: str) -> float:
-        store=self.store
-        if injected:store.subscriptions.check_owner('feed',source_feed)
-        return store.subscriptions.feed_refresh_minutes()*60
+        store = self.store
+        if injected:
+            store.subscriptions.check_owner('feed', source_feed)
+        return store.subscriptions.feed_refresh_minutes() * 60
 
     @repository_access
     def revision(self, item: str) -> str:
         """Capture relevant input at admission without storing a duplicate hash."""
         from oko.storage.processing_input import digest
         from oko.storage.reading import saved_content
-        row=self.store.db.execute(f"""SELECT i.platform,i.external_id,i.url,
+
+        row = self.store.db.execute(
+            f"""SELECT i.platform,i.external_id,i.url,
             COALESCE(i.content #> '{{extra,telegram,members}}','[]'::jsonb)::text AS members,
             i.feed_id AS feed_id,f.adapter,i.title,i.content FROM publications i
-            LEFT JOIN feeds f ON f.id=i.feed_id WHERE i.id=%s""",(item,)).fetchone()
-        if row is None:return digest(None)
-        content=saved_content(row['content'])
-        blocks=[]
-        for block in content.get('blocks',[]):
-            if block.get('type')=='media':
-                blocks.append({key:value for key,value in block.items() if key not in ('source_url','publication_url')})
-            else:blocks.append(block)
-        return digest([row['platform'],row['external_id'],row['url'],row['members'],row['feed_id'],row['adapter'],row['title'],blocks])
+            LEFT JOIN feeds f ON f.id=i.feed_id WHERE i.id=%s""",
+            (item,),
+        ).fetchone()
+        if row is None:
+            return digest(None)
+        content = saved_content(row['content'])
+        blocks = []
+        for block in content.get('blocks', []):
+            if block.get('type') == 'media':
+                blocks.append(
+                    {key: value for key, value in block.items() if key not in ('source_url', 'publication_url')}
+                )
+            else:
+                blocks.append(block)
+        return digest(
+            [
+                row['platform'],
+                row['external_id'],
+                row['url'],
+                row['members'],
+                row['feed_id'],
+                row['adapter'],
+                row['title'],
+                blocks,
+            ]
+        )
 
     @repository_access
     def unviewed(self, item: str) -> bool:
@@ -151,7 +189,10 @@ class CollectionRepository:
 
     @repository_access
     def saved_reference(self, reference: ExternalReference) -> bool:
-        row=self.store.db.execute('SELECT content FROM publications WHERE platform=%s AND external_id=%s AND url=%s',(reference.key.platform.value,reference.key.external_id,reference.url)).fetchone()
+        row = self.store.db.execute(
+            'SELECT content FROM publications WHERE platform=%s AND external_id=%s AND url=%s',
+            (reference.key.platform.value, reference.key.external_id, reference.url),
+        ).fetchone()
         return bool(row and 'blocks' in row['content'])
 
     @repository_access
@@ -160,8 +201,10 @@ class CollectionRepository:
 
     @repository_access
     def reference(self, item: str) -> ExternalReference | None:
-        row=self.store.db.execute('SELECT platform,external_id,url FROM publications WHERE id=%s',(item,)).fetchone()
-        return ExternalReference(ExternalKey(Platform(row['platform']),row['external_id']),row['url']) if row else None
+        row = self.store.db.execute('SELECT platform,external_id,url FROM publications WHERE id=%s', (item,)).fetchone()
+        return (
+            ExternalReference(ExternalKey(Platform(row['platform']), row['external_id']), row['url']) if row else None
+        )
 
     @repository_access
     def feed(self, item: str) -> str:

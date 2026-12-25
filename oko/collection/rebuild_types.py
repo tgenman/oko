@@ -1,7 +1,8 @@
 """Detached replacement data; no storage or scheduler ownership."""
+
 from dataclasses import dataclass
 from pathlib import Path
-from oko.collection.adapters import AdapterIssue,MediaReference,PublicationContent
+from oko.collection.adapters import AdapterIssue, MediaReference, PublicationContent
 
 
 @dataclass(frozen=True)
@@ -14,7 +15,7 @@ class StagedFile:
 @dataclass(frozen=True)
 class StagedPublication:
     value: PublicationContent
-    files: tuple[StagedFile,...]
+    files: tuple[StagedFile, ...]
 
 
 @dataclass(frozen=True)
@@ -31,4 +32,4 @@ class PreparedFile:
 class PreparedReplacement:
     identity: str
     value: PublicationContent
-    files: tuple[PreparedFile,...]
+    files: tuple[PreparedFile, ...]

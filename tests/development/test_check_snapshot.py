@@ -1,4 +1,5 @@
 """Full checks use a Git-bounded working snapshot, never the editable checkout."""
+
 import json
 import os
 from pathlib import Path
@@ -36,7 +37,7 @@ def fixture(tmp_path):
     git(root, 'add', 'new.txt')
     (root / 'private.txt').write_text('not part of the task')
     runtime = tmp_path / 'runtime'
-    runtime.write_text('''#!/usr/bin/env python3
+    runtime.write_text("""#!/usr/bin/env python3
 import os, pathlib, sys
 if '-e' in sys.argv: print(sys.executable)
 if '--test' in sys.argv and os.environ.get('MUTATE_SNAPSHOT'):
@@ -50,15 +51,22 @@ if '--test' in sys.argv:
     pathlib.Path(os.environ['SOURCE_DOCUMENT']).write_text('edited during checks')
     if os.environ.get('MUTATE_SNAPSHOT'): pathlib.Path('document.md').write_text('bad test mutation')
     print('# pass 1')
-''')
+""")
     runtime.chmod(0o755)
-    env = dict(os.environ, OKO_NODE=str(runtime), OKO_PYTHON=str(runtime), SOURCE_DOCUMENT=str(root/'document.md'))
+    env = dict(os.environ, OKO_NODE=str(runtime), OKO_PYTHON=str(runtime), SOURCE_DOCUMENT=str(root / 'document.md'))
     env.pop('CI', None)
     return root, env
 
 
 def run(root, env, reports):
-    return subprocess.run([sys.executable, str(root/'scripts/check'), 'all', '--report-dir', str(reports)], cwd=root, env=env, capture_output=True, text=True, timeout=30)
+    return subprocess.run(
+        [sys.executable, str(root / 'scripts/check'), 'all', '--report-dir', str(reports)],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
 
 
 def test_all_isolates_working_files_and_excludes_untracked_data(tmp_path):
@@ -73,9 +81,9 @@ def test_all_isolates_working_files_and_excludes_untracked_data(tmp_path):
     report = json.loads(next(reports.glob('*/report.json')).read_text())
     snapshot = Path(report['snapshot']['checkout'])
     assert snapshot != root
-    assert (snapshot/'document.md').read_text() == 'captured'
-    assert (root/'document.md').read_text() == 'edited during checks'
-    assert not (snapshot/'private.txt').exists()
+    assert (snapshot / 'document.md').read_text() == 'captured'
+    assert (root / 'document.md').read_text() == 'edited during checks'
+    assert not (snapshot / 'private.txt').exists()
     assert git(root, 'write-tree') == index
     assert report['checkout']['status'] == 'PASS'
     assert not git(snapshot, 'remote')
@@ -86,34 +94,47 @@ def test_all_isolates_working_files_and_excludes_untracked_data(tmp_path):
 
 def test_all_requires_new_code_to_be_staged_instead_of_silently_omitting_it(tmp_path):
     root, env = fixture(tmp_path)
-    (root/'frontend/new.ts').write_text('new source')
-    result = run(root, env, tmp_path/'reports')
+    (root / 'frontend/new.ts').write_text('new source')
+    result = run(root, env, tmp_path / 'reports')
     assert result.returncode == 1
     assert 'frontend/new.ts' in result.stderr
     assert 'Stage' in result.stderr
-    assert (root/'document.md').read_text() == 'captured'
+    assert (root / 'document.md').read_text() == 'captured'
 
 
 def test_snapshot_termination_finishes_report_and_stops_owned_test_processes(tmp_path):
     import signal
     import time
+
     root, env = fixture(tmp_path)
-    markers = tmp_path/'ready'
+    markers = tmp_path / 'ready'
     markers.mkdir()
     runtime = Path(env['OKO_NODE'])
-    runtime.write_text(runtime.read_text().replace("if '--test' in sys.argv:", """if '--test' in sys.argv or ('pytest' in sys.argv and not any('test_web_assets.py' in arg for arg in sys.argv)):
+    runtime.write_text(
+        runtime.read_text().replace(
+            "if '--test' in sys.argv:",
+            """if '--test' in sys.argv or ('pytest' in sys.argv and not any('test_web_assets.py' in arg for arg in sys.argv)):
     import time
     pathlib.Path(os.environ['READY'], str(os.getpid())).write_text('ready')
     while True: time.sleep(.05)
-if '--test' in sys.argv:"""))
-    reports = tmp_path/'reports'
-    process = subprocess.Popen([sys.executable, str(root/'scripts/check'), 'all', '--compact', '--report-dir', str(reports)], cwd=root, env=dict(env, READY=str(markers)), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+if '--test' in sys.argv:""",
+        )
+    )
+    reports = tmp_path / 'reports'
+    process = subprocess.Popen(
+        [sys.executable, str(root / 'scripts/check'), 'all', '--compact', '--report-dir', str(reports)],
+        cwd=root,
+        env=dict(env, READY=str(markers)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
     try:
         deadline = time.monotonic() + 10
         while len(list(markers.iterdir())) < 2:
             if process.poll() is not None or time.monotonic() > deadline:
                 raise AssertionError('Owned test processes did not start')
-            time.sleep(.02)
+            time.sleep(0.02)
         process.send_signal(signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 130, stdout + stderr

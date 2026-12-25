@@ -1,4 +1,5 @@
 """Deliver the checkout's frontend through the reader's existing HTTP origin."""
+
 import mimetypes
 import hashlib
 import json
@@ -21,7 +22,10 @@ def validate_frontend() -> Path:
     try:
         manifest = json.loads((FRONTEND_ROOT / 'current.json').read_text())
         canonical = Path(__file__).parent / 'generated/openapi.json'
-        if manifest.get('contract') != CONTRACT_DIGEST or hashlib.sha256(canonical.read_bytes()).hexdigest() != CONTRACT_DIGEST:
+        if (
+            manifest.get('contract') != CONTRACT_DIGEST
+            or hashlib.sha256(canonical.read_bytes()).hexdigest() != CONTRACT_DIGEST
+        ):
             raise ValueError('mixed contract revisions')
         generation = str(manifest['generation'])
         if not re.fullmatch(r'[a-f0-9]{64}', generation):
@@ -37,9 +41,24 @@ def validate_frontend() -> Path:
         checkout = Path(__file__).resolve().parents[2]
         if (checkout / 'frontend/index.html').is_file() and (checkout / 'package.json').is_file():
             source = hashlib.sha256()
-            for name in ('frontend', 'api/openapi.yaml', 'package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.tooling.json', 'vite.config.mts', 'scripts/build-frontend.mts'):
+            for name in (
+                'frontend',
+                'api/openapi.yaml',
+                'package.json',
+                'package-lock.json',
+                'tsconfig.json',
+                'tsconfig.tooling.json',
+                'vite.config.mts',
+                'scripts/build-frontend.mts',
+            ):
                 path = checkout / name
-                for file in sorted((p for p in path.rglob('*') if p.is_file()), key=lambda p: p.relative_to(checkout).as_posix()) if path.is_dir() else [path]:
+                for file in (
+                    sorted(
+                        (p for p in path.rglob('*') if p.is_file()), key=lambda p: p.relative_to(checkout).as_posix()
+                    )
+                    if path.is_dir()
+                    else [path]
+                ):
                     source.update(file.relative_to(checkout).as_posix().encode())
                     source.update(b'\0')
                     source.update(file.read_bytes())
@@ -48,7 +67,9 @@ def validate_frontend() -> Path:
                 raise ValueError('stale build')
         return root
     except (OSError, ValueError, KeyError, TypeError) as error:
-        raise RuntimeError('Frontend build missing, stale or damaged. Run npm run build before starting Oko.') from error
+        raise RuntimeError(
+            'Frontend build missing, stale or damaged. Run npm run build before starting Oko.'
+        ) from error
 
 
 class FrontendRoute(APIRoute):
@@ -75,7 +96,12 @@ def install_frontend(app: FastAPI) -> None:
         except (OSError, ValueError, KeyError):
             raise HTTPException(503, 'Сборка интерфейса недоступна') from None
         relative = Path('index.html' if asset in ('', 'admin') else asset)
-        if not relative.parts or relative.is_absolute() or any(part.startswith('.') for part in relative.parts) or relative.parts[0] == 'api':
+        if (
+            not relative.parts
+            or relative.is_absolute()
+            or any(part.startswith('.') for part in relative.parts)
+            or relative.parts[0] == 'api'
+        ):
             raise HTTPException(404, 'Файл недоступен')
         try:
             file = (root / relative).resolve()

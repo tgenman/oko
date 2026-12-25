@@ -15,6 +15,7 @@
     "globals": "17.13.0",
     "jiti": "2.7.0",
     "playwright": "1.62.1",
+    "prettier": "3.10.3",
     "swagger-ui-dist": "5.33.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
@@ -28,6 +29,8 @@
   "scripts": {
     "build": "node --import tsx scripts/build-frontend.mts",
     "dev": "node --import tsx scripts/build-frontend.mts --watch",
+    "format": "prettier --write \"**/*.{ts,tsx,mts,cts}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mts,cts}\"",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.browser-tests.json && tsc -p tsconfig.tooling.json",
     "build:check": "node --import tsx scripts/build-frontend.mts --check",
     "api:generate": "node --import tsx scripts/generate-api.mts generate",

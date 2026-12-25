@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check test Codex overrides against the production protocol without importing tests."""
+
 import argparse
 import ast
 import inspect
@@ -16,12 +17,18 @@ def signature(node):
     positional = [*args.posonlyargs, *args.args]
     required = len(positional) - len(args.defaults)
     for i, arg in enumerate(positional):
-        kind = inspect.Parameter.POSITIONAL_ONLY if i < len(args.posonlyargs) else inspect.Parameter.POSITIONAL_OR_KEYWORD
+        kind = (
+            inspect.Parameter.POSITIONAL_ONLY if i < len(args.posonlyargs) else inspect.Parameter.POSITIONAL_OR_KEYWORD
+        )
         parameters.append(inspect.Parameter(arg.arg, kind, default=inspect.Parameter.empty if i < required else None))
     if args.vararg:
         parameters.append(inspect.Parameter(args.vararg.arg, inspect.Parameter.VAR_POSITIONAL))
     for arg, default in zip(args.kwonlyargs, args.kw_defaults):
-        parameters.append(inspect.Parameter(arg.arg, inspect.Parameter.KEYWORD_ONLY, default=inspect.Parameter.empty if default is None else None))
+        parameters.append(
+            inspect.Parameter(
+                arg.arg, inspect.Parameter.KEYWORD_ONLY, default=inspect.Parameter.empty if default is None else None
+            )
+        )
     if args.kwarg:
         parameters.append(inspect.Parameter(args.kwarg.arg, inspect.Parameter.VAR_KEYWORD))
     return inspect.Signature(parameters)
@@ -46,15 +53,25 @@ def check(sources):
                 target = imported.module or ''
                 if imported.level:
                     package = module if name.endswith('/__init__.py') else module.rsplit('.', 1)[0]
-                    prefix = package.split('.')[:len(package.split('.')) - imported.level + 1]
+                    prefix = package.split('.')[: len(package.split('.')) - imported.level + 1]
                     target = '.'.join([*prefix, target]).rstrip('.')
                 for alias in imported.names:
                     symbols[alias.asname or alias.name] = target + '.' + alias.name
-                if 'tests/support/app.py' in trees and name.startswith('tests/') and name != 'tests/support/app.py' and imported.module == 'oko.reader.app' and any(n.name == 'create_app' for n in imported.names):
-                    failures.append(f'{name}:{imported.lineno}: use tests.support.app.create_app for synthetic defaults')
+                if (
+                    'tests/support/app.py' in trees
+                    and name.startswith('tests/')
+                    and name != 'tests/support/app.py'
+                    and imported.module == 'oko.reader.app'
+                    and any(n.name == 'create_app' for n in imported.names)
+                ):
+                    failures.append(
+                        f'{name}:{imported.lineno}: use tests.support.app.create_app for synthetic defaults'
+                    )
             elif isinstance(imported, ast.Import):
                 for alias in imported.names:
-                    symbols[alias.asname or alias.name.split('.')[0]] = alias.name if alias.asname else alias.name.split('.')[0]
+                    symbols[alias.asname or alias.name.split('.')[0]] = (
+                        alias.name if alias.asname else alias.name.split('.')[0]
+                    )
         aliases[module] = symbols
         declarations.extend((name, module, n) for n in ast.walk(tree) if isinstance(n, ast.ClassDef))
 
@@ -69,7 +86,11 @@ def check(sources):
 
     derived = {'oko.processing.codex.CodexClient', 'tests.support.codex.CodexService'}
     while True:
-        discovered = {module + '.' + cls.name for _, module, cls in declarations if any(reference(module, base) in derived for base in cls.bases)}
+        discovered = {
+            module + '.' + cls.name
+            for _, module, cls in declarations
+            if any(reference(module, base) in derived for base in cls.bases)
+        }
         if discovered <= derived:
             break
         derived.update(discovered)
@@ -88,7 +109,9 @@ def check(sources):
                 if not isinstance(method, ast.AsyncFunctionDef):
                     raise TypeError('method must be async')
             except TypeError as error:
-                failures.append(f'{name}:{method.lineno}: {cls.name}.{method.name}{actual} incompatible with CodexClient{expected}: {error}')
+                failures.append(
+                    f'{name}:{method.lineno}: {cls.name}.{method.name}{actual} incompatible with CodexClient{expected}: {error}'
+                )
     return failures
 
 

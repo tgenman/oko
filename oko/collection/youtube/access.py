@@ -1,4 +1,5 @@
 """Caption outcomes and explicit proxy configuration; no request scheduling."""
+
 import math
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -14,6 +15,7 @@ class CaptionsBlocked(SourceError):
 
 class CaptionsDeferred(Exception):
     """Admission was postponed; no external attempt occurred."""
+
     diagnostic_skip = True
 
 
@@ -22,8 +24,11 @@ def proxy_settings(body: Any, previous: dict[str, str]) -> dict[str, str]:
     invalid = 'Некорректные настройки прокси: нужен HTTP/HTTPS-адрес без учётных данных, пути и параметров'
     if not isinstance(body, dict) or set(body) - {'mode', 'address', 'username', 'password', 'clear_credentials'}:
         raise ValueError(invalid)
-    if any(not isinstance(v, str) or len(v) > 4096 or any(ord(c) < 32 for c in v)
-           for k, v in body.items() if k != 'clear_credentials'):
+    if any(
+        not isinstance(v, str) or len(v) > 4096 or any(ord(c) < 32 for c in v)
+        for k, v in body.items()
+        if k != 'clear_credentials'
+    ):
         raise ValueError(invalid)
     if 'clear_credentials' in body and not isinstance(body['clear_credentials'], bool):
         raise ValueError(invalid)
@@ -33,9 +38,17 @@ def proxy_settings(body: Any, previous: dict[str, str]) -> dict[str, str]:
     address = config['address'].strip()
     try:
         url = urlsplit(address)
-        valid = (url.scheme in ('http', 'https') and bool(url.hostname) and url.username is None
-                 and url.password is None and url.path in ('', '/') and not url.query and not url.fragment
-                 and not any(c.isspace() for c in address) and (url.port is None or url.port > 0))
+        valid = (
+            url.scheme in ('http', 'https')
+            and bool(url.hostname)
+            and url.username is None
+            and url.password is None
+            and url.path in ('', '/')
+            and not url.query
+            and not url.fragment
+            and not any(c.isspace() for c in address)
+            and (url.port is None or url.port > 0)
+        )
     except ValueError:
         valid = False
     if address and not valid or config['mode'] == 'proxy' and not address:
@@ -50,5 +63,9 @@ def proxy_url(config: dict[str, str]) -> str | None:
     if config['mode'] != 'proxy':
         return None
     url = urlsplit(config['address'])
-    auth = quote(config['username'], safe='') + ':' + quote(config['password'], safe='') + '@' if config['username'] or config['password'] else ''
+    auth = (
+        quote(config['username'], safe='') + ':' + quote(config['password'], safe='') + '@'
+        if config['username'] or config['password']
+        else ''
+    )
     return f'{url.scheme}://{auth}{url.netloc}'

@@ -1,4 +1,5 @@
 """Coordinate a manual feed refresh through focused persistence capabilities."""
+
 from typing import Protocol
 
 
@@ -23,7 +24,7 @@ class FeedRefresh:
 
     def refresh(self, feed: str) -> None:
         for publication in self.media.publications_for_feed(feed):
-            self.jobs.retry_media(publication,revalidate_ready=False)
+            self.jobs.retry_media(publication, revalidate_ready=False)
         if self.history.resume_history(feed):
             self.jobs.refresh_discovery(feed)
         self.jobs.retry_feed_fetches(feed)

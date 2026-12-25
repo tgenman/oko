@@ -1,4 +1,5 @@
 """The installed backup command preserves an offline library and successful history."""
+
 import json
 import os
 from pathlib import Path
@@ -18,8 +19,20 @@ def test_check_rejects_public_credentials_without_disclosing_contents(tmp_path):
     credentials = tmp_path / 'credentials'
     credentials.write_text('AWS_ACCESS_KEY_ID=synthetic\nAWS_SECRET_ACCESS_KEY=private-s3-canary\n')
     credentials.chmod(0o600)
-    (backup / 'config.json').write_text(json.dumps(dict(repository='s3:https://example.invalid/bucket/oko', password_file=str(password), credentials_file=str(credentials))))
-    result = subprocess.run([sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(tmp_path), 'check'], capture_output=True, text=True)
+    (backup / 'config.json').write_text(
+        json.dumps(
+            dict(
+                repository='s3:https://example.invalid/bucket/oko',
+                password_file=str(password),
+                credentials_file=str(credentials),
+            )
+        )
+    )
+    result = subprocess.run(
+        [sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(tmp_path), 'check'],
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode != 0
     assert 'private regular file' in result.stderr
     assert 'private-backup-canary' not in result.stdout + result.stderr
@@ -35,18 +48,31 @@ def installation(tmp_path):
     (root / 'secrets/database-reader').write_text('synthetic-private-dsn')
     (root / 'secrets/docker').mkdir()
     (root / 'secrets/docker/config.json').write_text('registry-token-do-not-copy')
-    (root / 'release.json').write_text(json.dumps(dict(sha='a' * 40, image='synthetic-image', schema=dict(minimum=131, maximum=131))))
+    (root / 'release.json').write_text(
+        json.dumps(dict(sha='a' * 40, image='synthetic-image', schema=dict(minimum=131, maximum=131)))
+    )
     (root / 'operator').mkdir()
     (root / 'operator/compose.app.yaml').write_text('synthetic-compose')
-    for name, value in [('password', 'private-backup-canary'), ('credentials', 'AWS_ACCESS_KEY_ID=synthetic\nAWS_SECRET_ACCESS_KEY=private-s3-canary\n')]:
+    for name, value in [
+        ('password', 'private-backup-canary'),
+        ('credentials', 'AWS_ACCESS_KEY_ID=synthetic\nAWS_SECRET_ACCESS_KEY=private-s3-canary\n'),
+    ]:
         path = root / name
         path.write_text(value)
         path.chmod(0o600)
-    (root / 'backup/config.json').write_text(json.dumps(dict(repository=str(tmp_path / 'repository'), password_file=str(root / 'password'), credentials_file=str(root / 'credentials'))))
+    (root / 'backup/config.json').write_text(
+        json.dumps(
+            dict(
+                repository=str(tmp_path / 'repository'),
+                password_file=str(root / 'password'),
+                credentials_file=str(root / 'credentials'),
+            )
+        )
+    )
     tools = tmp_path / 'bin'
     tools.mkdir()
     source = tools / 'external.py'
-    source.write_text('''#!/usr/bin/env python3
+    source.write_text("""#!/usr/bin/env python3
 import json,os,pathlib,shutil,sys,time
 root=pathlib.Path(os.environ['SYNTHETIC_ROOT']); args=sys.argv[1:]; name=pathlib.Path(sys.argv[0]).name
 state=root/'running'; running=not state.exists() or state.read_text()=='yes'
@@ -84,7 +110,7 @@ elif name=='restic':
   print(json.dumps({'message_type':'changed','old_snapshot_id':'b'*64,'new_snapshot_id':'c'*64}))
   print(json.dumps({'message_type':'summary','changed_snapshots':1}))
  elif args[0]=='check' and os.environ.get('FAIL_CHECK'):sys.exit(1)
-''')
+""")
     source.chmod(0o755)
     for name in ('docker', 'systemctl', 'restic'):
         (tools / name).symlink_to(source)
@@ -93,7 +119,12 @@ elif name=='restic':
 
 
 def run_backup(root, environment, *args):
-    return subprocess.run([sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(root), *args], capture_output=True, text=True, env=environment)
+    return subprocess.run(
+        [sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(root), *args],
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
 
 
 def test_backup_resumes_before_upload_and_excludes_registry(tmp_path):
@@ -105,7 +136,9 @@ def test_backup_resumes_before_upload_and_excludes_registry(tmp_path):
     assert status['last_success_timestamp_seconds'] > 0
     assert status['last_success_size_bytes'] > 0
     events = (root / 'events').read_text().splitlines()
-    assert next(i for i, line in enumerate(events) if ' up ' in line) < next(i for i, line in enumerate(events) if line.startswith('restic backup'))
+    assert next(i for i, line in enumerate(events) if ' up ' in line) < next(
+        i for i, line in enumerate(events) if line.startswith('restic backup')
+    )
     saved = tmp_path / 'repository/snapshot'
     assert (saved / 'data/media/image.bin').read_bytes() == b'synthetic-media'
     assert not (saved / 'secrets/docker').exists()
@@ -128,10 +161,12 @@ def test_backup_does_not_download_a_second_copy(tmp_path):
 
 def test_insufficient_space_fails_before_stopping_services(tmp_path):
     root, env = installation(tmp_path)
-    (root / 'backup/status.json').write_text(json.dumps(dict(last_success_timestamp_seconds=123, last_success_size_bytes=456)))
+    (root / 'backup/status.json').write_text(
+        json.dumps(dict(last_success_timestamp_seconds=123, last_success_size_bytes=456))
+    )
     # A sparse file has a huge copy size without occupying the test machine.
     with (root / 'data/media/huge.bin').open('wb') as output:
-        output.truncate(8 * 1024 ** 4)
+        output.truncate(8 * 1024**4)
     result = run_backup(root, env, 'backup')
     assert result.returncode != 0
     assert 'InsufficientSpace' in result.stderr
@@ -145,6 +180,7 @@ def test_insufficient_space_fails_before_stopping_services(tmp_path):
 
 def test_size_estimate_tolerates_files_removed_by_the_live_reader(tmp_path, monkeypatch):
     from importlib.util import module_from_spec, spec_from_file_location
+
     spec = spec_from_file_location('cloud_backup', ROOT / 'deployment/backup.py')
     backup = module_from_spec(spec)
     spec.loader.exec_module(backup)
@@ -153,13 +189,22 @@ def test_size_estimate_tolerates_files_removed_by_the_live_reader(tmp_path, monk
 
     class Vanished:
         name, path = 'gone', str(tmp_path / 'gone')
-        def is_dir(self, **_): return False
-        def stat(self, **_): raise FileNotFoundError(self.path)
+
+        def is_dir(self, **_):
+            return False
+
+        def stat(self, **_):
+            raise FileNotFoundError(self.path)
 
     class Scan:
-        def __init__(self, path): self.entries = scan(path)
-        def __enter__(self): return iter([Vanished(), *self.entries])
-        def __exit__(self, *_): self.entries.close()
+        def __init__(self, path):
+            self.entries = scan(path)
+
+        def __enter__(self):
+            return iter([Vanished(), *self.entries])
+
+        def __exit__(self, *_):
+            self.entries.close()
 
     monkeypatch.setattr(backup.os, 'scandir', Scan)
     assert backup.tree_size(tmp_path) == 5
@@ -169,7 +214,9 @@ def test_size_estimate_tolerates_files_removed_by_the_live_reader(tmp_path, monk
 
 def test_failed_upload_preserves_last_success_and_never_prunes(tmp_path):
     root, env = installation(tmp_path)
-    (root / 'backup/status.json').write_text(json.dumps(dict(last_success_timestamp_seconds=123, last_success_size_bytes=456)))
+    (root / 'backup/status.json').write_text(
+        json.dumps(dict(last_success_timestamp_seconds=123, last_success_size_bytes=456))
+    )
     result = run_backup(root, dict(env, FAIL_UPLOAD='1'), 'backup')
     assert result.returncode != 0
     state = json.loads((root / 'backup/status.json').read_text())
@@ -185,7 +232,17 @@ def test_restore_refuses_existing_target_before_remote_access(tmp_path):
     target = tmp_path / 'recovery'
     target.mkdir()
     (target / 'valuable.txt').write_text('keep me')
-    result = run_backup(root, env, 'restore', '--snapshot', 'b' * 64, '--target', str(target), '--postgres-container', 'synthetic-recovery')
+    result = run_backup(
+        root,
+        env,
+        'restore',
+        '--snapshot',
+        'b' * 64,
+        '--target',
+        str(target),
+        '--postgres-container',
+        'synthetic-recovery',
+    )
     assert result.returncode != 0
     assert 'empty separate target' in result.stderr
     assert (target / 'valuable.txt').read_text() == 'keep me'
@@ -201,8 +258,17 @@ def test_restore_recovers_verified_snapshot_into_dedicated_target_with_work_disa
     release_path.write_text(json.dumps(release))
     assert run_backup(root, env, 'backup').returncode == 0
     target = tmp_path / 'recovered'
-    result = run_backup(root, dict(env, RESTORE_TARGET=str(target)), 'restore', '--snapshot', json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
-                        '--target', str(target), '--postgres-container', 'synthetic-recovery')
+    result = run_backup(
+        root,
+        dict(env, RESTORE_TARGET=str(target)),
+        'restore',
+        '--snapshot',
+        json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
+        '--target',
+        str(target),
+        '--postgres-container',
+        'synthetic-recovery',
+    )
     assert result.returncode == 0, result.stderr
     assert (target / 'data/media/image.bin').read_bytes() == b'synthetic-media'
     assert json.loads((target / 'recovery.json').read_text())['work_enabled'] is False
@@ -217,6 +283,7 @@ def test_restore_recovers_verified_snapshot_into_dedicated_target_with_work_disa
     from uuid import uuid4
     from oko.storage.postgres_migrations import migrate
     from oko.storage.postgres_schema import MIGRATIONS
+
     name = 'test_restore_' + uuid4().hex
     with psycopg.connect(postgres_url, autocommit=True) as admin:
         admin.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
@@ -225,7 +292,10 @@ def test_restore_recovers_verified_snapshot_into_dedicated_target_with_work_disa
             with psycopg.connect(dsn, autocommit=True) as restored:
                 migrate(restored, MIGRATIONS)
                 restored.execute("UPDATE state SET value='true' WHERE key='work-enabled'")
-                restored.execute("INSERT INTO state VALUES ('storage-id',%s) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value", ('"previous-timeline"',))
+                restored.execute(
+                    "INSERT INTO state VALUES ('storage-id',%s) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
+                    ('"previous-timeline"',),
+                )
                 restored.execute("INSERT INTO folders(id,title,position) VALUES ('saved','Synthetic',42)")
                 # A whole-database snapshot can include an inactive older schema.
                 restored.execute('CREATE SCHEMA archived')
@@ -234,12 +304,21 @@ def test_restore_recovers_verified_snapshot_into_dedicated_target_with_work_disa
                 restored.execute('CREATE TABLE archived.reader_identity(id integer PRIMARY KEY,value text)')
                 restored.execute("INSERT INTO archived.reader_identity VALUES (1,'archived-timeline')")
                 restored.execute((root / 'restore-work-disabled.sql').read_text())
-                identity = restored.execute("SELECT value::jsonb #>> '{}' FROM state WHERE key='storage-id'").fetchone()[0]
+                identity = restored.execute(
+                    "SELECT value::jsonb #>> '{}' FROM state WHERE key='storage-id'"
+                ).fetchone()[0]
                 assert identity != 'previous-timeline'
                 assert restored.execute("SELECT position FROM folders WHERE id='saved'").fetchone()[0] == 42
-                assert restored.execute("SELECT value::text FROM state WHERE key='work-enabled'").fetchone()[0] == 'false'
-                assert restored.execute("SELECT value FROM archived.state WHERE key='work-enabled'").fetchone()[0] == 'false'
-                assert restored.execute('SELECT value FROM archived.reader_identity').fetchone()[0] == 'archived-timeline'
+                assert (
+                    restored.execute("SELECT value::text FROM state WHERE key='work-enabled'").fetchone()[0] == 'false'
+                )
+                assert (
+                    restored.execute("SELECT value FROM archived.state WHERE key='work-enabled'").fetchone()[0]
+                    == 'false'
+                )
+                assert (
+                    restored.execute('SELECT value FROM archived.reader_identity').fetchone()[0] == 'archived-timeline'
+                )
         finally:
             admin.execute(sql.SQL('DROP DATABASE {}').format(sql.Identifier(name)))
 
@@ -256,9 +335,17 @@ def test_restore_rejects_old_release_before_database_restore(tmp_path, schema):
     release_path.write_text(json.dumps(release))
     assert run_backup(root, env, 'backup').returncode == 0
     target = tmp_path / 'recovered'
-    result = run_backup(root, dict(env, RESTORE_TARGET=str(target)), 'restore', '--snapshot',
-                        json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
-                        '--target', str(target), '--postgres-container', 'synthetic-recovery')
+    result = run_backup(
+        root,
+        dict(env, RESTORE_TARGET=str(target)),
+        'restore',
+        '--snapshot',
+        json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
+        '--target',
+        str(target),
+        '--postgres-container',
+        'synthetic-recovery',
+    )
     assert result.returncode != 0
     assert 'Backup predates the supported schema baseline' in result.stderr
     assert not target.exists()
@@ -269,9 +356,17 @@ def test_restore_rejects_corrupt_download_before_database_restore(tmp_path):
     root, env = installation(tmp_path)
     assert run_backup(root, env, 'backup').returncode == 0
     target = tmp_path / 'recovered'
-    result = run_backup(root, dict(env, RESTORE_TARGET=str(target), CORRUPT_RESTORE='1'), 'restore', '--snapshot',
-                        json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
-                        '--target', str(target), '--postgres-container', 'synthetic-recovery')
+    result = run_backup(
+        root,
+        dict(env, RESTORE_TARGET=str(target), CORRUPT_RESTORE='1'),
+        'restore',
+        '--snapshot',
+        json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
+        '--target',
+        str(target),
+        '--postgres-container',
+        'synthetic-recovery',
+    )
     assert result.returncode != 0
     assert not target.exists()
     assert 'pg_restore' not in (root / 'events').read_text()
@@ -290,8 +385,17 @@ def test_wrong_key_download_keeps_restore_target_absent(tmp_path):
     root, env = installation(tmp_path)
     assert run_backup(root, env, 'backup').returncode == 0
     target = tmp_path / 'not-restored'
-    result = run_backup(root, dict(env, RESTORE_TARGET=str(target), FAIL_RESTORE='1'), 'restore',
-                        '--snapshot', 'b' * 64, '--target', str(target), '--postgres-container', 'synthetic-recovery')
+    result = run_backup(
+        root,
+        dict(env, RESTORE_TARGET=str(target), FAIL_RESTORE='1'),
+        'restore',
+        '--snapshot',
+        'b' * 64,
+        '--target',
+        str(target),
+        '--postgres-container',
+        'synthetic-recovery',
+    )
     assert result.returncode != 0
     assert not target.exists()
     assert not (root / 'restore-work-disabled.sql').exists()
@@ -324,16 +428,21 @@ def test_backup_copies_required_codex_credentials_without_session_logs(tmp_path)
 def test_sigkill_during_dump_can_recover_original_services_from_durable_receipt(tmp_path):
     import signal
     import time
+
     root, env = installation(tmp_path)
-    process = subprocess.Popen([sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(root), 'backup'],
-                               env=dict(env, PAUSE_DUMP='1'), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               start_new_session=True)
+    process = subprocess.Popen(
+        [sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(root), 'backup'],
+        env=dict(env, PAUSE_DUMP='1'),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
     try:
         deadline = time.monotonic() + 10
         while not (root / 'paused').exists():
             assert process.poll() is None
             assert time.monotonic() < deadline
-            time.sleep(.02)
+            time.sleep(0.02)
         assert (root / 'running').read_text() == 'no'
         assert (root / 'backup/resume.json').is_file()
         assert list((root / 'backup').glob('snapshot-*'))

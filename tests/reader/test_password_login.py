@@ -1,4 +1,5 @@
 """Observe the password boundary through the real HTTP app and isolated files."""
+
 import json
 
 import pytest
@@ -13,7 +14,12 @@ PASSWORD = 'synthetic-password'
 
 @pytest.fixture(scope='module')
 def credentials():
-    return {'version': 1, 'users': {'alice': user_record(PASSWORD), 'bob': user_record(PASSWORD)}, 'sessions': {}, 'attempts': []}
+    return {
+        'version': 1,
+        'users': {'alice': user_record(PASSWORD), 'bob': user_record(PASSWORD)},
+        'sessions': {},
+        'attempts': [],
+    }
 
 
 def setup(tmp_path, credentials, **options):
@@ -22,7 +28,9 @@ def setup(tmp_path, credentials, **options):
 
 
 def login(client, name='alice', origin='http://testserver'):
-    return client.post('/login', data={'username': name, 'password': PASSWORD}, headers={'Origin': origin}, follow_redirects=False)
+    return client.post(
+        '/login', data={'username': name, 'password': PASSWORD}, headers={'Origin': origin}, follow_redirects=False
+    )
 
 
 def test_all_routes_require_session_and_no_launcher_bootstrap(tmp_path, credentials):
@@ -36,7 +44,9 @@ def test_all_routes_require_session_and_no_launcher_bootstrap(tmp_path, credenti
                 assert response.status_code in (303, 403), (method, path, response.status_code)
                 assert response.headers.get('cache-control') == 'no-store'
         for path in ['/', '/openapi.json', '/docs', '/api/v3/status', '/api/v3/materials/id/media/file']:
-            assert client.get(path, follow_redirects=False, headers={'Authorization': 'Bearer service', 'Sec-Fetch-Mode': 'navigate'}).status_code in (303, 403)
+            assert client.get(
+                path, follow_redirects=False, headers={'Authorization': 'Bearer service', 'Sec-Fetch-Mode': 'navigate'}
+            ).status_code in (303, 403)
         response = client.get('/api/v3/status', headers={'Authorization': 'Bearer service', 'X-Oko-Remember': '1'})
         assert response.status_code == 200 and 'set-cookie' not in response.headers
         assert client.get('/', follow_redirects=False).status_code == 303
@@ -52,8 +62,15 @@ def test_public_peer_cannot_claim_local_bearer_by_host_or_forwarded_headers(tmp_
     app = setup(tmp_path, credentials, public_url='https://reader.example')
     with TestClient(app, base_url='https://reader.example', client=('198.51.100.9', 50000)) as client:
         for host in ('localhost', '127.0.0.1', 'testserver'):
-            response = client.get('/api/v3/status', headers={'Host':host, 'Authorization':'Bearer service',
-                'X-Forwarded-For':'127.0.0.1', 'X-Forwarded-Host':'localhost'})
+            response = client.get(
+                '/api/v3/status',
+                headers={
+                    'Host': host,
+                    'Authorization': 'Bearer service',
+                    'X-Forwarded-For': '127.0.0.1',
+                    'X-Forwarded-Host': 'localhost',
+                },
+            )
             assert response.status_code == 403
 
 
@@ -66,12 +83,17 @@ def test_two_logins_share_settings_but_logout_only_revokes_one(tmp_path, credent
         assert 'HttpOnly' in response.headers['set-cookie'] and 'SameSite=strict' in response.headers['set-cookie']
         assert cookie not in (tmp_path / 'access.json').read_text()
         assert PASSWORD not in (tmp_path / 'access.json').read_text()
-        assert client.put('/api/v3/power', json={'enabled': False}, headers={'Origin': 'http://testserver'}).status_code == 200
+        assert (
+            client.put('/api/v3/power', json={'enabled': False}, headers={'Origin': 'http://testserver'}).status_code
+            == 200
+        )
         client.cookies.clear()
         assert login(client, 'bob').status_code == 303
         bob = client.cookies.get('oko_access')
         assert client.get('/api/v3/status').json()['runtime_state'] == 'disabled'
-        assert client.post('/logout', headers={'Origin': 'http://testserver'}, follow_redirects=False).status_code == 303
+        assert (
+            client.post('/logout', headers={'Origin': 'http://testserver'}, follow_redirects=False).status_code == 303
+        )
         client.cookies.set('oko_access', bob)
         assert client.get('/api/v3/status').status_code == 403
         client.cookies.set('oko_access', cookie)
@@ -87,12 +109,26 @@ def test_https_origin_and_forwarded_headers_do_not_grant_access(tmp_path, creden
         assert login(client, origin='https://evil.example').status_code == 403
         assert login(client, origin='https://reader.example').status_code == 303
         assert 'Secure' in login(client, origin='https://reader.example').headers['set-cookie']
-        for headers in [{'Origin': 'https://evil.example'}, {'Host': 'evil.example'}, {'Origin': 'http://reader.example'}]:
+        for headers in [
+            {'Origin': 'https://evil.example'},
+            {'Host': 'evil.example'},
+            {'Origin': 'http://reader.example'},
+        ]:
             assert client.get('/api/v3/status', headers=headers).status_code == 403
         assert client.put('/api/v3/power', json={'enabled': False}).status_code == 403
-        assert client.get('/api/v3/status', headers={'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'http'}).status_code == 200
+        assert (
+            client.get(
+                '/api/v3/status', headers={'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'http'}
+            ).status_code
+            == 200
+        )
         client.cookies.clear()
-        assert client.get('/api/v3/status', headers={'Authorization': 'Bearer service', 'X-Forwarded-Host': 'localhost'}).status_code == 403
+        assert (
+            client.get(
+                '/api/v3/status', headers={'Authorization': 'Bearer service', 'X-Forwarded-Host': 'localhost'}
+            ).status_code
+            == 403
+        )
         assert client.post('/login', data={'username': 'alice', 'password': PASSWORD}).status_code == 403
 
 
@@ -100,7 +136,9 @@ def test_rate_limit_includes_different_logins_and_survives_restart(tmp_path, cre
     app = setup(tmp_path, credentials)
     with TestClient(app) as client:
         for n in range(30):
-            response = client.post('/login', data={'username': f'unknown{n}', 'password': 'wrong'}, headers={'Origin': 'http://testserver'})
+            response = client.post(
+                '/login', data={'username': f'unknown{n}', 'password': 'wrong'}, headers={'Origin': 'http://testserver'}
+            )
             assert response.status_code == 401
             assert 'Неверный логин или пароль' in response.text
         assert login(client).status_code == 429
@@ -135,6 +173,7 @@ def test_late_response_is_discarded_when_access_is_revoked(tmp_path, credentials
             yield b'allowed'
             PasswordAccess(tmp_path).set_user('alice', None)
             yield b'forbidden-late-data'
+
         return StreamingResponse(body())
 
     with TestClient(app) as client:

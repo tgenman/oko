@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Regenerate API libraries from exact index inputs in an isolated directory."""
+
 import os
 import json
 from pathlib import Path, PurePosixPath
@@ -9,11 +10,18 @@ import sys
 import tempfile
 import tomllib
 
-INPUTS = ('api/', 'scripts/api', 'scripts/generate',  'scripts/check-api-staged.py',
-          'frontend/src/api/generated/',
-          'oko/reader/generated/',  'package.json', 'package-lock.json',
-          'pyproject.toml', 'uv.lock')
-
+INPUTS = (
+    'api/',
+    'scripts/api',
+    'scripts/generate',
+    'scripts/check-api-staged.py',
+    'frontend/src/api/generated/',
+    'oko/reader/generated/',
+    'package.json',
+    'package-lock.json',
+    'pyproject.toml',
+    'uv.lock',
+)
 
 
 def pinned_tools(stage, python):
@@ -28,15 +36,18 @@ def pinned_tools(stage, python):
     pins = project['dependency-groups']['dev']
     for name in ('datamodel-code-generator', 'openapi-spec-validator', 'pyyaml'):
         expected = next(pin.split('==')[1].split(';')[0].strip() for pin in pins if pin.startswith(name + '=='))
-        installed = subprocess.check_output([python, '-c',
-                                            'import importlib.metadata; print(importlib.metadata.version("' + name + '"))'], text=True).strip()
+        installed = subprocess.check_output(
+            [python, '-c', 'import importlib.metadata; print(importlib.metadata.version("' + name + '"))'], text=True
+        ).strip()
         if installed != expected:
             raise ValueError(f'API index checks require the staged pinned Python tool: {name} {expected}')
 
 
 def selected(name):
-    return any(name.startswith(prefix) if prefix.endswith('/') or prefix.startswith('scripts/') else name == prefix
-               for prefix in INPUTS)
+    return any(
+        name.startswith(prefix) if prefix.endswith('/') or prefix.startswith('scripts/') else name == prefix
+        for prefix in INPUTS
+    )
 
 
 def main():
@@ -74,8 +85,9 @@ def main():
             raise ValueError('API index checks require Node')
         environment = {**os.environ, 'OKO_PYTHON': python}
         print('CHECK exact staged API contract and generated libraries', flush=True)
-        return subprocess.run([node, '--import', 'tsx', str(stage / 'scripts/generate-api.mts'), 'check'], cwd=stage,
-                              env=environment).returncode
+        return subprocess.run(
+            [node, '--import', 'tsx', str(stage / 'scripts/generate-api.mts'), 'check'], cwd=stage, env=environment
+        ).returncode
 
 
 if __name__ == '__main__':

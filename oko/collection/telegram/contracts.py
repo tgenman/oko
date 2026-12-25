@@ -2,6 +2,7 @@
 
 This foundation is adopted by bindings/history in #18–20. Source keeps discover/fetch with complete per-call results. Store may decode selection, but must not interpret position.
 """
+
 from dataclasses import dataclass
 import json
 from typing import Any, Literal
@@ -11,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from oko.collection.contracts import SourceError, ExternalMedia
 
 Adapter = Literal['web']
+
+
 @dataclass(frozen=True)
 class ExpectedMedia:
     id: str
@@ -77,8 +80,6 @@ class HistoryEnvelope(BaseModel):
     adapter: Adapter
     selection: HistorySelection
     position: dict[str, JsonValue]
-
-
 
     def encode(self) -> str:
         return self.model_dump_json()

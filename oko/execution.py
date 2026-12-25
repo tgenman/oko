@@ -1,4 +1,5 @@
 """Admission shared by application commands and background execution."""
+
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -15,6 +16,7 @@ P = ParamSpec('P')
 
 def read_locked(execution: 'Execution') -> Callable[[Callable[P, Awaitable[T]]], Callable[P, Awaitable[T]]]:
     """Protect a non-suspending HTTP projection with the connection's SQL lock."""
+
     def decorate(call: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
         @wraps(call)
         async def read(*args: P.args, **kwargs: P.kwargs) -> T:
@@ -25,7 +27,9 @@ def read_locked(execution: 'Execution') -> Callable[[Callable[P, Awaitable[T]]],
             # waiting with the action gate held, but no SQL transaction open.
             with store.db.access_lock:
                 return await call(*args, **kwargs)
+
         return read
+
     return decorate
 
 
@@ -46,10 +50,8 @@ class Execution:
     def stopped(self) -> bool:
         return self._stop_requested.is_set()
 
-
     def _live(self) -> bool:
         return not self.stopped and self._error is None and self.enabled
-
 
     def require_store(self) -> Store:
         """Existing read interface; callers do not own its lifetime."""
@@ -65,7 +67,6 @@ class Execution:
             raise ActionError('unavailable', 'Хранилище закрыто')
         return self._store
 
-
     def require_work(self) -> None:
         self.require_store()
         if not self.enabled:
@@ -79,6 +80,7 @@ class _ExternalCheck:
     it at the scenario's existing commit points, including failures. Snapshots
     preserve each scenario's synchronous preparation point.
     """
+
     def __init__(self, runtime: 'Execution', store: Store, epoch: int | None = None) -> None:
         self._runtime = runtime
         self._store = store
@@ -105,7 +107,12 @@ class _ExternalCheck:
             if failure is not None:
                 # A failed identity check may mark a profile unavailable only
                 # in its original context; interruption rethrows the same error.
-                if failure.diagnostic_skip or runtime._store is not self._store or not runtime._live() or self._epoch != runtime._epoch:
+                if (
+                    failure.diagnostic_skip
+                    or runtime._store is not self._store
+                    or not runtime._live()
+                    or self._epoch != runtime._epoch
+                ):
                     raise failure
             else:
                 if runtime.stopped or runtime._store is not self._store or not runtime._live():

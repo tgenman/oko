@@ -1,4 +1,5 @@
 """Persisted connection identity and configuration, without external waits."""
+
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
@@ -14,8 +15,9 @@ class TelegramConnectionRepository(Protocol):
     def duplicates(self, feeds: list[str]) -> dict[str, Any]: ...
     def supports_access_change(self, feed: str) -> bool: ...
     def change_access(self, feed: str, binding: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]: ...
-    def connect(self, binding: dict[str, Any], info: dict[str, Any], source: str, folder: str,
-                history: InitialHistory | None) -> dict[str, Any]: ...
+    def connect(
+        self, binding: dict[str, Any], info: dict[str, Any], source: str, folder: str, history: InitialHistory | None
+    ) -> dict[str, Any]: ...
 
 
 class ProcessorConnectionRepository(Protocol):
@@ -30,10 +32,14 @@ class YouTubeConnectionRepository(Protocol):
 
 
 class ConnectionService:
-    def __init__(self, *, access: Callable[[], AbstractContextManager[Any]],
-                 telegram: Callable[[], TelegramConnectionRepository],
-                 processor: Callable[[], ProcessorConnectionRepository],
-                 youtube: Callable[[], YouTubeConnectionRepository]) -> None:
+    def __init__(
+        self,
+        *,
+        access: Callable[[], AbstractContextManager[Any]],
+        telegram: Callable[[], TelegramConnectionRepository],
+        processor: Callable[[], ProcessorConnectionRepository],
+        youtube: Callable[[], YouTubeConnectionRepository],
+    ) -> None:
         self._access, self._telegram, self._processor, self._youtube = access, telegram, processor, youtube
 
     @repository_access
@@ -53,7 +59,9 @@ class ConnectionService:
         return self._telegram().change_access(feed, binding, info)
 
     @repository_access
-    def connect(self, binding: dict[str, Any], info: dict[str, Any], source: str, folder: str, history: InitialHistory | None) -> dict[str, Any]:
+    def connect(
+        self, binding: dict[str, Any], info: dict[str, Any], source: str, folder: str, history: InitialHistory | None
+    ) -> dict[str, Any]:
         return self._telegram().connect(binding, info, source, folder, history)
 
     @repository_access

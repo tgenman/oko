@@ -1,4 +1,5 @@
 """CodexClient adapter: failed creates are resolved by state, never replayed."""
+
 import asyncio
 import json
 from pathlib import Path
@@ -42,14 +43,20 @@ class RemoteCodex:
         return value
 
     async def _run(self, operation: str, **content: Any) -> Any:
-        headers = {'Authorization': 'Bearer ' + self.token, 'X-Oko-Protocol': str(VERSION),
-                   'X-Oko-Session': self.session_id}
+        headers = {
+            'Authorization': 'Bearer ' + self.token,
+            'X-Oko-Protocol': str(VERSION),
+            'X-Oko-Session': self.session_id,
+        }
         job_id = uuid.uuid4().hex
         path = '/v1/jobs/' + job_id
         boot: str | None = None
         created = False
         transport = httpx.AsyncHTTPTransport(uds=str(self.socket_path)) if self.socket_path is not None else None
-        async with httpx.AsyncClient(base_url=self.url, headers=headers, timeout=3, trust_env=False, transport=transport) as client:
+        async with httpx.AsyncClient(
+            base_url=self.url, headers=headers, timeout=3, trust_env=False, transport=transport
+        ) as client:
+
             async def request(method: str, route: str, **kwargs: Any) -> dict[str, Any]:
                 async with client.stream(method, route, **kwargs) as response:
                     response.raise_for_status()
@@ -62,6 +69,7 @@ class RemoteCodex:
                     if not isinstance(value, dict):
                         raise ProcessingError('Codex bridge returned invalid protocol')
                     return value
+
             try:
                 health = await request('GET', '/v1/health')
                 if health.get('protocol') != VERSION:
@@ -69,8 +77,9 @@ class RemoteCodex:
                 boot = str(health['boot_id'])
                 client.headers['X-Oko-Boot'] = boot
                 deadline = time.time() + JOB_SECONDS - 1
-                payload = dict(boot_id=boot, session_id=self.session_id, operation=operation,
-                               deadline=deadline, **content)
+                payload = dict(
+                    boot_id=boot, session_id=self.session_id, operation=operation, deadline=deadline, **content
+                )
                 raw = json.dumps(payload, ensure_ascii=False).encode()
                 if len(raw) > MAX_REQUEST_BYTES:
                     raise ProcessingError('Codex request exceeded protocol limit')
@@ -84,7 +93,7 @@ class RemoteCodex:
                 while state.get('state') == 'running':
                     if time.time() >= deadline:
                         raise ProcessingError('Codex bridge deadline exceeded')
-                    await asyncio.sleep(.1)
+                    await asyncio.sleep(0.1)
                     if time.monotonic() >= renewal:
                         state = await request('POST', path + '/lease')
                         renewal = time.monotonic() + RENEW_SECONDS
@@ -104,6 +113,7 @@ class RemoteCodex:
                             await request('DELETE', path)
                         except (httpx.HTTPError, ValueError, ProcessingError):
                             pass
+
                     cleanup = asyncio.create_task(release())
                     try:
                         await asyncio.shield(cleanup)

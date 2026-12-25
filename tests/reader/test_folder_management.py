@@ -1,4 +1,5 @@
 """Folder identity and mutations through the public HTTP boundary."""
+
 from tests.support.storage import database
 
 import httpx
@@ -20,7 +21,9 @@ def bundled():
 
 
 def validate_reply(spec, path, method, response):
-    schema = spec['paths'][path][method]['responses'][str(response.status_code)]['content']['application/json']['schema']
+    schema = spec['paths'][path][method]['responses'][str(response.status_code)]['content']['application/json'][
+        'schema'
+    ]
     Draft202012Validator(dict(schema, components=spec['components'])).validate(response.json())
 
 
@@ -41,14 +44,18 @@ def test_nonempty_folder_blocks_deletion_even_without_visible_items(tmp_path, co
         assert receipt['outcome'] == 'failed' and receipt['context']['folder_id'] == folder
         status = client.get('/api/v3/status/details')
         assert status.status_code == 200, status.text
-        assert any({'kind': 'folder', 'folder_id': folder} in p['affected'] for p in status.json()['problems']['current'])
+        assert any(
+            {'kind': 'folder', 'folder_id': folder} in p['affected'] for p in status.json()['problems']['current']
+        )
 
 
 def test_empty_folder_deletion_cleans_settings_and_rechecks_new_members(tmp_path):
     configured_sources(tmp_path, [('https://a.test/feed', 'A', 'Empty'), ('https://b.test/feed', 'B', 'Other')])
     with TestClient(create_app(tmp_path, token='test-token'), headers=HEADERS) as client:
         catalog = client.get('/api/v3/subscriptions').json()
-        empty, other = (next(f for f in catalog['folders'] if f['title'] == title)['id'] for title in ['Empty', 'Other'])
+        empty, other = (
+            next(f for f in catalog['folders'] if f['title'] == title)['id'] for title in ['Empty', 'Other']
+        )
         feed = next(f for f in catalog['feeds'] if f['folder_id'] == empty)['id']
         assert client.patch('/api/v3/settings/folder/' + empty, json={'theses': True}).status_code == 200
         assert client.patch('/api/v3/feeds/' + feed, json={'folder_id': other}).status_code == 200

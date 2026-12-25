@@ -1,4 +1,5 @@
 """One page of a bounded RSS history walk; the caller owns I/O and commits."""
+
 import time
 from dataclasses import replace
 from typing import Any
@@ -18,7 +19,9 @@ def continuation_links(raw: bytes, final: str) -> dict[str, list[str]]:
     # entries() has already rejected unsafe/malformed XML. Resolve every level
     # inside the caller's terminal page-error boundary, including xml:base.
     root = ET.fromstring(raw)
-    parent = root if root.tag == ATOM + 'feed' else next((c for c in root if c.tag.rsplit('}', 1)[-1] == 'channel'), root)
+    parent = (
+        root if root.tag == ATOM + 'feed' else next((c for c in root if c.tag.rsplit('}', 1)[-1] == 'channel'), root)
+    )
     base = urljoin(urljoin(final, root.get(BASE, '')), parent.get(BASE, '') if parent is not root else '')
     links: dict[str, list[str]] = {'next': [], 'prev-archive': []}
     for link in parent:

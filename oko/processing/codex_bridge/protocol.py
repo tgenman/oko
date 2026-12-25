@@ -1,4 +1,5 @@
 """Private, bounded protocol shared by the host service and container adapter."""
+
 from pathlib import Path
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -45,8 +46,10 @@ class JobRequest(BaseModel):
     @classmethod
     def valid_schema(cls, value: dict[str, Any]) -> dict[str, Any]:
         from jsonschema import Draft202012Validator, SchemaError  # type: ignore[import-untyped]
+
         # Validate nesting before the standards validator, which is recursive.
         nodes = 0
+
         def walk(node: Any, depth: int = 0) -> None:
             nonlocal nodes
             nodes += 1
@@ -60,6 +63,7 @@ class JobRequest(BaseModel):
             elif isinstance(node, list):
                 for child in node:
                     walk(child, depth + 1)
+
         walk(value)
         try:
             Draft202012Validator.check_schema(value)

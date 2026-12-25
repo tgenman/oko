@@ -1,4 +1,5 @@
 """Task ownership shared by current execution and application commands."""
+
 from oko.collection.request_observation import Capture
 import asyncio
 from dataclasses import dataclass
@@ -12,8 +13,10 @@ from oko.execution import Execution
 from oko.storage.job_repository import JobRepository
 from oko.workers.processing_service import processing_service
 from oko.services.feed_refresh import FeedRefresh
+
 if TYPE_CHECKING:
     from oko.observability import Metrics
+
 
 @dataclass
 class _CollectionAttempt:
@@ -54,7 +57,9 @@ class JobControl:
             with boundary:
                 for attempt in list(self._collection_active.values()):
                     if feeds is None or attempt.feed in feeds:
-                        self._store.jobs.collection_interrupt(attempt.job, attempt.feed, attempt.saved, max(0., self._clock()-attempt.started))
+                        self._store.jobs.collection_interrupt(
+                            attempt.job, attempt.feed, attempt.saved, max(0.0, self._clock() - attempt.started)
+                        )
                 self._store.jobs.interrupted(feeds)
                 self._store.jobs.invalidate_processing(feeds)
 
@@ -73,7 +78,8 @@ class JobControl:
                 if feeds is None or attempt.feed in feeds:
                     if self.metrics:
                         from oko.observability import event
-                        elapsed = max(0., self._clock()-attempt.started)
+
+                        elapsed = max(0.0, self._clock() - attempt.started)
                         self.metrics.attempt(attempt.job.kind, 'cancelled', elapsed)
                         event('job_cancelled', job_id=attempt.job.id, kind=attempt.job.kind, elapsed=elapsed)
                     del self._collection_active[identity]
@@ -81,14 +87,14 @@ class JobControl:
             lanes = [lane for lane in self._lanes if feeds is None or self._lane_feeds.get(lane) in feeds]
             tasks = [self._lanes.pop(lane) for lane in lanes]
             for lane in lanes:
-                self._lane_jobs.pop(lane,None)
+                self._lane_jobs.pop(lane, None)
             if self._ai and (feeds is None or self._ai_feed in feeds):
                 tasks.append(self._ai)
                 self._ai = None
                 self._ai_job = None
             for task in tasks:
                 task.cancel()
-                done, _ = await asyncio.wait({task}, timeout=.25)
+                done, _ = await asyncio.wait({task}, timeout=0.25)
                 if task in done:
                     if not task.cancelled():
                         error = task.exception()
@@ -100,7 +106,6 @@ class JobControl:
             if feeds is None:
                 self._cancelling -= 1
 
-
     async def cancel_stale_ai(self) -> None:
         """Interrupt only the model call whose persisted generation was revoked."""
         if not self._ai or not self._ai_job or not self._store or self._store.jobs.valid(self._ai_job):
@@ -109,7 +114,7 @@ class JobControl:
         self._ai = None
         self._ai_job = None
         task.cancel()
-        done, _ = await asyncio.wait({task}, timeout=.25)
+        done, _ = await asyncio.wait({task}, timeout=0.25)
         if task not in done:
             self._detach_task(task, ai=True)
         elif not task.cancelled():
@@ -121,6 +126,7 @@ class JobControl:
         self._detached.add(task)
         if ai:
             self._detached_ai.add(task)
+
         def completed(finished: asyncio.Task[None]) -> None:
             self._detached.discard(finished)
             self._detached_ai.discard(finished)
@@ -128,37 +134,37 @@ class JobControl:
                 error = finished.exception()
                 if error and self.diagnostics and not getattr(error, '_oko_diagnostic_group', None):
                     self.diagnostics.capture(error, 'Завершение отсоединённой задачи')
-        task.add_done_callback(completed)
 
+        task.add_done_callback(completed)
 
     def retry_material(self, identity: str) -> bool:
         return self.execution.require_store().jobs.retry_material(identity)
 
     def retry_filter(self, identity: str) -> bool:
-        return self._retry_processing(identity,'filter')
+        return self._retry_processing(identity, 'filter')
 
     def retry_theses(self, identity: str) -> bool:
-        return self._retry_processing(identity,'theses')
+        return self._retry_processing(identity, 'theses')
 
     def refresh_feed(self, identity: str) -> None:
-        store=self.execution.require_store()
+        store = self.execution.require_store()
         with store.jobs.transaction(self.execution._live):
-            FeedRefresh(store.media,store.subscriptions,store.jobs).refresh(identity)
+            FeedRefresh(store.media, store.subscriptions, store.jobs).refresh(identity)
 
     def enqueue_discovery(self, identity: str) -> None:
-        store=self.execution.require_store()
+        store = self.execution.require_store()
         with store.jobs.transaction(self.execution._live):
             store.jobs.enqueue_discovery(identity)
 
-    def _retry_processing(self, identity: str, kind: Literal['filter','theses']) -> bool:
-        store=self.execution.require_store()
-        service=processing_service(self.execution.require_store)
-        repository=JobRepository(store)
+    def _retry_processing(self, identity: str, kind: Literal['filter', 'theses']) -> bool:
+        store = self.execution.require_store()
+        service = processing_service(self.execution.require_store)
+        repository = JobRepository(store)
         store.processing.reconcile_item(identity)
-        repository.reconcile(kind,service.candidates(kind,item=identity))
-        if not service.regenerate(identity,kind):
+        repository.reconcile(kind, service.candidates(kind, item=identity))
+        if not service.regenerate(identity, kind):
             return True
-        accepted = repository.retry_processing(identity,kind)
+        accepted = repository.retry_processing(identity, kind)
         if accepted:
             service.refresh(identity)
         return accepted

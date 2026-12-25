@@ -1,4 +1,5 @@
 """Run only from a fixed release with a private external configuration."""
+
 import argparse
 import errno
 import os
@@ -16,19 +17,22 @@ from .service import create_app
 def serve(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClient] = LocalCodex) -> None:
     server: uvicorn.Server | None = None
     failed = False
+
     def fatal() -> None:
         nonlocal failed
         failed = True
         if server is not None:
             server.should_exit = True
+
     # A failed supervisor cannot prove descendant cleanup. Under systemd,
     # exit unsuccessfully so KillMode=control-group and RuntimeDirectory clean
     # the entire owned generation before the service restarts.
     on_fatal = fatal if sys.platform == 'linux' and os.environ.get('INVOCATION_ID') else None
     if config.socket_path is None:
         app = create_app(config, adapter_factory=adapter_factory, on_fatal=on_fatal)
-        server = uvicorn.Server(uvicorn.Config(app, host=config.host, port=config.port,
-                               access_log=False, log_level='warning'))
+        server = uvicorn.Server(
+            uvicorn.Config(app, host=config.host, port=config.port, access_log=False, log_level='warning')
+        )
         server.run()
         if failed:
             raise SystemExit(70)
@@ -43,7 +47,7 @@ def serve(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClient] = 
         if not stat.S_ISSOCK(existing.st_mode) or existing.st_uid != os.getuid():
             raise ValueError('refusing to replace an unowned/non-socket helper path')
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-            probe.settimeout(.2)
+            probe.settimeout(0.2)
             try:
                 probe.connect(str(path))
             except OSError as error:

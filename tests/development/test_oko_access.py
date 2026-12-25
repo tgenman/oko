@@ -1,4 +1,5 @@
 """Administrative commands change only the selected temporary access store."""
+
 import json
 import os
 from pathlib import Path
@@ -13,8 +14,12 @@ SCRIPT = Path(__file__).resolve().parents[2] / 'scripts/oko-access'
 
 def test_generated_access_is_private_revocable_and_not_printed(tmp_path):
     data, credential = tmp_path / 'data', tmp_path / 'password.txt'
+
     def command(*args):
-        return subprocess.run([sys.executable, str(SCRIPT), '--data', str(data), *args], capture_output=True, text=True, timeout=15)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), '--data', str(data), *args], capture_output=True, text=True, timeout=15
+        )
+
     created = command('set', 'reader', '--generate-to', str(credential))
     assert created.returncode == 0, created.stderr
     password = credential.read_text().strip()
@@ -27,7 +32,15 @@ def test_generated_access_is_private_revocable_and_not_printed(tmp_path):
     assert (data / 'access.json').read_bytes() == before
     assert command('list').stdout.strip() == 'reader'
     with TestClient(create_app(data, persistent=True)) as client:
-        assert client.post('/login', data={'username': 'reader', 'password': password}, headers={'Origin': 'http://testserver'}, follow_redirects=False).status_code == 303
+        assert (
+            client.post(
+                '/login',
+                data={'username': 'reader', 'password': password},
+                headers={'Origin': 'http://testserver'},
+                follow_redirects=False,
+            ).status_code
+            == 303
+        )
         assert command('disable', 'reader').returncode == 0
         assert client.get('/api/v3/status').status_code == 403
     assert command('origin', 'http://unsafe.example').returncode != 0

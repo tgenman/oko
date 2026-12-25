@@ -1,4 +1,5 @@
 """Task CLI in a temporary Git repo, observing files, index and commit contents."""
+
 import json
 import os
 from pathlib import Path
@@ -93,7 +94,12 @@ def test_diff_and_preparation_handle_rename_deletion_and_binary_files(tmp_path):
     assert result.returncode == 0
     assert 'before/' not in result.stdout and 'after/' not in result.stdout
     prepared = tmp_path / 'prepared'
-    assert run(root, 'prepare', snapshot, '--output', prepared, '--files', 'source.txt', 'renamed source.txt', 'binary').returncode == 0
+    assert (
+        run(
+            root, 'prepare', snapshot, '--output', prepared, '--files', 'source.txt', 'renamed source.txt', 'binary'
+        ).returncode
+        == 0
+    )
     assert run(root, 'commit', prepared, '--message', 'rename').returncode == 0
     assert git(root, 'ls-tree', '--name-only', 'HEAD') == '.gitignore\nbinary\nrenamed source.txt'
 
@@ -163,13 +169,14 @@ def test_commit_keeps_staged_and_unstaged_changes_on_the_same_file(tmp_path):
     result = run(root, 'prepare', snapshot, '--output', prepared, '--files', 'source.txt')
     assert result.returncode == 0, result.stderr
     assert run(root, 'commit', prepared, '--message', 'task').returncode == 0
-    assert git(root, 'show', 'HEAD:source.txt') == original.replace('15\n','task fifteen\n',1).strip()
-    assert git(root, 'show', ':source.txt') == staged.replace('15\n','task fifteen\n',1).strip()
+    assert git(root, 'show', 'HEAD:source.txt') == original.replace('15\n', 'task fifteen\n', 1).strip()
+    assert git(root, 'show', ':source.txt') == staged.replace('15\n', 'task fifteen\n', 1).strip()
     assert (root / 'source.txt').read_text() == changed
 
 
 def test_index_restoration_excludes_concurrent_git_add(tmp_path):
     import shutil
+
     root = repository(tmp_path)
     snapshot = tmp_path / 'snapshot'
     assert run(root, 'snapshot', snapshot).returncode == 0
@@ -185,7 +192,11 @@ def test_index_restoration_excludes_concurrent_git_add(tmp_path):
     binary.mkdir()
     real_git = shutil.which('git')
     wrapper = binary / 'git'
-    wrapper.write_text('#!' + sys.executable + '\n' + f'''import subprocess,sys
+    wrapper.write_text(
+        '#!'
+        + sys.executable
+        + '\n'
+        + f"""import subprocess,sys
 from pathlib import Path
 args=sys.argv[1:]
 result=subprocess.run([{real_git!r},*args],capture_output=True)
@@ -195,10 +206,17 @@ if args==['ls-files','--stage','-z'] and Path({str(trigger)!r}).exists() and not
 sys.stdout.buffer.write(result.stdout)
 sys.stderr.buffer.write(result.stderr)
 sys.exit(result.returncode)
-''')
+"""
+    )
     wrapper.chmod(0o755)
     env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'])
-    result = subprocess.run([sys.executable, str(CLI), 'commit', str(prepared), '--message','task'], cwd=root, env=env, capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, str(CLI), 'commit', str(prepared), '--message', 'task'],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     assert result_path.exists()
     assert int(result_path.read_text()) != 0, 'concurrent git add acquired index without exclusion'
     assert result.returncode == 0, result.stderr
@@ -230,8 +248,20 @@ def test_checkout_materializes_prepared_tree_with_original_git_base(tmp_path):
     (root / 'script').chmod(0o755)
     (root / 'link').symlink_to('source.txt')
     prepared = tmp_path / 'prepared'
-    result = run(root, 'prepare', snapshot, '--output', prepared, '--files',
-                 'source.txt', 'old.txt', 'renamed.txt', 'binary', 'script', 'link')
+    result = run(
+        root,
+        'prepare',
+        snapshot,
+        '--output',
+        prepared,
+        '--files',
+        'source.txt',
+        'old.txt',
+        'renamed.txt',
+        'binary',
+        'script',
+        'link',
+    )
     assert result.returncode == 0, result.stderr
     before = git(root, 'status', '--porcelain')
     output = tmp_path / 'check copy'
@@ -268,8 +298,12 @@ def test_checkout_rejects_changed_preparation_before_creating_copy(tmp_path, dri
     if drift == 'payload':
         (prepared / 'tree/source.txt').write_text('changed prepared preview')
     else:
-        subprocess.run(['git','read-tree','--empty'],cwd=root,
-                       env=dict(os.environ,GIT_INDEX_FILE=str(prepared / 'index')),check=True)
+        subprocess.run(
+            ['git', 'read-tree', '--empty'],
+            cwd=root,
+            env=dict(os.environ, GIT_INDEX_FILE=str(prepared / 'index')),
+            check=True,
+        )
     output = tmp_path / 'copy'
     result = run(root, 'checkout', prepared, '--output', output)
     assert result.returncode == 1 and 'changed' in result.stderr

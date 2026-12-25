@@ -1,10 +1,12 @@
 """Prepared domain input shared by services and workers; no attempt identity."""
+
 from dataclasses import dataclass
 from typing import Literal
 from oko.processing.contracts import ProcessingRequest
 from oko.processing.config import ProcessorConfig
 
-Kind = Literal['filter','theses']
+Kind = Literal['filter', 'theses']
+
 
 @dataclass(frozen=True)
 class ProcessingInput:
@@ -18,11 +20,8 @@ class ProcessingInput:
     public_processor: bool = True
 
 
-
-
-
 @dataclass(frozen=True)
 class ProcessingPreparation:
-    outcome: Literal['model','no_input','waiting','disabled']
+    outcome: Literal['model', 'no_input', 'waiting', 'disabled']
     input: ProcessingInput | None = None
     reason: str = ''

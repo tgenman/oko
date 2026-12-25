@@ -1,4 +1,5 @@
 """Feed configuration participates in its caller's transaction."""
+
 import pytest
 
 from oko.storage.transaction import transaction
@@ -39,7 +40,9 @@ def test_collection_attempt_joins_caller_transaction(tmp_path):
     try:
         feed = store.subscriptions.feeds()[0]['id']
         with transaction(store.db):
-            identity = store.db.execute("INSERT INTO jobs(kind,item,status,generation) VALUES ('discover',%s,'running',1) RETURNING id", (feed,)).fetchone()[0]
+            identity = store.db.execute(
+                "INSERT INTO jobs(kind,item,status,generation) VALUES ('discover',%s,'running',1) RETURNING id", (feed,)
+            ).fetchone()[0]
         job = Job(identity, 'discover', feed, 1)
         with pytest.raises(RuntimeError, match='owning transaction'):
             store.jobs.collection_start(job, feed)
@@ -54,10 +57,12 @@ def test_collection_attempt_joins_caller_transaction(tmp_path):
         with pytest.raises(ValueError, match='abort result'):
             with transaction(store.db):
                 store.db.execute("UPDATE jobs SET status='done' WHERE id=%s", (identity,))
-                store.jobs.collection_finish(job, feed, attempt, 1., {'error': None, 'requests': [], 'request_count': 0})
+                store.jobs.collection_finish(
+                    job, feed, attempt, 1.0, {'error': None, 'requests': [], 'request_count': 0}
+                )
                 raise ValueError('abort result')
-        row=store.db.execute('SELECT status,collection_attempt FROM jobs WHERE id=%s', (identity,)).fetchone()
-        assert row['status']=='running' and row['collection_attempt']['finished_at'] is None
+        row = store.db.execute('SELECT status,collection_attempt FROM jobs WHERE id=%s', (identity,)).fetchone()
+        assert row['status'] == 'running' and row['collection_attempt']['finished_at'] is None
     finally:
         store.db.close()
 
@@ -81,12 +86,14 @@ def test_discovery_scheduling_rolls_back_with_caller(tmp_path):
 
 def test_mark_viewed_rolls_back_with_owning_action(tmp_path):
     configured_sources(tmp_path, [('https://example.test/feed', 'Feed', 'Folder')])
-    events=[]
+    events = []
     store = Store(tmp_path, events.append)
     try:
-        feed=store.subscriptions.feeds()[0]['id']
+        feed = store.subscriptions.feeds()[0]['id']
         with transaction(store.db):
-            store.db.execute("INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('p','rss','p',%s)", (feed,))
+            store.db.execute(
+                "INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('p','rss','p',%s)", (feed,)
+            )
         events.clear()
         with pytest.raises(ValueError, match='abort viewed'):
             with transaction(store.db):
@@ -101,9 +108,9 @@ def test_mark_viewed_rolls_back_with_owning_action(tmp_path):
 
 def test_feed_and_settings_changes_roll_back_together(tmp_path):
     configured_sources(tmp_path, [('https://example.test/feed', 'Feed', 'Folder')])
-    store=Store(tmp_path, lambda _: None)
+    store = Store(tmp_path, lambda _: None)
     try:
-        feed=store.subscriptions.feeds()[0]['id']
+        feed = store.subscriptions.feeds()[0]['id']
         with pytest.raises(RuntimeError, match='owning transaction'):
             store.subscriptions.update_feed(feed, FeedPatch(title='New title'))
         with pytest.raises(ValueError, match='abort settings'):
@@ -111,7 +118,7 @@ def test_feed_and_settings_changes_roll_back_together(tmp_path):
                 store.subscriptions.update_feed(feed, FeedPatch(title='New title'))
                 store.subscriptions.update_settings('feed', feed, Overrides(theses=True))
                 raise ValueError('abort settings')
-        assert store.subscriptions.feeds()[0]['title']=='Feed'
+        assert store.subscriptions.feeds()[0]['title'] == 'Feed'
         assert 'theses' not in store.subscriptions._settings('feed', feed)
     finally:
         store.db.close()

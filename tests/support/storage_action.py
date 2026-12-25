@@ -1,4 +1,5 @@
 """Execute a storage fixture operation within an application transaction."""
+
 from typing import Any
 
 from oko.storage.store import Store

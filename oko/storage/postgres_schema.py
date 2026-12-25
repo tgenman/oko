@@ -1,4 +1,5 @@
 """Current PostgreSQL schema baseline."""
+
 from pathlib import Path
 
 from oko.storage.postgres_migrations import Migration

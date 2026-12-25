@@ -1,4 +1,5 @@
 """Synthetic PostgreSQL schemas owned by test data directories, never production."""
+
 from contextlib import contextmanager
 from pathlib import Path
 from collections.abc import Iterator
@@ -40,7 +41,7 @@ def database_url(root: Path) -> str:
             admin.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
         _owned.append((base, schema))
         _roots[root.resolve()] = schema
-        dsn = make_conninfo(base, options='-csearch_path='+schema)
+        dsn = make_conninfo(base, options='-csearch_path=' + schema)
         with psycopg.connect(dsn, autocommit=True) as connection:
             migrate(connection, MIGRATIONS)
             # General reader scenarios explicitly exercise enabled synthetic
@@ -55,10 +56,15 @@ def database_url(root: Path) -> str:
 def ensure_fixture(db: Any, wall_clock: Any = time.time) -> None:
     """Create an ordinary RSS feed for a test-injected adapter."""
     with db:
-        db.execute("INSERT INTO folders(id,title,position) VALUES ('fixture','Synthetic source',0) ON CONFLICT DO NOTHING")
-        inserted = db.execute("INSERT INTO feeds(id,identity,title,kind,folder_id,original_urls,connection,transport) VALUES ('fixture','https://fixture.invalid/feed','Synthetic source','rss','fixture',ARRAY['https://fixture.invalid/feed'],'connected','rss') ON CONFLICT DO NOTHING")
+        db.execute(
+            "INSERT INTO folders(id,title,position) VALUES ('fixture','Synthetic source',0) ON CONFLICT DO NOTHING"
+        )
+        inserted = db.execute(
+            "INSERT INTO feeds(id,identity,title,kind,folder_id,original_urls,connection,transport) VALUES ('fixture','https://fixture.invalid/feed','Synthetic source','rss','fixture',ARRAY['https://fixture.invalid/feed'],'connected','rss') ON CONFLICT DO NOTHING"
+        )
         if inserted.rowcount:
             from oko.subscriptions.details import FeedDetails
+
             FeedDetails(db, wall_clock).created('fixture')
 
 
@@ -71,7 +77,9 @@ class Store(ProductionStore):
 
 
 def stored_publication(store: ProductionStore, item: str) -> PublicationContent | None:
-    row = store.db.execute("SELECT platform, external_id, url, title, published_at, content FROM publications WHERE id = %s", (item,)).fetchone()
+    row = store.db.execute(
+        'SELECT platform, external_id, url, title, published_at, content FROM publications WHERE id = %s', (item,)
+    ).fetchone()
     if row is None:
         return None
     reference = ExternalReference(ExternalKey(Platform(row['platform']), row['external_id']), row['url'])
@@ -142,15 +150,31 @@ def clone_database(source: Path, destination: Path) -> None:
         target_row = target.execute('SELECT current_schema()').fetchone()
         assert target_row is not None
         target_schema = target_row[0]
-        tables = [r[0] for r in target.execute("SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename!='oko_schema_migrations'")]
+        tables = [
+            r[0]
+            for r in target.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename!='oko_schema_migrations'"
+            )
+        ]
         target.execute('SET LOCAL session_replication_role=replica')
-        target.execute(sql.SQL('TRUNCATE {}').format(sql.SQL(',').join(sql.Identifier(target_schema, name) for name in tables)))
+        target.execute(
+            sql.SQL('TRUNCATE {}').format(sql.SQL(',').join(sql.Identifier(target_schema, name) for name in tables))
+        )
         for name in tables:
-            target.execute(sql.SQL('INSERT INTO {} OVERRIDING SYSTEM VALUE SELECT * FROM {}').format(
-                sql.Identifier(target_schema, name), sql.Identifier(source_schema, name)))
-        for table, column in target.execute("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=current_schema() AND is_identity='YES'").fetchall():
-            sequence_row = target.execute('SELECT pg_get_serial_sequence(%s,%s)', (f'{target_schema}.{table}', column)).fetchone()
-            maximum_row = target.execute(sql.SQL('SELECT max({}) FROM {}').format(sql.Identifier(column), sql.Identifier(target_schema, table))).fetchone()
+            target.execute(
+                sql.SQL('INSERT INTO {} OVERRIDING SYSTEM VALUE SELECT * FROM {}').format(
+                    sql.Identifier(target_schema, name), sql.Identifier(source_schema, name)
+                )
+            )
+        for table, column in target.execute(
+            "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=current_schema() AND is_identity='YES'"
+        ).fetchall():
+            sequence_row = target.execute(
+                'SELECT pg_get_serial_sequence(%s,%s)', (f'{target_schema}.{table}', column)
+            ).fetchone()
+            maximum_row = target.execute(
+                sql.SQL('SELECT max({}) FROM {}').format(sql.Identifier(column), sql.Identifier(target_schema, table))
+            ).fetchone()
             assert sequence_row is not None and maximum_row is not None
             sequence, maximum = sequence_row[0], maximum_row[0]
             target.execute('SELECT setval(%s,%s,%s)', (sequence, maximum or 1, maximum is not None))

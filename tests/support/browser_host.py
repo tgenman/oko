@@ -1,4 +1,5 @@
 """Reuse imports, never application state: one thread/event loop per HTTP fixture."""
+
 import json
 import secrets
 from pathlib import Path
@@ -14,15 +15,27 @@ from tests.support.browser_server import build_app
 
 
 class Scenario:
-    def __init__(self, data, token, persistent=False, port=0, hostname='127.0.0.1',collection=True,processing_delay=0,database_url_file=None):
+    def __init__(
+        self,
+        data,
+        token,
+        persistent=False,
+        port=0,
+        hostname='127.0.0.1',
+        collection=True,
+        processing_delay=0,
+        database_url_file=None,
+    ):
         self.data, self.persistent, self.hostname = data, persistent, hostname
         self.database_url_file = database_url_file
         from oko.storage.credentials import private_database_url
+
         database_url = private_database_url(Path(database_url_file)) if database_url_file else None
         if persistent and not (Path(data) / 'access.json').exists():
             from oko.reader.password_auth import PasswordAccess
+
             PasswordAccess(Path(data)).set_user('reader', 'synthetic-password')
-        self.collection,self.processing_delay=collection,processing_delay
+        self.collection, self.processing_delay = collection, processing_delay
         self.socket = socket.socket()
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.socket.bind(('127.0.0.1', port))
@@ -31,8 +44,21 @@ class Scenario:
         try:
             # Browser aborts can leave an unfinished HTTP request. Bound its
             # drain time before the normal application lifespan shutdown.
-            self.server = uvicorn.Server(uvicorn.Config(build_app(Path(data), token, persistent=persistent, public_url=self.origin,collection=collection,processing_delay=processing_delay,database_url=database_url), log_level='error',
-                                                       timeout_graceful_shutdown=1))
+            self.server = uvicorn.Server(
+                uvicorn.Config(
+                    build_app(
+                        Path(data),
+                        token,
+                        persistent=persistent,
+                        public_url=self.origin,
+                        collection=collection,
+                        processing_delay=processing_delay,
+                        database_url=database_url,
+                    ),
+                    log_level='error',
+                    timeout_graceful_shutdown=1,
+                )
+            )
         except BaseException:
             self.socket.close()
             raise
@@ -43,7 +69,7 @@ class Scenario:
             if not self.thread.is_alive() or time.monotonic() >= deadline:
                 self.close()
                 raise RuntimeError(f'HTTP fixture startup failed: {self.error}')
-            time.sleep(.001)
+            time.sleep(0.001)
 
     def run(self):
         try:
@@ -76,28 +102,48 @@ def main():
             try:
                 if command['op'] == 'prepare':
                     from tests.support.performance_seed import seed
+
                     seed(Path(command['data']), command['per_feed'], bool(command['active']))
                     result = {}
                 elif command['op'] == 'prepare-publications':
                     from tests.support.storage import Store
-                    store=Store(Path(command['data']),lambda _:None)
+
+                    store = Store(Path(command['data']), lambda _: None)
                     store.db.close()
                     result = {}
                 elif command['op'] == 'start':
-                    scenario = Scenario(command['data'], command['token'], bool(command.get('persistent')), hostname=command.get('hostname', '127.0.0.1'),collection=bool(command.get('collection',1)),processing_delay=command.get('processing_delay',0),database_url_file=command.get('database_url_file'))
+                    scenario = Scenario(
+                        command['data'],
+                        command['token'],
+                        bool(command.get('persistent')),
+                        hostname=command.get('hostname', '127.0.0.1'),
+                        collection=bool(command.get('collection', 1)),
+                        processing_delay=command.get('processing_delay', 0),
+                        database_url_file=command.get('database_url_file'),
+                    )
                     scenarios[key] = scenario
                     result = {'origin': scenario.origin}
                 elif command['op'] == 'stop':
                     finished = scenarios.pop(command['scenario'])
                     finished.close()
                     from tests.support.storage import release_database
+
                     release_database(Path(finished.data))
                     result = {}
                 elif command['op'] == 'restart':
                     old = scenarios.pop(command['scenario'])
                     port = int(old.origin.rsplit(':', 1)[1])
                     old.close()
-                    scenario = Scenario(old.data, secrets.token_urlsafe(24), old.persistent, port, old.hostname,old.collection,old.processing_delay,old.database_url_file)
+                    scenario = Scenario(
+                        old.data,
+                        secrets.token_urlsafe(24),
+                        old.persistent,
+                        port,
+                        old.hostname,
+                        old.collection,
+                        old.processing_delay,
+                        old.database_url_file,
+                    )
                     scenarios[command['scenario']] = scenario
                     result = {'origin': scenario.origin}
                 else:

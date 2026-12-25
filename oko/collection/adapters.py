@@ -1,4 +1,5 @@
 """External adapter API. No persistence, scheduler or application IDs."""
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -104,8 +105,9 @@ class DiscoveryPage:
 
 class PublicationAdapter(Protocol):
     async def fetch(self, publication: ExternalReference) -> PublicationContent: ...
-    async def download_media(self, publication: ExternalReference, media: MediaReference,
-                             output: BinaryIO) -> MediaReference: ...
+    async def download_media(
+        self, publication: ExternalReference, media: MediaReference, output: BinaryIO
+    ) -> MediaReference: ...
 
 
 class FeedAdapter(PublicationAdapter, Protocol):

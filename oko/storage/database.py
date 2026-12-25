@@ -1,4 +1,5 @@
 """PostgreSQL repository contracts and owned transaction mechanics."""
+
 import psycopg
 from oko.storage.postgres_migrations import SchemaMismatch
 from oko.storage.transaction_context import TransactionContext
@@ -40,12 +41,14 @@ class Database(Protocol):
 class Connection(Database, Protocol):
     @property
     def access_lock(self) -> RLock: ...
+
     transaction_depth: int
     transaction_context: TransactionContext | None
     transaction_failed: bool
     before_commit: Callable[[], None] | None
     membership_feeds: set[str]
     membership_folders: set[str]
+
     def after_commit(self, callback: Callable[[], None]) -> None: ...
     def after_rollback(self, callback: Callable[[], None]) -> None: ...
     def flush(self) -> None: ...

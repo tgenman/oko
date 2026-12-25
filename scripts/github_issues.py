@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Prepare, reconcile and verify issue exports; GitHub MCP performs the API calls."""
+
 import argparse
 import hashlib
 import json
@@ -60,6 +61,7 @@ def issue_number(url, repo):
 
 def rewrite_links(body, resolve):
     """Rewrite Markdown destinations while preserving code and list indentation."""
+
     def label(value):
         return ' '.join(value.split()).casefold()
 
@@ -71,7 +73,13 @@ def rewrite_links(body, resolve):
             indent = len(expanded) - len(expanded.lstrip(' '))
             marker = re.match(r'^ *(`{3,}|~{3,})', expanded)
             if fence is not None:
-                if marker and indent <= fence_indent + 3 and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not expanded[marker.end():].strip():
+                if (
+                    marker
+                    and indent <= fence_indent + 3
+                    and marker[1][0] == fence[0]
+                    and len(marker[1]) >= len(fence)
+                    and not expanded[marker.end() :].strip()
+                ):
                     fence = None
                 yield line, True
                 previous_blank = True
@@ -91,7 +99,7 @@ def rewrite_links(body, resolve):
             if item and indent - content_indent < 4:
                 list_indents.append(item.end())
                 indented = False
-                previous_blank = not expanded[item.end():].strip()
+                previous_blank = not expanded[item.end() :].strip()
             else:
                 indented = indent - content_indent >= 4 and (indented or previous_blank)
                 previous_blank = False
@@ -104,7 +112,7 @@ def rewrite_links(body, resolve):
             continue
         text = re.sub(r'(`+)(.*?)\1(?!`)', '', line)
         for reference in re.finditer(r'!\[([^\]\n]*)\](?:\[([^\]\n]*)\])?', text):
-            if text[reference.end():].startswith('('):
+            if text[reference.end() :].startswith('('):
                 continue
             image_references.add(label(reference[2] or reference[1]))
 
@@ -112,13 +120,22 @@ def rewrite_links(body, resolve):
         return '<' + resolve(value[1:-1], image=image) + '>' if value.startswith('<') else resolve(value, image=image)
 
     def plain(segment):
-        segment = re.sub(r'(!\[[^\]\n]*\]\()(<[^>\n]+>|[^\s)\n]+)([^)\n]*)(\))',
-                         lambda match: match[1] + destination(match[2], image=True) + match[3] + match[4], segment)
+        segment = re.sub(
+            r'(!\[[^\]\n]*\]\()(<[^>\n]+>|[^\s)\n]+)([^)\n]*)(\))',
+            lambda match: match[1] + destination(match[2], image=True) + match[3] + match[4],
+            segment,
+        )
         # Matching the closing label also handles a link wrapped around an image.
-        segment = re.sub(r'(\]\()(<[^>\n]+>|[^\s)\n]+)([^)\n]*)(\))',
-                         lambda match: match[1] + destination(match[2]) + match[3] + match[4], segment)
-        return re.sub(r'^([ \t]*\[([^\]\n]+)\]:[ \t]*)(<[^>\n]+>|[^\s]+)',
-                      lambda match: match[1] + destination(match[3], image=label(match[2]) in image_references), segment)
+        segment = re.sub(
+            r'(\]\()(<[^>\n]+>|[^\s)\n]+)([^)\n]*)(\))',
+            lambda match: match[1] + destination(match[2]) + match[3] + match[4],
+            segment,
+        )
+        return re.sub(
+            r'^([ \t]*\[([^\]\n]+)\]:[ \t]*)(<[^>\n]+>|[^\s]+)',
+            lambda match: match[1] + destination(match[3], image=label(match[2]) in image_references),
+            segment,
+        )
 
     result, pending_reference = [], None
     for line, code in classified:
@@ -131,11 +148,15 @@ def rewrite_links(body, resolve):
             match = re.match(r'^([ \t]*)(<[^>\n]+>|[^\s]+)', line)
             if not match:
                 raise ExportError('Reference definition is missing its destination')
-            line = match[1] + destination(match[2], image=label(pending_reference[1]) in image_references) + line[match.end():]
+            line = (
+                match[1]
+                + destination(match[2], image=label(pending_reference[1]) in image_references)
+                + line[match.end() :]
+            )
         pending_reference = re.fullmatch(r'[ \t]*\[([^\]\n]+)\]:[ \t]*\n?', line)
         pieces, offset = [], 0
         for code_span in re.finditer(r'(`+)(.*?)\1(?!`)', line):
-            pieces.extend((plain(line[offset:code_span.start()]), code_span[0]))
+            pieces.extend((plain(line[offset : code_span.start()]), code_span[0]))
             offset = code_span.end()
         pieces.append(plain(line[offset:]))
         result.append(''.join(pieces))
@@ -212,7 +233,11 @@ def plan(root, feature, repo, links):
                     if not target.is_file() or target.read_bytes() != saved:
                         raise ExportError('Context differs from published commit; supply --links for ' + name)
                     committed[name] = True
-                prefix = f'https://raw.githubusercontent.com/{repo}/{ref}/' if image else f'https://github.com/{repo}/blob/{ref}/'
+                prefix = (
+                    f'https://raw.githubusercontent.com/{repo}/{ref}/'
+                    if image
+                    else f'https://github.com/{repo}/blob/{ref}/'
+                )
                 destination = prefix + quote(name, safe='/')
             if parsed.fragment and '#' not in destination:
                 destination += '#' + parsed.fragment
@@ -222,12 +247,27 @@ def plan(root, feature, repo, links):
         binding = metadata(text, 'GitHub')
         number = issue_number(binding, repo) if binding else None
         marker = f'<!-- oko-issue:{feature.name}:{identity} -->'
-        body = ('> Снимок описания задачи. Актуальное выполнение ведётся в GitHub; '
-                'импорт не запускает исполнителя и не меняет метки или состояние.\n\n' + body.rstrip() + '\n\n' + marker + '\n')
-        tickets.append(dict(id=identity, source=source, title=heading[1], body=body, marker=marker,
-                            depends_on=dependencies, bound_number=number,
-                            criteria=re.findall(r'\*\*(C[0-9]+\.[0-9]+)\*\*', text),
-                            checklist_count=len(re.findall(r'^\s*[-*+] \[[ xX]\]', text, re.M))))
+        body = (
+            '> Снимок описания задачи. Актуальное выполнение ведётся в GitHub; '
+            'импорт не запускает исполнителя и не меняет метки или состояние.\n\n'
+            + body.rstrip()
+            + '\n\n'
+            + marker
+            + '\n'
+        )
+        tickets.append(
+            dict(
+                id=identity,
+                source=source,
+                title=heading[1],
+                body=body,
+                marker=marker,
+                depends_on=dependencies,
+                bound_number=number,
+                criteria=re.findall(r'\*\*(C[0-9]+\.[0-9]+)\*\*', text),
+                checklist_count=len(re.findall(r'^\s*[-*+] \[[ xX]\]', text, re.M)),
+            )
+        )
     graph = {ticket['id']: ticket['depends_on'] for ticket in tickets}
 
     def visit(identity, path):
@@ -265,15 +305,21 @@ def load_remote(path, repo):
         number = raw.get('issue_number', raw.get('number'))
         url = raw.get('html_url', raw.get('url'))
         body = raw.get('body') if raw.get('body') is not None else ''
-        if (type(number) is not int or number <= 0 or number in seen
-                or not isinstance(raw.get('title'), str) or not isinstance(body, str)
-                or raw.get('state') not in ('open', 'closed')):
+        if (
+            type(number) is not int
+            or number <= 0
+            or number in seen
+            or not isinstance(raw.get('title'), str)
+            or not isinstance(body, str)
+            or raw.get('state') not in ('open', 'closed')
+        ):
             raise ExportError('Malformed or duplicate issue in snapshot')
         if issue_number(url, repo) != number:
             raise ExportError('Issue URL/number mismatch in snapshot')
         seen.add(number)
-        issues.append(dict(number=number, url=url, title=raw['title'],
-                           body=body.replace('\r\n', '\n'), state=raw['state']))
+        issues.append(
+            dict(number=number, url=url, title=raw['title'], body=body.replace('\r\n', '\n'), state=raw['state'])
+        )
     return issues
 
 
@@ -311,7 +357,11 @@ def rendered_body(ticket, selected, repo):
 
     body = re.sub(r'oko-issue://([0-9]+)', lambda match: reference(match[1]), ticket['body'])
     if ticket['depends_on']:
-        body += '\nЗависит от: ' + ', '.join(f'[{identity}]({reference(identity)})' for identity in ticket['depends_on']) + '.\n'
+        body += (
+            '\nЗависит от: '
+            + ', '.join(f'[{identity}]({reference(identity)})' for identity in ticket['depends_on'])
+            + '.\n'
+        )
     if missing:
         body = '> Импорт связей ещё не завершён; после создания всех задач ссылки будут заполнены.\n\n' + body
     if len(body.encode('utf-8')) > 65000:
@@ -326,14 +376,25 @@ def reconcile(plan, remote):
     # provisional body produced by this same plan may be finalized automatically.
     for ticket in plan['tickets']:
         current = selected.get(ticket['id'])
-        if current and (current['title'] != ticket['title'] or current['body'] not in
-                        (rendered_body(ticket, {}, plan['repository']),
-                         rendered_body(ticket, selected, plan['repository']))):
+        if current and (
+            current['title'] != ticket['title']
+            or current['body']
+            not in (rendered_body(ticket, {}, plan['repository']), rendered_body(ticket, selected, plan['repository']))
+        ):
             raise ExportError('Existing issue differs; preserve edits and review ' + ticket['id'])
     if missing:
-        actions = [dict(operation='create_issue', local_id=ticket['id'], arguments=dict(
-            repository_full_name=plan['repository'], title=ticket['title'],
-            body=rendered_body(ticket, {}, plan['repository']))) for ticket in missing]
+        actions = [
+            dict(
+                operation='create_issue',
+                local_id=ticket['id'],
+                arguments=dict(
+                    repository_full_name=plan['repository'],
+                    title=ticket['title'],
+                    body=rendered_body(ticket, {}, plan['repository']),
+                ),
+            )
+            for ticket in missing
+        ]
         phase = 'create'
     else:
         actions = []
@@ -341,12 +402,27 @@ def reconcile(plan, remote):
             current = selected[ticket['id']]
             body = rendered_body(ticket, selected, plan['repository'])
             if current['body'] != body:
-                actions.append(dict(operation='update_issue', local_id=ticket['id'], arguments=dict(
-                    repository_full_name=plan['repository'], issue_number=current['number'],
-                    title=ticket['title'], body=body)))
+                actions.append(
+                    dict(
+                        operation='update_issue',
+                        local_id=ticket['id'],
+                        arguments=dict(
+                            repository_full_name=plan['repository'],
+                            issue_number=current['number'],
+                            title=ticket['title'],
+                            body=body,
+                        ),
+                    )
+                )
         phase = 'finalize' if actions else 'complete'
-    return dict(version=1, repository=plan['repository'], plan_digest=plan['digest'],
-                snapshot_digest=fingerprint(remote), phase=phase, actions=actions)
+    return dict(
+        version=1,
+        repository=plan['repository'],
+        plan_digest=plan['digest'],
+        snapshot_digest=fingerprint(remote),
+        phase=phase,
+        actions=actions,
+    )
 
 
 def verify(plan, remote):
@@ -354,13 +430,21 @@ def verify(plan, remote):
     if outcome['phase'] != 'complete':
         raise ExportError('Publication is incomplete: ' + outcome['phase'])
     selected = bindings(plan, remote)
-    return dict(version=1, verified=True, repository=plan['repository'], plan_digest=plan['digest'],
-                snapshot_digest=fingerprint(remote),
-                criteria_count=sum(len(ticket['criteria']) for ticket in plan['tickets']),
-                checklist_count=sum(ticket['checklist_count'] for ticket in plan['tickets']),
-                issues={identity: dict(number=issue['number'], url=issue['url'], state=issue['state'],
-                                       body_digest=fingerprint(issue['body']))
-                        for identity, issue in selected.items()})
+    return dict(
+        version=1,
+        verified=True,
+        repository=plan['repository'],
+        plan_digest=plan['digest'],
+        snapshot_digest=fingerprint(remote),
+        criteria_count=sum(len(ticket['criteria']) for ticket in plan['tickets']),
+        checklist_count=sum(ticket['checklist_count'] for ticket in plan['tickets']),
+        issues={
+            identity: dict(
+                number=issue['number'], url=issue['url'], state=issue['state'], body_digest=fingerprint(issue['body'])
+            )
+            for identity, issue in selected.items()
+        },
+    )
 
 
 def search_call(repo, query, limit):
@@ -371,11 +455,18 @@ def search_call(repo, query, limit):
         raise ExportError('Search needs a nonempty query and a limit from 1 to 100')
     arguments = dict(repository_full_name=repo, query=query, topn=limit)
     key = 'github-issue-search:' + fingerprint(arguments)[:16]
-    return 'const githubSearchResult = await tools.mcp__codex_apps__github_search_issues('+json.dumps(arguments)+r""");
-store("""+json.dumps(key)+r""", githubSearchResult);
+    return (
+        'const githubSearchResult = await tools.mcp__codex_apps__github_search_issues('
+        + json.dumps(arguments)
+        + r""");
+store("""
+        + json.dumps(key)
+        + r""", githubSearchResult);
 const githubSearchData = githubSearchResult.structuredContent;
 if (githubSearchResult.isError || !githubSearchData || !Array.isArray(githubSearchData.issues)) {
-  text({ok:false,error:'GitHub search failed or returned an unsupported shape',raw_response_key:"""+json.dumps(key)+r"""});
+  text({ok:false,error:'GitHub search failed or returned an unsupported shape',raw_response_key:"""
+        + json.dumps(key)
+        + r"""});
 } else {
   const issues = githubSearchData.issues.map(issue => !issue || typeof issue !== 'object' ? null : ({
     number:issue.issue_number ?? issue.number,
@@ -384,18 +475,25 @@ if (githubSearchResult.isError || !githubSearchData || !Array.isArray(githubSear
     url:issue.display_url ?? issue.html_url ?? issue.url
   }));
   if (issues.some(issue => !issue || !Number.isInteger(issue.number) || typeof issue.title !== 'string' || typeof issue.url !== 'string' || ![null,'open','closed'].includes(issue.state))) {
-    text({ok:false,error:'Unsupported issue summary fields',raw_response_key:"""+json.dumps(key)+r"""});
+    text({ok:false,error:'Unsupported issue summary fields',raw_response_key:"""
+        + json.dumps(key)
+        + r"""});
   } else {
-    text({ok:true,returned:issues.length,issues,raw_response_key:"""+json.dumps(key)+r"""});
+    text({ok:true,returned:issues.length,issues,raw_response_key:"""
+        + json.dumps(key)
+        + r"""});
   }
 }
 """
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    search = commands.add_parser('search-call', help='Print MCP orchestration that retains the full response and emits compact issue metadata')
+    search = commands.add_parser(
+        'search-call', help='Print MCP orchestration that retains the full response and emits compact issue metadata'
+    )
     search.add_argument('--repo', required=True)
     search.add_argument('--query', required=True)
     search.add_argument('--limit', type=int, default=20)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Consistent, encrypted off-machine backups for the installed Oko release."""
+
 import argparse
 from contextlib import contextmanager, nullcontext
 import fcntl
@@ -17,10 +18,18 @@ import sys
 
 ROOT = Path('/srv/oko')
 # Left for the live PostgreSQL, its dump, logs and the Restic cache during a backup.
-SPACE_RESERVE = 3 * 1024 ** 3
+SPACE_RESERVE = 3 * 1024**3
 # Process state, staging and private log files are not durable library state.
-EXCLUDED_DATA = {'runtime.json', 'runtime.tmp', 'instance.lock', 'access.lock', 'staging',
-                 'launcher.log', 'debug.json', '.DS_Store'}
+EXCLUDED_DATA = {
+    'runtime.json',
+    'runtime.tmp',
+    'instance.lock',
+    'access.lock',
+    'staging',
+    'launcher.log',
+    'debug.json',
+    '.DS_Store',
+}
 
 
 class InsufficientSpace(RuntimeError):
@@ -38,8 +47,12 @@ def configuration(root):
     config = json.loads((root / 'backup/config.json').read_text())
     password = private_file(Path(config['password_file']))
     credentials = private_file(Path(config['credentials_file']))
-    environment = dict(os.environ, RESTIC_REPOSITORY=config['repository'], RESTIC_PASSWORD_FILE=str(password),
-                       RESTIC_CACHE_DIR=str(root / 'backup/cache'))
+    environment = dict(
+        os.environ,
+        RESTIC_REPOSITORY=config['repository'],
+        RESTIC_PASSWORD_FILE=str(password),
+        RESTIC_CACHE_DIR=str(root / 'backup/cache'),
+    )
     for line in credentials.read_text().splitlines():
         if not line.strip():
             continue
@@ -52,10 +65,18 @@ def configuration(root):
     return environment
 
 
-
 def execute(*args, env=None, cwd=None, input=None, stdin=None, stdout=subprocess.PIPE):
-    return subprocess.run(args, env=env, cwd=cwd, input=input, check=True,
-                          stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, timeout=3600).stdout
+    return subprocess.run(
+        args,
+        env=env,
+        cwd=cwd,
+        input=input,
+        check=True,
+        stdin=stdin,
+        stdout=stdout,
+        stderr=subprocess.PIPE,
+        timeout=3600,
+    ).stdout
 
 
 def atomic(path, value, mode=0o600):
@@ -104,8 +125,15 @@ def is_running(root):
 
 
 def helper_active():
-    return subprocess.run(['systemctl', 'is-active', '--quiet', 'oko-codex.service'],
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10).returncode == 0
+    return (
+        subprocess.run(
+            ['systemctl', 'is-active', '--quiet', 'oko-codex.service'],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+        ).returncode
+        == 0
+    )
 
 
 def safe_copy(source, target, excluded=()):
@@ -133,8 +161,11 @@ def tree_size(root, excluded=()):
                 if entry.name in excluded:
                     continue
                 try:
-                    total += (tree_size(entry.path) if entry.is_dir(follow_symlinks=False)
-                              else entry.stat(follow_symlinks=False).st_size)
+                    total += (
+                        tree_size(entry.path)
+                        if entry.is_dir(follow_symlinks=False)
+                        else entry.stat(follow_symlinks=False).st_size
+                    )
                 except FileNotFoundError:
                     continue
     except FileNotFoundError:
@@ -179,7 +210,6 @@ def verify_snapshot(root):
         raise ValueError('Incomplete library snapshot')
 
 
-
 def recover_locked(root):
     """Resume only pre-backup intent, including after SIGKILL/reboot; caller owns lock."""
     receipt = root / 'backup/resume.json'
@@ -187,8 +217,11 @@ def recover_locked(root):
         return False
     intent = json.loads(receipt.read_text())
     release = json.loads((root / 'release.json').read_text())
-    if (intent.get('version') != 1 or intent.get('release') != release['sha']
-            or any(not isinstance(intent.get(key), bool) for key in ('reader', 'helper'))):
+    if (
+        intent.get('version') != 1
+        or intent.get('release') != release['sha']
+        or any(not isinstance(intent.get(key), bool) for key in ('reader', 'helper'))
+    ):
         raise ValueError('Backup resume intent does not match the installed release')
     failed = False
     if intent['helper']:
@@ -214,6 +247,7 @@ def recover_locked(root):
 
 def copy_codex_credentials(home, target):
     """Preserve the runtime's credential-only refresh recovery state, never CLI history."""
+
     def copy_file(source, destination):
         if source.is_symlink():
             raise ValueError('Unexpected symlink in Codex credential recovery')
@@ -241,8 +275,12 @@ def copy_codex_credentials(home, target):
         if not metadata.is_file() or metadata.stat().st_size > 2_000_000:
             raise ValueError('Invalid Codex credential recovery metadata')
         record = json.loads(metadata.read_bytes())
-        if (not isinstance(record, dict) or record.get('version') != 1
-                or not isinstance(record.get('base'), str) or not re.fullmatch('[0-9a-f]{64}', record['base'])):
+        if (
+            not isinstance(record, dict)
+            or record.get('version') != 1
+            or not isinstance(record.get('base'), str)
+            or not re.fullmatch('[0-9a-f]{64}', record['base'])
+        ):
             raise ValueError('Unknown Codex credential recovery metadata')
         view = pending / 'home'
         if view.is_symlink() or (view.exists() and not view.is_dir()):
@@ -251,6 +289,7 @@ def copy_codex_credentials(home, target):
         copy_file(metadata, destination / 'recovery.json')
         for name in credential_names:
             copy_file(view / name, destination / 'home' / name)
+
 
 def snapshot_locked(root, target):
     """Create immutable files while the caller owns maintenance.lock."""
@@ -268,9 +307,22 @@ def snapshot_locked(root, target):
             raise RuntimeError('Reader or helper did not stop')
         target.mkdir(mode=0o700)
         with (target / 'database.dump').open('wb') as dump:
-            execute('docker', 'exec', '-u', 'postgres', 'oko-infra-postgres-1',
-                    'pg_dump', '-U', 'postgres', '-d', 'oko',
-                    '--format=custom', '--no-owner', '--no-acl', stdout=dump)
+            execute(
+                'docker',
+                'exec',
+                '-u',
+                'postgres',
+                'oko-infra-postgres-1',
+                'pg_dump',
+                '-U',
+                'postgres',
+                '-d',
+                'oko',
+                '--format=custom',
+                '--no-owner',
+                '--no-acl',
+                stdout=dump,
+            )
         (target / 'database.dump').chmod(0o600)
         safe_copy(root / 'data', target / 'data', EXCLUDED_DATA)
         safe_copy(root / 'release.json', target / 'release.json')
@@ -310,9 +362,12 @@ def create_backup(root, kind='nightly', *, lock_held=False):
             previous = json.loads(state_path.read_text())
         except (OSError, ValueError):
             previous = {}
-        state = dict(last_success_timestamp_seconds=previous.get('last_success_timestamp_seconds', 0),
-                     last_success_size_bytes=previous.get('last_success_size_bytes', 0),
-                     last_attempt_timestamp_seconds=time.time(), last_attempt_result='unknown')
+        state = dict(
+            last_success_timestamp_seconds=previous.get('last_success_timestamp_seconds', 0),
+            last_success_size_bytes=previous.get('last_success_size_bytes', 0),
+            last_attempt_timestamp_seconds=time.time(),
+            last_attempt_result='unknown',
+        )
         atomic(state_path, state, 0o644)
         try:
             recover_locked(root)
@@ -322,37 +377,79 @@ def create_backup(root, kind='nightly', *, lock_held=False):
             with tempfile.TemporaryDirectory(prefix='snapshot-', dir=root / 'backup') as stage:
                 stage = Path(stage)
                 pause = snapshot_locked(root, stage / 'snapshot')
-                raw = execute('restic', 'backup', '--json', '--host', 'oko-prod-fra1',
-                              '--tag', 'oko', '--tag', kind, '--tag', 'pending', 'snapshot', env=env, cwd=stage)
+                raw = execute(
+                    'restic',
+                    'backup',
+                    '--json',
+                    '--host',
+                    'oko-prod-fra1',
+                    '--tag',
+                    'oko',
+                    '--tag',
+                    kind,
+                    '--tag',
+                    'pending',
+                    'snapshot',
+                    env=env,
+                    cwd=stage,
+                )
                 summaries = [json.loads(line) for line in raw.splitlines() if line.strip()]
                 summary = next(value for value in reversed(summaries) if value.get('message_type') == 'summary')
                 identity = summary['snapshot_id']
-                if not isinstance(identity, str) or len(identity) != 64 or any(c not in '0123456789abcdef' for c in identity):
+                if (
+                    not isinstance(identity, str)
+                    or len(identity) != 64
+                    or any(c not in '0123456789abcdef' for c in identity)
+                ):
                     raise ValueError('Invalid backup snapshot identity')
                 size = tree_size(stage / 'snapshot')
                 # Restic succeeded, so the upload is complete. Its content is checked against
                 # checksums.json on restore: a second full copy here once filled the disk.
-                tagged = execute('restic', 'tag', '--json', '--add', 'verified', '--remove', 'pending', identity, env=env)
+                tagged = execute(
+                    'restic', 'tag', '--json', '--add', 'verified', '--remove', 'pending', identity, env=env
+                )
                 changes = [json.loads(line) for line in tagged.splitlines() if line.strip()]
-                changed = [value for value in changes if value.get('message_type') == 'changed'
-                           and value.get('old_snapshot_id') == identity]
+                changed = [
+                    value
+                    for value in changes
+                    if value.get('message_type') == 'changed' and value.get('old_snapshot_id') == identity
+                ]
                 if len(changed) != 1:
                     raise ValueError('Retagged snapshot identity was not confirmed')
                 identity = changed[0].get('new_snapshot_id')
-                if not isinstance(identity, str) or len(identity) != 64 or any(c not in '0123456789abcdef' for c in identity):
+                if (
+                    not isinstance(identity, str)
+                    or len(identity) != 64
+                    or any(c not in '0123456789abcdef' for c in identity)
+                ):
                     raise ValueError('Invalid retagged snapshot identity')
                 if kind == 'nightly':
-                    execute('restic', 'forget', '--tag', 'oko,nightly,verified', '--group-by', 'host,tags',
-                            '--keep-last', '7', '--prune', env=env)
-                state.update(last_success_timestamp_seconds=time.time(), last_success_size_bytes=size,
-                             last_attempt_result='success', snapshot_id=identity, pause_seconds=pause, kind=kind)
+                    execute(
+                        'restic',
+                        'forget',
+                        '--tag',
+                        'oko,nightly,verified',
+                        '--group-by',
+                        'host,tags',
+                        '--keep-last',
+                        '7',
+                        '--prune',
+                        env=env,
+                    )
+                state.update(
+                    last_success_timestamp_seconds=time.time(),
+                    last_success_size_bytes=size,
+                    last_attempt_result='success',
+                    snapshot_id=identity,
+                    pause_seconds=pause,
+                    kind=kind,
+                )
                 atomic(state_path, state, 0o644)
                 return state
         except BaseException as error:
             state.update(last_attempt_result='error', error_class=type(error).__name__)
             atomic(state_path, state, 0o644)
             raise
-
 
 
 def restore_backup(root, identity, target, container):
@@ -364,11 +461,26 @@ def restore_backup(root, identity, target, container):
     environment = configuration(root)
     with maintenance(root):
         details = json.loads(execute('docker', 'inspect', container))[0]
-        if (details['Config'].get('Labels', {}).get('org.oko.restore.root') != str(target)
-                or not details['State']['Running'] or container == 'oko-infra-postgres-1'):
+        if (
+            details['Config'].get('Labels', {}).get('org.oko.restore.root') != str(target)
+            or not details['State']['Running']
+            or container == 'oko-infra-postgres-1'
+        ):
             raise ValueError('Restore requires a dedicated labeled PostgreSQL container')
-        count = execute('docker', 'exec', '-u', 'postgres', container, 'psql', '-U', 'postgres',
-                        '-d', 'oko', '-Atc', "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")
+        count = execute(
+            'docker',
+            'exec',
+            '-u',
+            'postgres',
+            container,
+            'psql',
+            '-U',
+            'postgres',
+            '-d',
+            'oko',
+            '-Atc',
+            "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')",
+        )
         if count.strip() != b'0':
             raise ValueError('Restore target database is not empty')
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -379,14 +491,28 @@ def restore_backup(root, identity, target, container):
             verify_snapshot(snapshot)
             release = json.loads((snapshot / 'release.json').read_text())
             schema = release.get('schema', {})
-            if (not isinstance(schema, dict) or type(schema.get('minimum')) is not int
-                    or schema['minimum'] < 131):
+            if not isinstance(schema, dict) or type(schema.get('minimum')) is not int or schema['minimum'] < 131:
                 raise ValueError('Backup predates the supported schema baseline')
             # Input is a checked custom-format dump, never a live PostgreSQL directory.
             with (snapshot / 'database.dump').open('rb') as dump:
-                execute('docker', 'exec', '-i', '-u', 'postgres', container, 'pg_restore',
-                        '-U', 'postgres', '-d', 'oko', '--exit-on-error', '--single-transaction',
-                        '--no-owner', '--no-acl', stdin=dump)
+                execute(
+                    'docker',
+                    'exec',
+                    '-i',
+                    '-u',
+                    'postgres',
+                    container,
+                    'pg_restore',
+                    '-U',
+                    'postgres',
+                    '-d',
+                    'oko',
+                    '--exit-on-error',
+                    '--single-transaction',
+                    '--no-owner',
+                    '--no-acl',
+                    stdin=dump,
+                )
             # Set every restored library's power state before any reader can start.
             statement = """DO $body$ DECLARE s text; BEGIN
 FOR s IN SELECT table_schema FROM information_schema.tables WHERE table_name='state'
@@ -394,10 +520,32 @@ AND table_schema NOT IN ('pg_catalog','information_schema') LOOP
 EXECUTE format('INSERT INTO %I.state(key,value) VALUES (%L,%L) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',s,'work-enabled','false');
 EXECUTE format('INSERT INTO %I.state(key,value) VALUES (%L,%L) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',s,'storage-id',to_json(gen_random_uuid()::text)::text);
 END LOOP; END $body$;"""
-            execute('docker', 'exec', '-i', '-u', 'postgres', container, 'psql', '-U', 'postgres',
-                    '-d', 'oko', '-v', 'ON_ERROR_STOP=1', input=statement.encode())
-            atomic(snapshot / 'recovery.json', dict(snapshot_id=identity, recovered_at=time.time(),
-                   work_enabled=False, postgres_container=container, reader_started=False))
+            execute(
+                'docker',
+                'exec',
+                '-i',
+                '-u',
+                'postgres',
+                container,
+                'psql',
+                '-U',
+                'postgres',
+                '-d',
+                'oko',
+                '-v',
+                'ON_ERROR_STOP=1',
+                input=statement.encode(),
+            )
+            atomic(
+                snapshot / 'recovery.json',
+                dict(
+                    snapshot_id=identity,
+                    recovered_at=time.time(),
+                    work_enabled=False,
+                    postgres_container=container,
+                    reader_started=False,
+                ),
+            )
             snapshot.rename(target)
     return dict(ok=True, snapshot_id=identity, work_enabled=False, reader_started=False)
 
@@ -420,6 +568,7 @@ def install(root, unit_directory):
         execute('systemctl', 'enable', 'oko-backup-recover.service')
         execute('systemctl', 'enable', '--now', 'oko-backup.timer')
     return dict(ok=True)
+
 
 def main():
     os.umask(0o077)
@@ -450,8 +599,11 @@ def main():
                 try:
                     state = json.loads(state_path.read_text())
                 except (OSError, ValueError):
-                    state = dict(last_success_timestamp_seconds=0, last_success_size_bytes=0,
-                                 last_attempt_timestamp_seconds=time.time())
+                    state = dict(
+                        last_success_timestamp_seconds=0,
+                        last_success_size_bytes=0,
+                        last_attempt_timestamp_seconds=time.time(),
+                    )
                 state.update(last_attempt_result='error', error_class='InterruptedBackup')
                 atomic(state_path, state, 0o644)
         print(json.dumps({'ok': True, 'recovered': recovered}))
@@ -467,5 +619,18 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as error:
-        print('Oko backup failed: ' + (str(error) if isinstance(error, ValueError) and ('private regular file' in str(error) or 'empty separate target' in str(error) or str(error) == 'Backup predates the supported schema baseline') else type(error).__name__), file=sys.stderr)
+        print(
+            'Oko backup failed: '
+            + (
+                str(error)
+                if isinstance(error, ValueError)
+                and (
+                    'private regular file' in str(error)
+                    or 'empty separate target' in str(error)
+                    or str(error) == 'Backup predates the supported schema baseline'
+                )
+                else type(error).__name__
+            ),
+            file=sys.stderr,
+        )
         raise SystemExit(1) from None

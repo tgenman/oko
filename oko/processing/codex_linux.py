@@ -1,4 +1,5 @@
 """Pinned Linux package and a minimal bubblewrap filesystem for Codex only."""
+
 import hashlib
 import fcntl
 import shutil
@@ -27,9 +28,16 @@ def approved(binary: Path) -> bool:
     try:
         root = package_root(binary)
         metadata = json.loads((root / 'codex-package.json').read_text())
-        if metadata.get('version') != PIN['version'] or metadata.get('target') != PIN['target'] or metadata.get('entrypoint') != 'bin/codex':
+        if (
+            metadata.get('version') != PIN['version']
+            or metadata.get('target') != PIN['target']
+            or metadata.get('entrypoint') != 'bin/codex'
+        ):
             return False
-        for path, digest in ((binary, PIN['binary_sha256']), (root / 'bin/codex-code-mode-host', PIN['code_mode_host_sha256'])):
+        for path, digest in (
+            (binary, PIN['binary_sha256']),
+            (root / 'bin/codex-code-mode-host', PIN['code_mode_host_sha256']),
+        ):
             with path.open('rb') as source:
                 if hashlib.file_digest(source, 'sha256').hexdigest() != digest:
                     return False
@@ -47,15 +55,51 @@ def prefix(binary: Path, work: Path, auth: Path) -> list[str]:
         raise ProcessingError('Каталоги Codex должны быть закрыты (0700)')
     if work == auth or auth in work.parents or work in auth.parents:
         raise ProcessingError('Недопустимые каталоги изоляции Codex')
-    args = ['/usr/bin/bwrap', '--die-with-parent', '--unshare-user', '--uid', '0', '--gid', '0',
-            '--unshare-pid', '--unshare-ipc', '--unshare-uts',
-            '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp']
+    args = [
+        '/usr/bin/bwrap',
+        '--die-with-parent',
+        '--unshare-user',
+        '--uid',
+        '0',
+        '--gid',
+        '0',
+        '--unshare-pid',
+        '--unshare-ipc',
+        '--unshare-uts',
+        '--proc',
+        '/proc',
+        '--dev',
+        '/dev',
+        '--tmpfs',
+        '/tmp',
+    ]
     for path in ('/usr', '/lib', '/lib64', '/bin', '/etc/ssl', '/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf'):
         if Path(path).exists():
             args.extend(['--ro-bind', path, path])
-    args.extend(['--ro-bind', str(root), str(root), '--bind', str(work), str(work),
-                 '--bind', str(auth), str(auth), '--chdir', str(work), '--setenv', 'CODEX_HOME', str(auth), '--', str(binary),
-                 '-c', 'forced_login_method="chatgpt"', '-c', 'cli_auth_credentials_store="file"'])
+    args.extend(
+        [
+            '--ro-bind',
+            str(root),
+            str(root),
+            '--bind',
+            str(work),
+            str(work),
+            '--bind',
+            str(auth),
+            str(auth),
+            '--chdir',
+            str(work),
+            '--setenv',
+            'CODEX_HOME',
+            str(auth),
+            '--',
+            str(binary),
+            '-c',
+            'forced_login_method="chatgpt"',
+            '-c',
+            'cli_auth_credentials_store="file"',
+        ]
+    )
     return args
 
 
@@ -71,8 +115,10 @@ def _atomic(path: Path, data: bytes) -> None:
             os.fsync(output.fileno())
         os.replace(temporary, path)
         directory = os.open(path.parent, os.O_RDONLY)
-        try:os.fsync(directory)
-        finally:os.close(directory)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     finally:
         Path(temporary).unlink(missing_ok=True)
 
@@ -80,7 +126,8 @@ def _atomic(path: Path, data: bytes) -> None:
 def _copy_credentials(original: Path, view: Path) -> None:
     for name in _CREDENTIALS:
         source = original / name
-        if not source.exists():continue
+        if not source.exists():
+            continue
         if source.is_symlink() or not source.is_file():
             raise ProcessingError('Недопустимый файл авторизации Codex')
         data = source.read_bytes()
@@ -99,7 +146,8 @@ def _commit_credentials(original: Path, view: Path, base: str) -> bool:
         return False  # A newer operator login always wins over a stale invocation.
     for name in _CREDENTIALS:
         candidate = view / name
-        if not candidate.is_file() or candidate.is_symlink():continue
+        if not candidate.is_file() or candidate.is_symlink():
+            continue
         data = candidate.read_bytes()
         if len(data) > 2_000_000:
             raise ProcessingError('Файл авторизации Codex превышает предел')
@@ -107,9 +155,11 @@ def _commit_credentials(original: Path, view: Path, base: str) -> bool:
             value = json.loads(data)
             if value.get('auth_mode') != 'chatgpt' or value.get('OPENAI_API_KEY'):
                 raise ProcessingError('Разрешена только авторизация ChatGPT')
-        elif name == 'models_cache.json':json.loads(data)
+        elif name == 'models_cache.json':
+            json.loads(data)
         target = original / name
-        if target.is_symlink():raise ProcessingError('Недопустимый файл авторизации Codex')
+        if target.is_symlink():
+            raise ProcessingError('Недопустимый файл авторизации Codex')
         if not target.exists() or target.read_bytes() != data:
             _atomic(target, data)
     return True
@@ -123,9 +173,14 @@ def _recover_credentials(original: Path) -> None:
         # The recovery record is durable before any CLI can run. An unfinished
         # directory without it therefore cannot contain a refreshed credential.
         if metadata.exists():
-            if metadata.is_symlink():raise ProcessingError('Недопустимое состояние авторизации Codex')
+            if metadata.is_symlink():
+                raise ProcessingError('Недопустимое состояние авторизации Codex')
             value = json.loads(metadata.read_bytes())
-            if value.get('version') != 1 or not isinstance(value.get('base'),str) or not re.fullmatch('[0-9a-f]{64}',value['base']):
+            if (
+                value.get('version') != 1
+                or not isinstance(value.get('base'), str)
+                or not re.fullmatch('[0-9a-f]{64}', value['base'])
+            ):
                 raise ProcessingError('Неизвестное состояние восстановления авторизации Codex')
             _commit_credentials(original, pending / 'home', value['base'])
         shutil.rmtree(pending)
@@ -145,7 +200,8 @@ def credentials(original: Path) -> Iterator[Path]:
     if original.stat().st_mode & 0o077:
         raise ProcessingError('Каталог авторизации Codex должен быть закрыт (0700)')
     with (original / '.credential.lock').open('a+') as lock:
-        try:fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ProcessingError('Авторизация Codex обновляется другим запросом') from None
         _recover_credentials(original)
@@ -155,10 +211,12 @@ def credentials(original: Path) -> Iterator[Path]:
         view.mkdir(mode=0o700)
         base = hashlib.sha256((original / 'auth.json').read_bytes()).hexdigest()
         _copy_credentials(original, view)
-        _atomic(pending / 'recovery.json', json.dumps({'version':1,'base':base}).encode())
+        _atomic(pending / 'recovery.json', json.dumps({'version': 1, 'base': base}).encode())
         parent = os.open(original, os.O_RDONLY)
-        try:os.fsync(parent)
-        finally:os.close(parent)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
         try:
             yield view
         finally:

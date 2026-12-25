@@ -43,6 +43,10 @@ jobs:
           restore-keys: |
             test-timings-v1-${{ runner.os }}-${{ runner.arch }}-browser-${{ hashFiles('uv.lock', 'package-lock.json') }}-
       - uses: ./.github/actions/setup
+      - name: Check source formatting
+        run: |
+          .venv/bin/ruff format --check .
+          npm run --silent format:check
       - name: Regenerate and compare API without cached evidence
         env:
           OKO_PYTHON: ${{ github.workspace }}/.venv/bin/python

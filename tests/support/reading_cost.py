@@ -2,6 +2,7 @@ from tests.support.storage_action import storage_action
 from tests.support.subscription_action import subscription_action
 from tests.support.job_claim import claim_job
 from tests.support.collection_acceptance import discovered
+
 """Bound HTTP reading work independently of machine speed and background work."""
 from contextvars import ContextVar
 import time
@@ -25,7 +26,7 @@ def wait_for_recovery(app):
     deadline = time.monotonic() + 60
     while app.state.host.require_store().processing.recovering:
         assert time.monotonic() < deadline, 'Initial PostgreSQL recovery did not finish'
-        time.sleep(.02)
+        time.sleep(0.02)
 
 
 def library(root, counts):
@@ -38,18 +39,34 @@ def build_library(root, counts):
     try:
         feeds, items = [], []
         for index, count in enumerate(counts):
-            feed = subscription_action(store, 'add_feed', AddFeed(
-                url='https://fixture.test/feed/'+str(index),
-                title=f'Synthetic {index}', folder=f'Folder {index}', verification='synthetic'))['id']
+            feed = subscription_action(
+                store,
+                'add_feed',
+                AddFeed(
+                    url='https://fixture.test/feed/' + str(index),
+                    title=f'Synthetic {index}',
+                    folder=f'Folder {index}',
+                    verification='synthetic',
+                ),
+            )['id']
             feeds.append(feed)
             with transaction(store.db):
                 store.jobs.enqueue_discovery(feed)
             job = claim_job(store, 0, feeds=[feed])
             assert job is not None
-            discovered(store,[publication_packet(publication(f'https://example.org/{index}/{n}', n),
-                              Material(f'Video {n}', ''),needs_fetch=True)
-                              for n in range(count)], '{}', job, feed)
-            items.append(store.db.execute(owned_ids('= %s')+' ORDER BY id', (feed,feed)).fetchone()[0])
+            discovered(
+                store,
+                [
+                    publication_packet(
+                        publication(f'https://example.org/{index}/{n}', n), Material(f'Video {n}', ''), needs_fetch=True
+                    )
+                    for n in range(count)
+                ],
+                '{}',
+                job,
+                feed,
+            )
+            items.append(store.db.execute(owned_ids('= %s') + ' ORDER BY id', (feed, feed)).fetchone()[0])
         storage_action(store, 'set_work_enabled', False)
     finally:
         store.db.close()
@@ -79,4 +96,5 @@ def tracing(client, app):
         queries = request_sql.get()
         if queries is not None:
             queries.append(query)
+
     client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(record))

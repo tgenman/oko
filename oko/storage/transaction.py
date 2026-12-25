@@ -1,4 +1,5 @@
 """One synchronous write boundary shared by repositories on one connection."""
+
 from oko.storage.database import Database, Connection
 from collections.abc import Iterator, Callable
 from contextlib import contextmanager

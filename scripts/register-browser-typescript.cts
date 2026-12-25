@@ -6,13 +6,23 @@ import ts = require('typescript');
 require.extensions['.ts'] = (module, filename) => {
   const result = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     fileName: filename,
-    compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext,
-      esModuleInterop: true, inlineSourceMap: true, inlineSources: true},
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.NodeNext,
+      esModuleInterop: true,
+      inlineSourceMap: true,
+      inlineSources: true,
+    },
     reportDiagnostics: true,
   });
-  const errors = (result.diagnostics || []).filter(d => d.category === ts.DiagnosticCategory.Error);
-  if (errors.length) throw new Error(ts.formatDiagnosticsWithColorAndContext(errors, {
-    getCurrentDirectory: () => process.cwd(), getCanonicalFileName: name => name, getNewLine: () => '\n',
-  }));
+  const errors = (result.diagnostics || []).filter((d) => d.category === ts.DiagnosticCategory.Error);
+  if (errors.length)
+    throw new Error(
+      ts.formatDiagnosticsWithColorAndContext(errors, {
+        getCurrentDirectory: () => process.cwd(),
+        getCanonicalFileName: (name) => name,
+        getNewLine: () => '\n',
+      }),
+    );
   (module as NodeModule & {_compile(source: string, filename: string): void})._compile(result.outputText, filename);
 };

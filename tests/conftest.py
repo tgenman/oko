@@ -1,4 +1,5 @@
 """PostgreSQL fixtures use only explicitly supplied disposable databases."""
+
 import os
 import psycopg
 import pytest
@@ -12,6 +13,7 @@ from oko.storage.postgres_schema import MIGRATIONS
 def release_scenario_schemas():
     import gc
     from tests.support.storage import cleanup, owned_schemas
+
     previous = owned_schemas()
     yield
     gc.collect()

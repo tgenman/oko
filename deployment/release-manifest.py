@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Write a public, secret-free release manifest for one checked Linux image."""
+
 import argparse
 import json
 from pathlib import Path
@@ -19,14 +20,20 @@ def main():
         raise SystemExit('Invalid immutable release identity')
     from oko.processing.codex_bridge.protocol import VERSION
     from oko.storage.postgres_schema import MIGRATIONS
+
     pin = json.loads(Path('oko/processing/codex_runtime.json').read_text())
-    value = dict(version=1, sha=args.sha, platform='linux/amd64',
-                 image='ghcr.io/tgenman/oko-runtime@'+args.digest,
-                 image_tag='ghcr.io/tgenman/oko-runtime:'+args.sha,
-                 helper=dict(release=args.sha, protocol=VERSION), codex=pin,
-                 schema=dict(minimum=MIGRATIONS[-1].version, maximum=MIGRATIONS[-1].version))
+    value = dict(
+        version=1,
+        sha=args.sha,
+        platform='linux/amd64',
+        image='ghcr.io/tgenman/oko-runtime@' + args.digest,
+        image_tag='ghcr.io/tgenman/oko-runtime:' + args.sha,
+        helper=dict(release=args.sha, protocol=VERSION),
+        codex=pin,
+        schema=dict(minimum=MIGRATIONS[-1].version, maximum=MIGRATIONS[-1].version),
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(value, indent=2)+'\n')
+    args.output.write_text(json.dumps(value, indent=2) + '\n')
 
 
 if __name__ == '__main__':

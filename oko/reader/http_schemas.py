@@ -1,4 +1,5 @@
 """Compile response contracts once; bind execution and serialization options per app."""
+
 from dataclasses import dataclass
 from functools import lru_cache
 from threading import RLock
@@ -21,22 +22,33 @@ class _ResponseSchema:
 
     def serialize(self, value: Any, info: SerializationInfo) -> Any:
         # pydantic-core's recursive filter annotations are wider than TypeAdapter's.
-        return self.adapter.dump_python(value, mode='json' if info.mode_is_json() else 'python', include=cast(Any, info.include),
-            exclude=cast(Any, info.exclude), by_alias=info.by_alias, exclude_unset=info.exclude_unset,
-            exclude_defaults=info.exclude_defaults, exclude_none=info.exclude_none,
-            round_trip=info.round_trip, context=info.context, serialize_as_any=info.serialize_as_any)
+        return self.adapter.dump_python(
+            value,
+            mode='json' if info.mode_is_json() else 'python',
+            include=cast(Any, info.include),
+            exclude=cast(Any, info.exclude),
+            by_alias=info.by_alias,
+            exclude_unset=info.exclude_unset,
+            exclude_defaults=info.exclude_defaults,
+            exclude_none=info.exclude_none,
+            round_trip=info.round_trip,
+            context=info.context,
+            serialize_as_any=info.serialize_as_any,
+        )
 
     def __get_pydantic_core_schema__(self, source: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
         # The outer FastAPI field stays small. The complete contract, including
         # strict validators and serializers, belongs to the prepared adapter.
-        return core_schema.with_info_plain_validator_function(self.validate,
-            serialization=core_schema.plain_serializer_function_ser_schema(self.serialize, info_arg=True))
+        return core_schema.with_info_plain_validator_function(
+            self.validate, serialization=core_schema.plain_serializer_function_ser_schema(self.serialize, info_arg=True)
+        )
 
     def __get_pydantic_json_schema__(self, schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
         schema = self.adapter.core_schema
         if schema['type'] == 'model' and 'ref' in schema:
-            return handler(core_schema.definitions_schema(
-                core_schema.definition_reference_schema(schema['ref']), [schema]))
+            return handler(
+                core_schema.definitions_schema(core_schema.definition_reference_schema(schema['ref']), [schema])
+            )
         return handler(schema)
 
 
