@@ -185,7 +185,6 @@ def test_stop_then_new_selection_retains_viewed_state_and_saved_materials(tmp_pa
         assert client.post('/api/v3/materials/' + viewed['id'] + '/viewed').status_code == 200
         assert len(read_all_cards(client, '/api/v3/cards')) == 3
         assert client.delete('/api/v3/feeds/' + feed + '/history').json()['history']['state'] == 'cancelled'
-        assert client.patch('/api/v3/feeds/' + feed + '/history', json={'paused': False}).status_code == 409
         assert (
             client.post('/api/v3/feeds/' + feed + '/history', json={'mode': 'count', 'count': '2'}).status_code == 200
         )

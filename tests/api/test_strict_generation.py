@@ -171,28 +171,29 @@ def describe(value: CountSelection | DateSelection) -> str:
 def test_actual_v3_typescript_unions_narrow_and_reject_contradictions(tmp_path):
     types = (ROOT / 'frontend/src/api/generated/types.gen').as_posix()
     fixture = tmp_path / 'narrowing.ts'
-    fixture.write_text(f"""import type {{LifetimePolicy, ClientSession, RuntimeStatus}} from '{types}';
+    fixture.write_text(f"""import type {{CollectionTarget, RemoveFeedResult, RuntimeStatus}} from '{types}';
 function never(value: never): never {{throw new Error(String(value));}}
-function interval(policy: LifetimePolicy): number {{
-  switch(policy.kind) {{
-    case 'explicit': return 0;
-    case 'client_presence': return policy.renew_after_seconds;
-    default: return never(policy);
+function owner(target: CollectionTarget): string {{
+  switch(target.scope) {{
+    case 'all': return '';
+    case 'feed': return target.feed_id;
+    case 'folder': return target.folder_id;
+    default: return never(target);
   }}
 }}
-const explicit: LifetimePolicy = {{kind:'explicit'}};
-const leased: LifetimePolicy = {{kind:'client_presence',lease_seconds:6,grace_seconds:15,renew_after_seconds:2}};
-interval(explicit); interval(leased);
-// @ts-expect-error Required lease timers cannot disappear from a presence policy.
-const missing: LifetimePolicy = {{kind:'client_presence'}};
-// @ts-expect-error Closed explicit branch cannot carry presence timers.
-const mixed: LifetimePolicy = {{kind:'explicit',lease_seconds:6}};
-// @ts-expect-error Session handler cannot return a stop acknowledgement.
-function wrongHandler(): ClientSession {{return {{ok:true}};}}
-function incomplete(policy: LifetimePolicy): number {{
-  if(policy.kind === 'explicit') return 0;
-  // @ts-expect-error Unhandled presence branch is not never.
-  return never(policy);
+const all: CollectionTarget = {{scope:'all'}};
+const feed: CollectionTarget = {{scope:'feed',feed_id:'one'}};
+owner(all); owner(feed);
+// @ts-expect-error A feed scope cannot lose its feed.
+const missing: CollectionTarget = {{scope:'feed'}};
+// @ts-expect-error The closed library scope cannot carry a feed.
+const mixed: CollectionTarget = {{scope:'all',feed_id:'one'}};
+// @ts-expect-error Removal handler cannot return a stop acknowledgement.
+function wrongHandler(): RemoveFeedResult {{return {{ok:true}};}}
+function incomplete(target: CollectionTarget): string {{
+  if(target.scope === 'all') return '';
+  // @ts-expect-error Unhandled scoped branches are not never.
+  return never(target);
 }}
 function wrongField(status: RuntimeStatus) {{
   // @ts-expect-error Runtime contract does not contain browser tabs.

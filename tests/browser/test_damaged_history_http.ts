@@ -35,7 +35,6 @@ from tests.support.job_claim import claim_job
 from oko.storage.transaction import transaction
 from oko.storage.postgres_migrations import migrate
 from oko.storage.postgres_schema import MIGRATIONS
-from oko.storage.publication_owners import owned_ids
 from oko.subscriptions.subscriptions import AddFeed
 
 root=Path(sys.argv[1]); dsn_path=Path(sys.argv[2]); mode=sys.argv[3] if len(sys.argv)>3 else 'damaged'; feeds={}; items={}
@@ -55,7 +54,7 @@ with isolated_database(base) as dsn:
             assert job and job.kind=='discover'
             pub=publication(f'https://{label}.test/article',100)
             discovered(store,[publication_packet(pub,Material(f'{label.title()} publication',f'{label.title()} synthetic body'),needs_fetch=False)],'{}',job,feed)
-            items[label]=store.db.execute(owned_ids('= %s'),(feed,feed)).fetchone()[0]
+            items[label]=store.db.execute('SELECT id FROM publications WHERE feed_id=%s',(feed,)).fetchone()[0]
         with store.db:
             store.subscriptions.history.enroll(feeds['bad'],[items['bad']],True)
             if mode=='valid':
