@@ -28,7 +28,7 @@ Open **Feeds and folders** (`Фиды и папки`) to edit a source, inspect 
 
 When connecting a source, choose the latest N publications (default 20). Initial history has saved progress and can be paused without stopping new arrivals.
 
-History capabilities depend on the source. RSS/Atom collection is limited by the feed's available history. YouTube can also select the latest N regular videos and archived streams through yt-dlp, excluding Shorts and without downloading video/audio. Its feed settings provide an explicit history-loading action. Known publications count toward the selected window, and explicit history collection can rediscover a publication deleted after viewing.
+History capabilities depend on the source. RSS/Atom collection is limited by the feed's available history. YouTube can also select the latest N regular videos and archived streams through yt-dlp, excluding Shorts and without downloading video/audio. Its feed settings provide an explicit history-loading action. Known publications count toward the selected window, and rediscovering a saved publication neither duplicates it nor clears its read mark.
 
 An update collects new publications, continues eligible incomplete downloads, and retries failed processing subject to source delays. It preserves successful current processing results. Manual actions do not bypass provider cooldowns.
 
@@ -44,7 +44,7 @@ Albums appear as one publication. Supported images, video, audio, and files are 
 
 Ordinary updates collect new posts and continue incomplete downloads. Use **Reload** (`Загрузить заново`) for an explicit refresh of a complete saved post. Reload accepts a fresh description and then refreshes media separately; an attachment failure remains visible.
 
-Oko never marks messages read in Telegram. Marking a publication viewed in Oko removes its local reading content; removing a feed does not affect Telegram.
+Oko never marks messages read in Telegram. Marking a publication viewed in Oko keeps its local content; removing a feed does not affect Telegram.
 
 See [public access and recovery](verification/telegram-public-recovery.md) for bounded live checks.
 
@@ -60,11 +60,13 @@ Caption starts share an Oko-wide interval and provider blocks cause a shared per
 
 Opening a card or copying text preserves it. Collected originals and optional generated summaries can be available together; you can read saved material before AI processing finishes.
 
-**Viewed** (`Просмотрено`) is an explicit completion action. It deletes collected content, media and derived results in Oko. It is not an archive action. There are no permanent viewed tombstones in the current pipeline: rediscovery or an explicit history reload can bring a deleted publication back.
+**Viewed** (`Просмотрено`) is an explicit completion action. The publication leaves the default list, while its content, media and results stay. Turn on **Show Read** to see it again, or use **Mark as Unread** to undo the mark. New AI processing does not start automatically for viewed publications.
+
+Removing a feed hides it together with its publications and keeps the data. Adding the same source again restores the feed, its settings and publications; the selected history window becomes unread.
 
 Filtering can hide material without marking it viewed. Hidden material remains available with its reason. Completing a folder includes its hidden and not-yet-loaded publications, according to the server's confirmed composition.
 
-Oko stores only the latest publication state. Already opened content may remain temporarily in the browser until you switch to the update. Source unavailability or deletion does not remove an already saved unviewed copy. Late downloads or model responses cannot restore content after viewing.
+Oko stores only the latest publication state. Already opened content may remain temporarily in the browser until you switch to the update. Source unavailability or deletion does not remove an already saved unviewed copy. Late downloads or model responses from a cancelled attempt cannot replace newer content.
 
 ## Optional AI processing
 
@@ -90,7 +92,7 @@ In the cloud installation, a separate host helper runs Codex. See [Codex verific
 
 ## Data, diagnostics, and backup
 
-Your data directory contains media files and integration settings; publication content, results and durable state live in PostgreSQL. Marking material viewed removes its local reading content; it does not erase historical copies in backups or upstream services.
+Your data directory contains media files and integration settings; publication content, results and durable state live in PostgreSQL. Marking material viewed or removing a feed does not delete this data.
 
 The **Diagnostics** (`Диагностика`) panel shows browser, API, collection, and processing failures. Repeated errors are grouped. Recent diagnostic groups persist in `debug.json` under the data directory. Diagnostics can include source context and tracebacks; inspect them before sharing. Credentials and session files should remain private.
 
