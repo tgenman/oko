@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 from tests.support.app import create_app
+from tests.support.storage import database
 from tests.support.synthetic_material import material as Material
 from tests.support.reader import HEADERS, wait_for
 
@@ -100,8 +101,10 @@ def test_view_then_stop_rejects_cancel_resistant_late_filter_reply(tmp_path):
         client.post('/api/v3/stop')
         held.release.set()
         time.sleep(.15)
+    # Check the stopped library: a new start may lawfully filter this item again.
+    with database(tmp_path) as db:
+        assert db.execute('SELECT filtered_content FROM publications WHERE id=%s', (item,)).fetchone()[0] == '{}'
     with TestClient(create_app(tmp_path, source=FilterSource(), token='test', ai_transport=transport([])), headers=HEADERS) as client:
-        assert not filter_result(client.get('/api/v3/publication/' + item).json())
         presence(client, 'reader')
         wait_for(client, lambda: all(filter_state(c) == 'ready' for c in read_publications_for_cards(client, '/api/v3/cards')))
         assert len(read_publications_for_cards(client, '/api/v3/cards?show_hidden=true')) == 2

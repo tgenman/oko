@@ -7,7 +7,7 @@ from oko.storage.database import expect_row, Database, Row
 import json
 from oko.domain.collection import CollectionEffects
 from oko.storage.collection_diagnostics import CollectionDiagnostics
-from typing import Any
+from typing import Any, Literal
 from dataclasses import dataclass
 from collections.abc import Callable,Iterator
 from contextlib import contextmanager
@@ -24,6 +24,9 @@ if TYPE_CHECKING:
 from oko.domain.job import Job
 
 from oko.domain.processing import Kind, ProcessingInput
+
+# The last three replace the saved input and name the status of its new attempt.
+Transition = Literal['revision','unblock','block','cancel','done','pending','blocked']
 
 _COLLECTION_CAPTURES = object()
 _COLLECTION_OUTCOMES = object()
@@ -198,29 +201,18 @@ class JobRepository:
         processor_previous=self.store.problems.prepare_processor_change(affected,self.store.wall_clock())
         for item,input_hash,satisfied,revision in candidates:
             job=db.execute("SELECT status,payload,reason_code,input_snapshot->>'input_hash' AS input_hash,id,reason_message FROM jobs WHERE kind=%s AND item=%s",(kind,item)).fetchone()
-            previous=job['input_hash'] if job else None
-            if job and job['status']=='running' and job['payload'].get('input_revision')==revision:
-                continue
-            if job and job['status']=='done' and satisfied:
+            transition = self.transition(kind,item,job,input_hash,satisfied,revision,preserve_cancelled=preserve_cancelled)
+            if transition is None:
                 continue
             def capture_problem() -> list[dict[str,Any]]:
                 from oko.storage.processing_job_problems import managed_candidates as processing_candidates
                 return processing_candidates(self.store,job['id'],self.store.wall_clock()) if job and job['reason_code'] not in (None,'','processor-config','ai-permission','codex-choice','youtube-admission') and not job['reason_code'].startswith('source-') else []
             previous_problem: list[dict[str,Any]]=[]
-            enabled = processing_input.stage_enabled(self.store, item, kind) if input_hash is not None else False
-            if preserve_cancelled and job and job['status']=='cancelled' and (previous is None or previous==input_hash):
+            if transition == 'revision':
+                job_write(db, "UPDATE jobs SET payload=jsonb_set(payload,'{input_revision}',to_jsonb(%s::text)) WHERE kind=%s AND item=%s", (revision,kind,item))
                 continue
-            if job and job['status']=='done' and previous is not None and previous==input_hash:
-                if job['payload'].get('input_revision') != revision:
-                    job_write(db, "UPDATE jobs SET payload=jsonb_set(payload,'{input_revision}',to_jsonb(%s::text)) WHERE kind=%s AND item=%s", (revision,kind,item))
-                continue
-            if previous is not None and previous==input_hash and job and job['payload'].get('input_revision')==revision:
-                # Reconsider blocked work only on an input/settings event. Running
-                # attempts are allowed to finish when the switch is turned off.
-                if job['status'] == 'blocked' and enabled:
-                    if job['payload'].get('preclaim_blocked') and not processing_input.can_start(
-                            self.store,item,processing_input.processing_feed(self.store,item,kind)):
-                        continue
+            if job and transition in ('unblock','block'):
+                if transition == 'unblock':
                     previous_problem=capture_problem()
                     source_changed=job_write(db, """UPDATE jobs SET status='pending',
                         reason_code=CASE WHEN payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_code END,
@@ -231,7 +223,7 @@ class JobRepository:
                     if kind=='filter':self.store.processing.filter_changed(item)
                     self.store.publications.status(item)
                     if previous_problem:self.store.problems.sync_processing_problem(job['id'],previous_problem,self.store.wall_clock())
-                elif job['status'] == 'pending' and not enabled:
+                else:
                     previous_problem=capture_problem()
                     source_changed=job_write(db, "UPDATE jobs SET status='blocked' WHERE kind=%s AND item=%s AND status='pending' AND CASE WHEN reason_code LIKE 'source-%%' THEN pg_advisory_xact_lock(hashtextextended(current_schema(),5713747719990890568))::text IS NOT NULL ELSE TRUE END RETURNING id,OLD.reason_code AS previous_code", (kind, item)).fetchone()
                     sync_source_after(source_changed)
@@ -239,13 +231,7 @@ class JobRepository:
                     self.store.publications.status(item)
                     if previous_problem:self.store.problems.sync_processing_problem(job['id'],previous_problem,self.store.wall_clock())
                 continue
-            if input_hash is None and previous is None and (job is None or job[0]=='cancelled'):
-                continue
-            if input_hash is None:
-                if kind=='theses' and job and job['status']=='blocked' and processing_input.stage_enabled(self.store,item,'theses'):
-                    filtering = db.execute("SELECT status FROM jobs WHERE kind='filter' AND item=%s", (item,)).fetchone()
-                    if filtering and filtering['status'] in ('pending','running'):
-                        continue
+            if transition == 'cancel':
                 previous_problem=capture_problem()
                 cancelled=job_write(db, "UPDATE jobs SET status='cancelled', generation=generation+1, reason_code=NULL, reason_message=NULL, source_event_owned=false, input_snapshot=NULL WHERE kind=%s AND item=%s AND CASE WHEN reason_code LIKE 'source-%%' THEN pg_advisory_xact_lock(hashtextextended(current_schema(),5713747719990890568))::text IS NOT NULL ELSE TRUE END RETURNING id,OLD.reason_code AS previous_code",(kind,item)).fetchone()
                 sync_source_after(cancelled)
@@ -254,13 +240,44 @@ class JobRepository:
                 previous_problem=capture_problem()
                 wall=self.store.wall_clock()
                 source_changed=job_write(db, "INSERT INTO jobs (kind,item,status,payload,input_snapshot) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb) ON CONFLICT (kind,item) DO UPDATE SET status=excluded.status,payload=excluded.payload,input_snapshot=excluded.input_snapshot,generation=jobs.generation+1,next=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.next ELSE 0 END,reason_code=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_code ELSE NULL END,reason_message=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END WHERE CASE WHEN jobs.reason_code LIKE 'source-%%' THEN pg_advisory_xact_lock(hashtextextended(current_schema(),5713747719990890568))::text IS NOT NULL ELSE TRUE END RETURNING id,OLD.reason_code AS previous_code",
-                    (kind,item,'done' if satisfied else 'pending' if enabled else 'blocked',json.dumps(dict(input_revision=revision)),json.dumps(dict(input_hash=input_hash)),wall,wall,wall)).fetchone()
+                    (kind,item,transition,json.dumps(dict(input_revision=revision)),json.dumps(dict(input_hash=input_hash)),wall,wall,wall)).fetchone()
                 sync_source_after(source_changed)
                 if kind=='filter' and job:self.store.processing.filter_changed(item)
             if previous_problem and job:self.store.problems.sync_processing_problem(job['id'],previous_problem,self.store.wall_clock())
         if affected:
             self.store.problems.finish_processor_change(affected,processor_previous,self.store.wall_clock())
         if items and db.in_transaction:self.store.incomplete_draft.mark_materials(items)
+
+    def transition(self, kind: Kind, item: str, job: Any, input_hash: str | None, satisfied: bool, revision: str, *, preserve_cancelled: bool = False) -> Transition | None:
+        """Decide one stage Job change without writing; None means it is already current."""
+        previous=job['input_hash'] if job else None
+        if job and job['status']=='running' and job['payload'].get('input_revision')==revision:
+            return None
+        if job and job['status']=='done' and satisfied:
+            return None
+        if preserve_cancelled and job and job['status']=='cancelled' and (previous is None or previous==input_hash):
+            return None
+        if job and job['status']=='done' and previous is not None and previous==input_hash:
+            return 'revision' if job['payload'].get('input_revision') != revision else None
+        enabled = processing_input.stage_enabled(self.store, item, kind) if input_hash is not None else False
+        if previous is not None and previous==input_hash and job['payload'].get('input_revision')==revision:
+            # Reconsider blocked work only on an input/settings event. Running
+            # attempts are allowed to finish when the switch is turned off.
+            if job['status'] == 'blocked' and enabled:
+                if job['payload'].get('preclaim_blocked') and not processing_input.can_start(
+                        self.store,item,processing_input.processing_feed(self.store,item,kind)):
+                    return None
+                return 'unblock'
+            return 'block' if job['status'] == 'pending' and not enabled else None
+        if input_hash is None:
+            if previous is None and (job is None or job['status']=='cancelled'):
+                return None
+            if kind=='theses' and job and job['status']=='blocked' and processing_input.stage_enabled(self.store,item,'theses'):
+                filtering = material_read.jobs(self.store.db,item).get('filter')
+                if filtering and filtering['status'] in ('pending','running'):
+                    return None
+            return 'cancel'
+        return 'done' if satisfied else 'pending' if enabled else 'blocked'
 
     def save_input(self, job: Job, work: ProcessingInput) -> None:
         selected = processing_input.settings(self.store, job.item)

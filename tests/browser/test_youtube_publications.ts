@@ -23,7 +23,9 @@ for(const initial of ['ready','error'] as const) test(`common YouTube publicatio
   await r.setYoutubeState('missing');
   await r.page.getByRole('button',{name:'Retry Download',exact:true}).click();
   await expect.poll(async()=>{const m=await r.api(`publication/${card.id}`);return m.summarized_content.points?.length;},{timeout:15000}).toBe(0);
-  if(await r.page.getByRole('button',{name:'Show new version',exact:true}).isVisible())await r.page.getByRole('button',{name:'Show new version',exact:true}).click();
+  // The API can be ahead of the page. Only a displayed result makes the next captions a new version.
+  const update=r.page.getByRole('button',{name:'Show new version',exact:true});
+  await expect.poll(async()=>{if(await update.isVisible())await update.click();return r.page.locator('#ai-status').textContent();},{timeout:15000}).toBe('Summary ready');
   await r.page.screenshot({path:artifactPath('youtube-caption-missing.png')});
   await r.setYoutubeState('ready');
   await r.page.getByRole('button',{name:'Retry Download',exact:true}).click();

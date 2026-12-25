@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 
 Result = Theses | FilterResult
 
+# The host serves readers between steps: a batch must stay as short as one write step.
+RECOVERY_BATCH = 50
+
 
 
 
@@ -36,20 +39,27 @@ class ProcessingState:
         self.recovering = False
 
     def recovery_steps(self, *, seed: bool = True) -> Iterator[None]:
-        """Commit one publication at a time; callers may yield only between steps."""
+        """Commit one bounded step at a time; callers may yield only between steps."""
         self.recovering = True
         if seed:
             # Startup recovery walks the existing library in bounded transactions;
             # it does not materialize another persistent queue for every item.
+            # A normal restart changes almost nothing, so one read confirms a
+            # batch and only publications with a pending change get their own step.
+            from oko.storage.processing_batch import confirm_settled
             after: str | None = None
             while True:
-                query = 'SELECT id FROM publications WHERE TRUE' + (' AND id>%s' if after is not None else '') + ' ORDER BY id LIMIT 1'
-                row = self.store.db.execute(query, (after,) if after is not None else ()).fetchone()
-                if row is None:
+                query = 'SELECT id FROM publications WHERE TRUE' + (' AND id>%s' if after is not None else '') + ' ORDER BY id LIMIT %s'
+                batch = [row[0] for row in self.store.db.execute(query, (after,RECOVERY_BATCH) if after is not None else (RECOVERY_BATCH,))]
+                if not batch:
                     break
-                after = row[0]
-                self.reconcile_item(after)
+                after = batch[-1]
+                begin_write(self.store.db)
+                changed = confirm_settled(self.store,batch)
                 yield
+                for item in changed:
+                    self.reconcile_item(item)
+                    yield
         while self._repairs:
             self._repair_one()
             yield

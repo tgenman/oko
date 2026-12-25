@@ -35,6 +35,15 @@ def known_incomplete_materials(store: Any, roots: list[str]) -> set[str]:
         known.update(row['id'] for row in rows)
     return known
 
+def group_materials(keys: list[str]) -> list[str]:
+    """Every publication id these group keys can end with, for a primary-key lookup.
+
+    The computed key is 'incomplete:<feed>:<publication>'. Either id may contain
+    a colon, so callers still compare the exact key.
+    """
+    return sorted({key[index+1:] for key in keys for index,char in enumerate(key) if char==':'})
+
+
 def group_candidates(store: Any, keys: list[str], now: float, sticky: set[str] | None = None) -> dict[str,dict[str,Any]]:
     rows=store.db.execute('''SELECT p.id,p.content,p.incomplete_group_key,m.feed_id,f.kind AS feed_kind,j.status AS fetch_status,j.reason_code AS fetch_code,
           EXISTS (SELECT 1 FROM media_files file JOIN jobs mj ON mj.kind='download_media' AND mj.item=file.id
@@ -42,8 +51,8 @@ def group_candidates(store: Any, keys: list[str], now: float, sticky: set[str] |
           CASE WHEN p.platform='youtube' THEN EXISTS(SELECT 1 FROM media_files file JOIN jobs mj ON mj.kind='download_media' AND mj.item=file.id
                   WHERE file.publication_id=p.id AND file.resource_key='youtube:subtitles' AND mj.status='pending' AND mj.reason_code IS NULL) ELSE FALSE END AS caption_waiting
         FROM pg_temp.oko_incomplete_facts p JOIN (SELECT id,feed_id FROM publications WHERE feed_id IS NOT NULL) m ON m.id=p.id JOIN feeds f ON f.id=m.feed_id
-        LEFT JOIN jobs j ON j.kind='fetch' AND j.item=p.id WHERE p.incomplete_group_key COLLATE "C"=ANY(%s) AND p.content ? 'blocks'
-        ORDER BY p.incomplete_group_key,p.id''',(keys,)).fetchall()
+        LEFT JOIN jobs j ON j.kind='fetch' AND j.item=p.id WHERE p.id=ANY(%s) AND p.incomplete_group_key COLLATE "C"=ANY(%s) AND p.content ? 'blocks'
+        ORDER BY p.incomplete_group_key,p.id''',(group_materials(keys),keys)).fetchall()
     if not rows:return {}
     roots=[row['id'] for row in rows]
     suppressed=suppressed_materials(store,roots,now)
@@ -131,7 +140,9 @@ class TransactionGroupDraft:
 
     def update_group_weights(self) -> None:
         self.store.db.execute('''UPDATE pg_temp.oko_incomplete_groups g SET weight=
-            (SELECT count(*) FROM pg_temp.oko_incomplete_facts p WHERE p.incomplete_group_key COLLATE "C"=g.key)
+            (SELECT count(*) FROM pg_temp.oko_incomplete_facts p WHERE p.id=ANY(ARRAY(
+                SELECT substr(g.key COLLATE "default",i+1) FROM generate_series(1,length(g.key)) i WHERE substr(g.key,i,1)=':'))
+                AND p.incomplete_group_key COLLATE "C"=g.key)
             + (SELECT count(*) FROM pg_temp.oko_incomplete_work w WHERE w.old_key=g.key)''')
 
     def mark_materials(self, items: list[str], *, capture_admission: bool = True) -> bool:
@@ -319,7 +330,7 @@ def sync_groups_batch(store: Any, keys: list[str], now: float, previous_items: d
     for r in store.db.execute("SELECT r.*,k.group_key FROM unnest(%s::text[]) AS k(group_key) CROSS JOIN LATERAL (SELECT id,identity,body,created FROM reader_problems WHERE finished IS NULL AND body::jsonb->>'operation'='producer:incomplete' AND body::jsonb->>'incomplete_group_identity'=k.group_key LIMIT 2) AS r",(keys,)):
         isolated.setdefault(r['group_key'],[]).append(r)
     members: dict[str,set[str]]={}
-    for row in store.db.execute('SELECT id,incomplete_group_key FROM pg_temp.oko_incomplete_facts WHERE incomplete_group_key COLLATE "C"=ANY(%s)',(keys,)):
+    for row in store.db.execute('SELECT id,incomplete_group_key FROM pg_temp.oko_incomplete_facts WHERE id=ANY(%s) AND incomplete_group_key COLLATE "C"=ANY(%s)',(group_materials(keys),keys)):
         members.setdefault(row['incomplete_group_key'],set()).add(row['id'])
     selected: dict[str,Any]={}
     candidate_keys: dict[str,str]={}
@@ -679,7 +690,7 @@ def virtual_due_groups(store: Any, now: float) -> list[dict[str,Any]]:
         projected={key:dict(singles[key]['future']) for key in batch}
         existing={r['identity']:r for r in store.db.execute('SELECT id,identity,body,created FROM reader_problems WHERE identity=ANY(%s) AND finished IS NULL',(batch,))}
         indexed: dict[str,set[str]]={}
-        for row in store.db.execute('SELECT id,incomplete_group_key FROM pg_temp.oko_incomplete_facts WHERE incomplete_group_key COLLATE "C"=ANY(%s)',(batch,)):
+        for row in store.db.execute('SELECT id,incomplete_group_key FROM pg_temp.oko_incomplete_facts WHERE id=ANY(%s) AND incomplete_group_key COLLATE "C"=ANY(%s)',(group_materials(batch),batch)):
             indexed.setdefault(row['incomplete_group_key'],set()).add(row['id'])
         for key in batch:
             candidate=projected.get(key)
@@ -786,7 +797,7 @@ def schedule_current_groups(store: Any, keys: list[str], now: float, deadline: f
     for row in store.db.execute("SELECT r.*,k.group_key FROM unnest(%s::text[]) AS k(group_key) CROSS JOIN LATERAL (SELECT id,identity,body,created,finished,incomplete_due,incomplete_future,incomplete_closes FROM reader_problems WHERE finished IS NULL AND body::jsonb->>'operation'='producer:incomplete' AND body::jsonb->>'incomplete_group_identity'=k.group_key LIMIT 2) AS r",(list(present),)):
         isolated.setdefault(row['group_key'],[]).append(row)
     members: dict[str,set[str]]={}
-    for row in store.db.execute('SELECT id,incomplete_group_key FROM pg_temp.oko_incomplete_facts WHERE incomplete_group_key COLLATE "C"=ANY(%s)',(list(present),)):
+    for row in store.db.execute('SELECT id,incomplete_group_key FROM pg_temp.oko_incomplete_facts WHERE id=ANY(%s) AND incomplete_group_key COLLATE "C"=ANY(%s)',(group_materials(list(present)),list(present))):
         members.setdefault(row['incomplete_group_key'],set()).add(row['id'])
     updates: list[tuple[str,float | None,str | None,bool]]=[]
     for key in present:

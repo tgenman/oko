@@ -43,9 +43,9 @@ def _reading_content(store: 'Store', item: str) -> dict[str, Any]:
 
 def selected_content(store: 'Store', item: str, kind: str) -> dict[str, Any]:
     selected=content(store,item)
-    row=store.db.execute('SELECT filtered_content FROM publications WHERE id = %s',(item,)).fetchone()
-    if kind=='theses' and row and row[0]!='{}' and store.filters.read(item)['status']=='done':
-        selected=json.loads(row[0])
+    row=material_read.item(store.db,item) if kind=='theses' else None
+    if row and row['filtered_content']!='{}' and store.filters.read(item)['status']=='done':
+        selected=json.loads(row['filtered_content'])
     return selected
 
 
@@ -58,7 +58,7 @@ def sources(store: 'Store', item: str, kind: str) -> tuple['InputSource', ...]:
         groups.setdefault(block.get('source_publication_id',item),[]).append(block)
     result=[]
     for identity,parts in groups.items():
-        record=expect_row(store.db.execute('SELECT title , url , published_at FROM publications WHERE id = %s',(identity,)).fetchone())
+        record=expect_row(material_read.item(store.db,identity))
         text='\n\n'.join(part['text'] for part in parts if part['type']=='text')
         quotes=[part for part in parts if part['type']=='quote']
         quote=ReplyPreview(text='\n\n'.join(part['text'] for part in quotes),

@@ -412,21 +412,21 @@ class Publications:
             status = 'ready'
         return status if row['status'] != status else None
 
-    def reconcile(self, item: str) -> bool:
+    def _result_change(self, item: str) -> tuple[bool, str | None] | None:
+        """Whether saved results lost their source, and changed metadata; None without a publication."""
         # Reuse input facts only while computing; writes occur outside snapshots.
         with reading_snapshot():
             row = material_read.item(self.store.db,item)
             if row is None or row['platform'] is None:
-                return False
+                return None
             current = publication_input.source_revision_hash(self.store,item) if row['feed_id'] is not None else None
             content = publication_input._reading_content(self.store,item) if 'blocks' in row['content'] else None
             available = bool(row['status']!='pending_collection' and content is not None and not publication_input.awaiting_input(self.store,item,content)
                              and not publication_input.awaiting_linked_input(self.store,item,content))
             source_hash = publication_input.digest(publication_input.blocks(content)) if available and content is not None else None
         metadata = json.loads(row['processing_metadata'])
-        preserved = current is not None and self.store.db.execute("""SELECT 1 FROM jobs
-            WHERE item=%s AND kind IN ('filter','theses')
-            AND payload->>'preserved_source_revision'=%s LIMIT 1""", (item,current)).fetchone() is not None
+        preserved = current is not None and any(job['payload'].get('preserved_source_revision')==current
+            for kind,job in material_read.jobs(self.store.db,item).items() if kind in ('filter','theses'))
         # Results carry the actual source blocks they were derived from. Keep
         # them when only settings change, but discard them on a confirmed input
         # change rather than retaining a hidden stale copy indefinitely.
@@ -442,12 +442,26 @@ class Publications:
         saved_title = saved_filter.get('source_title', saved_summary.get('source_title'))
         title_changed = row['platform'] != 'youtube' and saved_title is not None and saved_title != row['title']
         stale_source=any(section.get('source_url_stale') or section.get('source_title_stale') for section in (saved_filter,saved_summary))
-        if not row['viewed'] and not preserved and not any(section.get('preserve_stale') for section in (saved_filter,saved_summary)) and source_hash is not None and not stale_source and ((prior_source is not None and source_hash != prior_source) or title_changed):
-            self.store.db.execute("UPDATE publications SET filtered_content='{}',summarized_content='{}' WHERE id=%s", (item,))
+        lost = bool(not row['viewed'] and not preserved and not any(section.get('preserve_stale') for section in (saved_filter,saved_summary)) and source_hash is not None and not stale_source and ((prior_source is not None and source_hash != prior_source) or title_changed))
+        if lost:
             metadata.pop('filter',None)
             metadata.pop('summary',None)
         encoded = json.dumps(metadata, ensure_ascii=False)
-        if encoded != row['processing_metadata']:
+        return lost, encoded if encoded != row['processing_metadata'] else None
+
+    def settled(self, item: str) -> bool:
+        """Reconciling this publication now would write nothing."""
+        change = self._result_change(item)
+        return change is None or change == (False, None) and self._status_change(item) is None
+
+    def reconcile(self, item: str) -> bool:
+        change = self._result_change(item)
+        if change is None:
+            return False
+        lost, encoded = change
+        if lost:
+            self.store.db.execute("UPDATE publications SET filtered_content='{}',summarized_content='{}' WHERE id=%s", (item,))
+        if encoded is not None:
             self.store.db.execute('UPDATE publications SET processing_metadata = %s WHERE id = %s', (encoded, item))
         with reading_snapshot():
             status = self._status_change(item)
