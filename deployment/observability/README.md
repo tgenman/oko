@@ -123,7 +123,7 @@ The backup producer atomically writes root-only `/srv/oko/backup/status.json`:
 }
 ```
 
-`last_success_*` only advance after a complete, verified remote backup;
+`last_success_*` only advance after a completely uploaded remote backup;
 `last_attempt_result` is `unknown`, `success`, or `error`. Failure preserves the
 previous success. Missing/invalid data or a last success older than 36 hours is
 not healthy. The collector emits fixed metric names with a bounded result label;

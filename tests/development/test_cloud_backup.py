@@ -96,7 +96,7 @@ def run_backup(root, environment, *args):
     return subprocess.run([sys.executable, str(ROOT / 'deployment/backup.py'), '--root', str(root), *args], capture_output=True, text=True, env=environment)
 
 
-def test_backup_resumes_before_upload_verifies_files_and_excludes_registry(tmp_path):
+def test_backup_resumes_before_upload_and_excludes_registry(tmp_path):
     root, env = installation(tmp_path)
     result = run_backup(root, env, 'backup', '--kind', 'nightly')
     assert result.returncode == 0, result.stderr
@@ -113,6 +113,58 @@ def test_backup_resumes_before_upload_verifies_files_and_excludes_registry(tmp_p
     assert (saved / 'checksums.json').is_file()
     assert 'verified' in next(line for line in events if line.startswith('restic tag'))
     assert 'restic forget' in '\n'.join(events)
+
+
+def test_backup_does_not_download_a_second_copy(tmp_path):
+    root, env = installation(tmp_path)
+    result = run_backup(root, env, 'backup')
+    assert result.returncode == 0, result.stderr
+    # Two complete copies of the library once exhausted the disk of a live reader.
+    assert 'restic restore' not in (root / 'events').read_text()
+    status = json.loads((root / 'backup/status.json').read_text())
+    saved = tmp_path / 'repository/snapshot'
+    assert status['last_success_size_bytes'] == sum(path.stat().st_size for path in saved.rglob('*') if path.is_file())
+
+
+def test_insufficient_space_fails_before_stopping_services(tmp_path):
+    root, env = installation(tmp_path)
+    (root / 'backup/status.json').write_text(json.dumps(dict(last_success_timestamp_seconds=123, last_success_size_bytes=456)))
+    # A sparse file has a huge copy size without occupying the test machine.
+    with (root / 'data/media/huge.bin').open('wb') as output:
+        output.truncate(8 * 1024 ** 4)
+    result = run_backup(root, env, 'backup')
+    assert result.returncode != 0
+    assert 'InsufficientSpace' in result.stderr
+    state = json.loads((root / 'backup/status.json').read_text())
+    assert state['last_attempt_result'] == 'error'
+    assert state['error_class'] == 'InsufficientSpace'
+    assert state['last_success_timestamp_seconds'] == 123
+    events = (root / 'events').read_text() if (root / 'events').exists() else ''
+    assert ' stop ' not in events and 'pg_dump' not in events and 'restic' not in events
+
+
+def test_size_estimate_tolerates_files_removed_by_the_live_reader(tmp_path, monkeypatch):
+    from importlib.util import module_from_spec, spec_from_file_location
+    spec = spec_from_file_location('cloud_backup', ROOT / 'deployment/backup.py')
+    backup = module_from_spec(spec)
+    spec.loader.exec_module(backup)
+    (tmp_path / 'kept').write_bytes(b'12345')
+    scan = os.scandir
+
+    class Vanished:
+        name, path = 'gone', str(tmp_path / 'gone')
+        def is_dir(self, **_): return False
+        def stat(self, **_): raise FileNotFoundError(self.path)
+
+    class Scan:
+        def __init__(self, path): self.entries = scan(path)
+        def __enter__(self): return iter([Vanished(), *self.entries])
+        def __exit__(self, *_): self.entries.close()
+
+    monkeypatch.setattr(backup.os, 'scandir', Scan)
+    assert backup.tree_size(tmp_path) == 5
+    monkeypatch.undo()
+    assert backup.tree_size(tmp_path / 'missing') == 0
 
 
 def test_failed_upload_preserves_last_success_and_never_prunes(tmp_path):
@@ -213,15 +265,16 @@ def test_restore_rejects_old_release_before_database_restore(tmp_path, schema):
     assert 'pg_restore' not in (root / 'events').read_text()
 
 
-def test_corrupt_download_is_not_successful_or_pruned(tmp_path):
+def test_restore_rejects_corrupt_download_before_database_restore(tmp_path):
     root, env = installation(tmp_path)
-    result = run_backup(root, dict(env, CORRUPT_RESTORE='1'), 'backup')
+    assert run_backup(root, env, 'backup').returncode == 0
+    target = tmp_path / 'recovered'
+    result = run_backup(root, dict(env, RESTORE_TARGET=str(target), CORRUPT_RESTORE='1'), 'restore', '--snapshot',
+                        json.loads((root / 'backup/status.json').read_text())['snapshot_id'],
+                        '--target', str(target), '--postgres-container', 'synthetic-recovery')
     assert result.returncode != 0
-    state = json.loads((root / 'backup/status.json').read_text())
-    assert state['last_success_timestamp_seconds'] == 0
-    assert state['last_attempt_result'] == 'error'
-    assert 'restic forget' not in (root / 'events').read_text()
-    assert 'restic tag' not in (root / 'events').read_text()
+    assert not target.exists()
+    assert 'pg_restore' not in (root / 'events').read_text()
 
 
 def test_pre_migration_preserves_stopped_services_and_does_not_prune(tmp_path):
@@ -283,6 +336,7 @@ def test_sigkill_during_dump_can_recover_original_services_from_durable_receipt(
             time.sleep(.02)
         assert (root / 'running').read_text() == 'no'
         assert (root / 'backup/resume.json').is_file()
+        assert list((root / 'backup').glob('snapshot-*'))
     finally:
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate(timeout=5)
@@ -290,3 +344,4 @@ def test_sigkill_during_dump_can_recover_original_services_from_durable_receipt(
     assert result.returncode == 0, result.stderr
     assert (root / 'running').read_text() == 'yes'
     assert not (root / 'backup/resume.json').exists()
+    assert not list((root / 'backup').glob('snapshot-*'))

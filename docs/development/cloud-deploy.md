@@ -77,8 +77,7 @@ only the selected schema and version.
 
 It stops reader/helper and confirms both have stopped. A pending schema release
 requires `backup.create_backup(root, kind='pre-migration', lock_held=True)` first:
-the real off-machine snapshot must be uploaded, downloaded, decrypted and
-checksum-verified before migration starts. The backup producer must be configured
+the real off-machine snapshot must be completely uploaded before migration starts. The backup producer must be configured
 and its recovery key stored independently as described in
 [cloud-backup.md](cloud-backup.md). A backup failure resumes the compatible old
 pair and fails deployment; it never continues with migration.

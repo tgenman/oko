@@ -74,11 +74,22 @@ state. No live PostgreSQL directory, monitoring history,
 Docker registry bearer, Restic recovery password, logs or ephemeral staging is
 copied. Backup files remain root-private before Restic encrypts them.
 
+Before any downtime the command requires free space for one full copy of durable
+reader files plus a 3 GiB reserve for PostgreSQL, its dump, logs and the Restic
+cache. Otherwise the attempt fails with `error_class=InsufficientSpace`: a nightly
+run leaves the services running, and a deployment, which has already stopped them,
+resumes the previous release. Staging left by a killed backup is removed under the
+lock by the next `recover` or `backup`.
+The backup does not download the uploaded snapshot back: on 2026-12-24 and
+2026-12-25 that second full copy filled the disk and broke the reader.
+
 Reader/helper resume in their previous running/stopped state after the immutable
 local snapshot is complete, **before** upload/download/retention. Other maintenance
-continues to wait on the lock. A backup receives `pending` first; after a full
-Restic restore/download and SHA-256 verification of every snapshot file it
-receives `verified`. Retagging changes the immutable snapshot ID; the command
+continues to wait on the lock. A backup receives `pending` first; after Restic
+reports a complete upload it receives `verified`. The name is kept so that existing
+snapshots stay in the same retention group; it does not mean a test restore.
+`checksums.json` inside the snapshot is compared with every file by `restore`; run
+`backup.py check` to read and verify the whole remote repository on demand. Retagging changes the immutable snapshot ID; the command
 reads the exact new ID from Restic JSON and persists/returns that new identity.
 Only then may a nightly prune run. The last seven verified
 nightlies are retained as one host/tag group; failed/pending snapshots cannot
@@ -153,7 +164,7 @@ This CLI never overwrites newer production data or silently restores on rollback
 
 CLI tests use temporary synthetic libraries and external executable substitutes;
 they verify credential privacy, stop/snapshot/resume/upload ordering, failed
-upload/download, checksum corruption, stopped-state preservation, protected
+upload, corruption found on restore, stopped-state preservation, protected
 pre-migration retention, retagged snapshot IDs, interrupted-service recovery and
 refusal to overwrite a recovery target. A separate local roundtrip with the
 checksum-verified official Restic 0.19.1 binary confirmed that the returned
