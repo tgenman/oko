@@ -433,7 +433,7 @@ function FeedOptions({owner, feed}: {owner: MenusOwner; feed: SubscriptionFeed |
   const [confirm, setConfirm] = useState(false);
   if (!feed) return null;
   const transport = feed.kind === 'telegram' ? 'telegram' : feed.transport;
-  const deleting = feed.connection === 'deleting' || owner.deletions.has(feed.id);
+  const deleting = owner.deletions.has(feed.id);
   const values = owner.draft('feed/' + feed.id);
   const value = (name: string, fallback: string | boolean) => values['feed-' + name] ?? fallback;
   const edit = (name: string, value: string | boolean) => owner.edit('feed/' + feed.id, 'feed-' + name, value);
@@ -589,7 +589,7 @@ function FeedOptions({owner, feed}: {owner: MenusOwner; feed: SubscriptionFeed |
       >
         Save Feed
       </button>
-      <p role="status">{deleting ? 'Deleting: local cleanup in progress' : ''}</p>
+      <p role="status">{deleting ? 'Deleting…' : ''}</p>
       <button id="feed-delete" disabled={deleting || owner.stopped} onClick={() => setConfirm(true)}>
         Delete Feed
       </button>
@@ -604,9 +604,8 @@ function FeedOptions({owner, feed}: {owner: MenusOwner; feed: SubscriptionFeed |
         >
           <h2>Delete feed “{feed.title}”?</h2>
           <p>
-            The local subscription, items, versions, media, processing results and settings will be deleted. Telegram
-            messages will not be deleted or marked as read; you will not leave the group. Adding it again will start a
-            new collection.
+            The feed and its items disappear from Oko and new items are no longer collected. Saved data is kept: adding
+            the same source again restores the feed with its items and settings. Nothing changes in Telegram.
           </p>
           <button id="feed-delete-cancel" onClick={() => setConfirm(false)}>
             Cancel

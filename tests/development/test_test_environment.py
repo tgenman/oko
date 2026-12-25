@@ -2,7 +2,7 @@
 
 from tests.support.publications import captions_state, loading
 from tests.support.cards import read_all_cards, read_publications_for_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import asyncio
 from pathlib import Path
 import subprocess

@@ -252,11 +252,7 @@ export function createFeedActions({
     }, [target?.feed.id, dialog]);
     if (!target) return null;
     const disabled =
-      busy ||
-      isStopped() ||
-      pending.has(target.feed.id) ||
-      completion.pending({scope: 'feed', id: target.feed.id}) ||
-      target.feed.connection === 'deleting';
+      busy || isStopped() || pending.has(target.feed.id) || completion.pending({scope: 'feed', id: target.feed.id});
     function keys(event: React.KeyboardEvent) {
       const node = event.target as HTMLElement;
       if (event.key === 'Escape') {
@@ -415,20 +411,14 @@ export function createFeedActions({
                       : 'No current confirmation'}
                 </p>
                 <p>
-                  Collected text, versions, media and processing results for this feed will be deleted. The feed stays
-                  connected. Messages in Telegram are not marked as read.
+                  Items leave the unread list and stay available through Show Read, with their text, media and
+                  processing results. Messages in Telegram are not marked as read.
                 </p>
               </>
             ) : (
               <>
-                <p>
-                  The feed, collected items, versions, media, processing results and settings will be deleted from Oko.
-                </p>
-                <p>
-                  {target.feed.kind === 'telegram'
-                    ? 'The web subscription will be completely removed from Oko. It does not use a Telegram account.'
-                    : 'The original source will remain available. Adding it again will start a new collection.'}
-                </p>
+                <p>The feed and its items disappear from Oko and new items are no longer collected.</p>
+                <p>Saved data is kept. Adding the same source again restores the feed with its items and settings.</p>
               </>
             )}
             <div className="feed-dialog-actions">

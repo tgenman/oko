@@ -197,7 +197,7 @@ class TelegramAccess:
             identity = subscriptions.new_feed_id()
             folder_id = subscriptions.ensure_folder(folder)
             self.db.execute(
-                "INSERT INTO feeds ( id , identity , title , kind , folder_id , original_urls , connection , transport , telegram_peer , telegram_account , telegram_username , auto_read ) VALUES ( %s , %s , %s , 'telegram' , %s , %s , 'connected' , %s , %s , %s , %s , %s )",
+                "INSERT INTO feeds ( id , identity , title , kind , folder_id , original_urls , connection , transport , telegram_peer , telegram_username ) VALUES ( %s , %s , %s , 'telegram' , %s , %s , 'connected' , %s , %s , %s )",
                 (
                     identity,
                     'telegram-instance:' + identity,
@@ -206,9 +206,7 @@ class TelegramAccess:
                     [source],
                     None,
                     info.get('peer'),
-                    None,
                     info.get('username'),
-                    None,
                 ),
             )
             source_changed(self.db)
@@ -242,12 +240,12 @@ class TelegramAccess:
         subscriptions.check_owner('feed', feed)
         row = expect_row(
             self.db.execute(
-                'SELECT kind,transport,connection,telegram_peer,telegram_account,auto_read FROM feeds WHERE id = %s',
+                'SELECT kind,transport,connection,telegram_peer FROM feeds WHERE id = %s',
                 (feed,),
             ).fetchone()
         )
         previous = self.binding(feed)
-        if row['kind'] != 'telegram' or row['transport'] == 'rss' or row['connection'] == 'deleting' or not previous:
+        if row['kind'] != 'telegram' or row['transport'] == 'rss' or not previous:
             raise TelegramConflict('access_immutable', dict(feed_id=feed), 'Способ доступа этого фида изменить нельзя')
         known_peer = row['telegram_peer']
         if known_peer is not None and info.get('peer') != known_peer:
@@ -270,7 +268,7 @@ class TelegramAccess:
             )
         self.put_binding(feed, binding)
         self.db.execute(
-            "UPDATE feeds SET telegram_peer = %s , telegram_account = NULL , telegram_username = %s , transport = NULL , connection = 'connected' , auto_read = NULL , config = %s::jsonb , cursor = '' WHERE id = %s",
+            "UPDATE feeds SET telegram_peer = %s , telegram_username = %s , transport = NULL , connection = 'connected' , config = %s::jsonb , cursor = '' WHERE id = %s",
             (
                 info.get('peer', known_peer),
                 info.get('username'),

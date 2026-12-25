@@ -65,8 +65,8 @@ export function createFolderActions({
               : 'No current confirmation'}
         </p>
         <p>
-          Collected text, versions, media and processing results for this folder, including hidden and unloaded items,
-          will be deleted. Feeds stay connected. Messages in Telegram are not marked as read.
+          Items in this folder, including hidden and unloaded ones, leave the unread list and stay available through
+          Show Read, with their text, media and processing results. Messages in Telegram are not marked as read.
         </p>
         <button id="completion-confirm" disabled={!state.canConfirm} onClick={() => void completion.confirm()}>
           Mark All as Read

@@ -1,13 +1,7 @@
 -- Read-only aggregate inventory of leftovers planned for removal.
 -- Returns names and counts only: no titles, URLs, identifiers or contents.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SELECT 'jobs: '||kind||' / '||status AS item, count(*) AS rows FROM jobs
- WHERE kind IN ('delete','feed-delete','read') GROUP BY kind,status
-UNION ALL SELECT 'feeds: connection deleting', count(*) FROM feeds WHERE connection='deleting'
-UNION ALL SELECT 'telegram_profiles', count(*) FROM telegram_profiles
-UNION ALL SELECT 'telegram_read_members', count(*) FROM telegram_read_members
-UNION ALL SELECT 'telegram_read_state', count(*) FROM telegram_read_state
-UNION ALL SELECT 'history: deferred events', count(*) FROM history_deferred_events
+SELECT 'history: deferred events' AS item, count(*) AS rows FROM history_deferred_events
 UNION ALL SELECT 'history: selection is not a JSON object', count(*) FROM initial_history
  WHERE selection IS NULL OR NOT pg_input_is_valid(selection,'jsonb')
     OR CASE WHEN pg_input_is_valid(selection,'jsonb') THEN jsonb_typeof(selection::jsonb)<>'object' END

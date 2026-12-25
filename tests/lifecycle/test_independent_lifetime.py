@@ -96,14 +96,6 @@ def test_v3_explicit_status_security_and_header_validation_do_not_execute_stop(t
         state = client.get('/api/v3/status', headers=HEADERS)
         assert state.status_code == 200, state.text
         assert state.json()['lifetime'] == {'kind': 'explicit'}
-        for method, path in [
-            ('post', '/api/v3/client-sessions'),
-            ('put', '/api/v3/client-sessions/never'),
-            ('delete', '/api/v3/client-sessions/never'),
-        ]:
-            response = getattr(client, method)(path, headers=HEADERS)
-            assert response.status_code == 409
-            assert response.json()['code'] == 'lifetime_policy_incompatible'
         response = client.post('/api/v3/stop', headers={**HEADERS, 'X-Oko-Action': 'secret value'})
         assert response.status_code == 422
         assert 'secret value' not in response.text

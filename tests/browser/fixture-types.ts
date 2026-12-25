@@ -16,39 +16,37 @@ type NativeReply<P extends string> = P extends 'feeds/verify'
   ? Wire.FeedVerification
   : P extends 'feeds'
     ? Wire.SubscriptionFeed
-    : P extends 'client-sessions'
-      ? Wire.ClientSession
-      : P extends 'cards'
-        ? Wire.CardPage
-        : P extends 'reading-composition'
-          ? Wire.ReadingComposition
-          : P extends 'youtube'
-            ? Wire.YouTubeState
-            : P extends 'subscriptions'
-              ? Wire.SubscriptionCatalog
-              : P extends 'settings/feed-refresh'
-                ? Wire.EffectiveFeedRefreshMinutes
-                : P extends 'settings/telegram-http'
-                  ? Wire.EffectiveTelegramHttpRps
-                  : P extends 'settings/retries'
-                    ? Wire.RetrySettings
-                    : P extends `settings/${string}`
-                      ? Wire.EffectiveSettingsSnapshot
-                      : P extends `publication/${string}`
-                        ? Wire.PublicationResponse
-                        : P extends 'status'
-                          ? Wire.StatusSummary
-                          : P extends 'status/details'
-                            ? Wire.RuntimeStatus
-                            : P extends 'diagnostics'
-                              ? Wire.DiagnosticJournal
-                              : P extends 'processors/codex'
-                                ? Wire.CodexProcessorState
-                                : P extends 'processors/llamacpp'
-                                  ? Wire.LocalProcessorState
-                                  : P extends `feeds/${string}/history`
-                                    ? Wire.FeedHistoryState
-                                    : unknown;
+    : P extends 'cards'
+      ? Wire.CardPage
+      : P extends 'reading-composition'
+        ? Wire.ReadingComposition
+        : P extends 'youtube'
+          ? Wire.YouTubeState
+          : P extends 'subscriptions'
+            ? Wire.SubscriptionCatalog
+            : P extends 'settings/feed-refresh'
+              ? Wire.EffectiveFeedRefreshMinutes
+              : P extends 'settings/telegram-http'
+                ? Wire.EffectiveTelegramHttpRps
+                : P extends 'settings/retries'
+                  ? Wire.RetrySettings
+                  : P extends `settings/${string}`
+                    ? Wire.EffectiveSettingsSnapshot
+                    : P extends `publication/${string}`
+                      ? Wire.PublicationResponse
+                      : P extends 'status'
+                        ? Wire.StatusSummary
+                        : P extends 'status/details'
+                          ? Wire.RuntimeStatus
+                          : P extends 'diagnostics'
+                            ? Wire.DiagnosticJournal
+                            : P extends 'processors/codex'
+                              ? Wire.CodexProcessorState
+                              : P extends 'processors/llamacpp'
+                                ? Wire.LocalProcessorState
+                                : P extends `feeds/${string}/history`
+                                  ? Wire.FeedHistoryState
+                                  : unknown;
 export type ApiReply<P extends string> = NativeReply<P extends `v3/${infer Route}` ? Route : P>;
 type Snapshot<P extends string> = P extends '/api/v3/cards' | `/api/v3/cards?${string}`
   ? Wire.CardPage

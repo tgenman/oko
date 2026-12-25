@@ -1,4 +1,4 @@
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import httpx
 from fastapi.testclient import TestClient
 from tests.support.app import create_app

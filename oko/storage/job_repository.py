@@ -3,7 +3,6 @@
 from oko.storage.publication_document import stored_content
 from oko.storage.reading import saved_content
 from oko.storage.job_writes import execute as job_write
-from oko.storage.publication_owners import owned_ids
 from oko.storage.database import expect_row, Database, Row
 import json
 from oko.domain.collection import CollectionEffects
@@ -142,7 +141,7 @@ class JobRepository:
             raise
 
     def _finish(self, job: Job, *, reason_code: str | None, reason_message: str | None) -> None:
-        if job.kind not in ('read', 'discover'):
+        if job.kind != 'discover':
             memberships.lock_graph(self.store.db)
         processor_previous = self.store.problems.processor_history_before_finish(job.id, self.store.wall_clock())
         from oko.storage.fetch_job_problems import previous_candidates as managed_candidates
@@ -641,7 +640,7 @@ class JobRepository:
         self._stop_running(job, cancelled=False)
 
     def _stop_running(self, job: Job, *, cancelled: bool) -> None:
-        if (cancelled and job.kind not in ('read', 'discover')) or (
+        if (cancelled and job.kind != 'discover') or (
             not cancelled and job.kind in ('fetch', 'download_media', 'filter', 'theses')
         ):
             memberships.lock_graph(self.store.db)
@@ -846,8 +845,8 @@ class JobRepository:
             raise RuntimeError('Feed refresh requires an owning transaction')
         for kind in ('filter', 'theses'):
             for row in self.store.db.execute(
-                f'SELECT j.item FROM jobs j JOIN ({owned_ids("= %s")}) owner ON owner.id=j.item WHERE j.kind = %s AND j.reason_message IS NOT NULL',
-                (feed, feed, kind),
+                f'SELECT j.item FROM jobs j JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=j.item WHERE j.kind = %s AND j.reason_message IS NOT NULL',
+                (feed, kind),
             ).fetchall():
                 self.retry_processing(row[0], kind)
 
@@ -1053,9 +1052,7 @@ class JobRepository:
         # fetch without an item is never dispatchable; valid work uses the index.
         query += f""" AND NOT (kind='fetch' AND
             (jobs.item IS NULL OR EXISTS ({blocked_history} AND m.item=jobs.item OFFSET 0)))"""
-        query += (
-            " ORDER BY CASE WHEN kind='discover' THEN 1 WHEN kind IN ('filter','read') THEN 2 ELSE 3 END,id LIMIT 1"
-        )
+        query += " ORDER BY CASE WHEN kind='discover' THEN 1 WHEN kind='filter' THEN 2 ELSE 3 END,id LIMIT 1"
         params = (
             (now,)
             if ai_only
@@ -1257,9 +1254,9 @@ class JobRepository:
         params: tuple[str, ...] = ()
         if feeds is not None:
             placeholders = ','.join('%s' for _ in feeds) or "''"
-            owner_query = owned_ids(f'IN ({placeholders})')
+            owner_query = f'SELECT id FROM publications WHERE feed_id IN ({placeholders})'
             selection += f' AND (item IN ({placeholders}) OR item IN ({owner_query}) OR item IN (SELECT m.id FROM media_files m JOIN ({owner_query}) owner ON owner.id=m.publication_id))'
-            params = (*feeds, *feeds, *feeds, *feeds, *feeds)
+            params = (*feeds, *feeds, *feeds)
         from oko.storage import memberships, source_groups
 
         memberships.lock_graph(self.store.db)
@@ -1329,15 +1326,15 @@ class JobRepository:
             affected = [
                 row['id']
                 for row in self.store.db.execute(
-                    f"SELECT j.id FROM jobs j JOIN media_files m ON j.kind='download_media' AND j.item=m.id JOIN ({owned_ids('= %s')}) owner ON owner.id=m.publication_id WHERE m.resource_key='youtube:subtitles' AND j.status IN ('pending','running') AND (j.processor_visible OR j.reason_code='processor-config')",
-                    (feed, feed),
+                    f"SELECT j.id FROM jobs j JOIN media_files m ON j.kind='download_media' AND j.item=m.id JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id WHERE m.resource_key='youtube:subtitles' AND j.status IN ('pending','running') AND (j.processor_visible OR j.reason_code='processor-config')",
+                    (feed,),
                 )
             ]
             previous = self.store.problems.prepare_processor_change(affected, self.store.wall_clock())
             changed_source = job_write(
                 self.store.db,
-                f"UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_message = NULL , reason_code = NULL WHERE kind = 'download_media' AND status IN ( 'pending' , 'running' ) AND item IN ( SELECT m.id FROM media_files m JOIN ({owned_ids('= %s')}) owner ON owner.id=m.publication_id WHERE m.resource_key = 'youtube:subtitles' ) RETURNING id,item,OLD.reason_code AS previous_code",
-                (feed, feed),
+                f"UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_message = NULL , reason_code = NULL WHERE kind = 'download_media' AND status IN ( 'pending' , 'running' ) AND item IN ( SELECT m.id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id WHERE m.resource_key = 'youtube:subtitles' ) RETURNING id,item,OLD.reason_code AS previous_code",
+                (feed,),
             ).fetchall()
             source_groups.sync_changed_rows(self.store, list(changed_source), self.store.wall_clock())
             self.store.incomplete_draft.mark_materials([row['id'] for row in rows])
@@ -1632,20 +1629,20 @@ class JobRepository:
         affected = {
             row['item']
             for row in db.execute(
-                f"SELECT j.item FROM jobs j JOIN ({owned_ids('= %s')}) owner ON owner.id=j.item WHERE j.kind='fetch' AND ((j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%'))",
-                (feed, feed),
+                f"SELECT j.item FROM jobs j JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=j.item WHERE j.kind='fetch' AND ((j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%'))",
+                (feed,),
             )
         }
         publication_links.capture_fetch_problems(self.store, effects, affected)
         media_affected = {
             row['publication_id']
             for row in db.execute(
-                f"SELECT DISTINCT m.publication_id FROM media_files m JOIN ({owned_ids('= %s')}) owner ON owner.id=m.publication_id JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE (((m.resource_key='youtube:subtitles' OR j.media_null_owned) AND j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%'))",
-                (feed, feed),
+                f"SELECT DISTINCT m.publication_id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE (((m.resource_key='youtube:subtitles' OR j.media_null_owned) AND j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%'))",
+                (feed,),
             )
         }
         publication_links.capture_media_problems(self.store, effects, media_affected)
-        owned = [row[0] for row in db.execute(owned_ids('= %s'), (feed, feed))]
+        owned = [row[0] for row in db.execute('SELECT id FROM publications WHERE feed_id=%s', (feed,))]
         publication_links.capture_media_problems(self.store, effects, set(owned))
         from oko.storage import memberships
 
@@ -1664,8 +1661,8 @@ class JobRepository:
         processor_previous = self.store.problems.prepare_processor_change(processor_affected, self.store.wall_clock())
         job_write(
             db,
-            f"UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_message = NULL , reason_code = NULL , retry_at = NULL , retry_delay = 0 , wait_scope = NULL , next = 0 WHERE kind = 'download_media' AND item IN ( SELECT m.id FROM media_files m JOIN ({owned_ids('= %s')}) owner ON owner.id=m.publication_id )",
-            (feed, feed),
+            f"UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_message = NULL , reason_code = NULL , retry_at = NULL , retry_delay = 0 , wait_scope = NULL , next = 0 WHERE kind = 'download_media' AND item IN ( SELECT m.id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id )",
+            (feed,),
         )
         job_write(
             db,

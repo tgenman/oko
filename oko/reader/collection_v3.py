@@ -59,7 +59,6 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
                         'paused',
                         'complete',
                         'never',
-                        'deleting',
                         'unavailable',
                     )
                 },

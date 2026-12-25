@@ -1,6 +1,6 @@
 from tests.support.publications import summary, subtitle_text, loading, filter_state
 from tests.support.cards import read_all_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import json
 import httpx
 import pytest

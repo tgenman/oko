@@ -54,7 +54,6 @@ test('feed settings independently expand folders and return to the selected obje
           (q) =>
             ['PATCH', 'PUT', 'POST', 'DELETE'].includes(q.method) &&
             !q.url.includes('/tabs/') &&
-            !/^\/api\/v3\/client-sessions(?:\/[^/?]+)?$/.test(q.url) &&
             q.url !== '/api/v3/diagnostics',
         ),
       ),

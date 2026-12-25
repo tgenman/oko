@@ -92,8 +92,8 @@ class ReadingQueries:
         return self._facts.hidden_problem_objects(materials, feeds)
 
     @repository_access
-    def was_viewed(self, identity: str) -> bool:
-        return self._facts.was_viewed(identity)
+    def missing_material(self, identity: str) -> bool:
+        return self._facts.missing_material(identity)
 
     @repository_access
     def feeds(self, identity: str | None = None, *, folder: str | None = None) -> list[dict[str, Any]]:

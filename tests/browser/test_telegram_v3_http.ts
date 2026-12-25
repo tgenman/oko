@@ -59,7 +59,7 @@ test('real HTTP Telegram web: connection, duplicate, local removal and restorati
   await page.locator('#feed-tree [data-owner="feed/' + old + '"]').click();
   await feedOptions(page);
   await page.locator('#feed-delete').click();
-  await expect(page.locator('#feed-delete-confirm')).toContainText('will not be deleted or marked as read');
+  await expect(page.locator('#feed-delete-confirm')).toContainText('Nothing changes in Telegram');
   await page.screenshot({path: artifactPath('telegram-delete-mobile.png')});
   await page.locator('#feed-delete-confirm-action').click();
   await expect(page.locator('#feed-tree [data-owner="feed/' + old + '"]')).toHaveCount(0);

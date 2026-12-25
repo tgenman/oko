@@ -408,8 +408,8 @@ class Problems:
             if existing:
                 for obj in json.loads(existing['body'])['objects']:
                     if obj['kind'] == 'feed':
-                        feed = self.db.execute('SELECT connection FROM feeds WHERE id=%s', (obj['id'],)).fetchone()
-                        if not feed or feed['connection'] == 'deleting':
+                        feed = self.db.execute('SELECT 1 FROM feeds WHERE id=%s', (obj['id'],)).fetchone()
+                        if not feed:
                             outcome = 'irrelevant'
         self.sync_candidate('action:' + identity, candidate, now, removed_outcome=outcome)
 
@@ -499,7 +499,7 @@ class Problems:
         if not identity.startswith(prefix):
             return False
         tail = identity[len(prefix) :]
-        kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses', 'read', 'delete', 'feed-delete')
+        kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses')
         found = [kind for kind in kinds if ':' + kind + ':' in tail]
         if found != ['fetch'] or tail.count(':fetch:') != 1:
             return False
@@ -596,7 +596,7 @@ class Problems:
                 continue
             occupied = by_identity.get(canonical)
             tail = canonical[len('job:' + candidate['code'] + ':') :]
-            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses', 'read', 'delete', 'feed-delete')
+            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses')
             found = [kind for kind in kinds if ':' + kind + ':' in tail]
             if not matched and (occupied or found != ['fetch'] or tail.count(':fetch:') != 1):
                 if occupied and (
@@ -691,35 +691,15 @@ class Problems:
                 status_changed(self.db)
         closing = [prior for prior in previous if prior['id'] and prior['id'] not in current]
         owners = sorted({prior['fetch_owner'] for prior in closing if prior.get('fetch_owner')})
-        materials = sorted(
-            {obj['id'] for prior in closing for obj in prior['objects'] if obj.get('kind') == 'material'}
-        )
         alive = (
-            {
-                row['id']
-                for row in self.db.execute(
-                    "SELECT id FROM feeds WHERE id=ANY(%s) AND connection!='deleting'", (owners,)
-                )
-            }
+            {row['id'] for row in self.db.execute('SELECT id FROM feeds WHERE id=ANY(%s)', (owners,))}
             if owners
-            else set()
-        )
-        removed = (
-            {
-                row['id']
-                for row in self.db.execute(
-                    "SELECT item AS id FROM jobs WHERE kind='delete' AND item=ANY(%s)", (materials,)
-                )
-            }
-            if materials
             else set()
         )
         finished: dict[str, list[str]] = {'resolved': [], 'irrelevant': []}
         for prior in closing:
             owner = prior.get('fetch_owner')
-            irrelevant = bool(owner and owner not in alive) or any(
-                obj.get('kind') == 'material' and obj['id'] in removed for obj in prior['objects']
-            )
+            irrelevant = bool(owner and owner not in alive)
             finished['irrelevant' if irrelevant else 'resolved'].append(prior['id'])
         for outcome, identities in finished.items():
             if identities:
@@ -872,7 +852,7 @@ class Problems:
         if not identity.startswith(prefix):
             return False
         tail = identity[len(prefix) :]
-        kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses', 'read', 'delete', 'feed-delete')
+        kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses')
         found = [kind for kind in kinds if ':' + kind + ':' in tail]
         if found != ['download_media'] or tail.count(':download_media:') != 1:
             return False
@@ -1125,7 +1105,7 @@ class Problems:
                 continue
             occupied = by_identity.get(canonical)
             tail = canonical[len('job:' + candidate['code'] + ':') :]
-            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses', 'read', 'delete', 'feed-delete')
+            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses')
             found = [kind for kind in kinds if ':' + kind + ':' in tail]
             if not matched and (occupied or found != ['download_media'] or tail.count(':download_media:') != 1):
                 digest = hashlib.sha256(canonical.encode('utf-8')).hexdigest()
@@ -1212,27 +1192,9 @@ class Problems:
                 status_changed(self.db)
         closing = [prior for prior in previous if prior['id'] and prior['id'] not in current]
         owners = sorted({prior['media_owner'] for prior in closing if prior.get('media_owner')})
-        materials = sorted(
-            {obj['id'] for prior in closing for obj in prior['objects'] if obj.get('kind') == 'material'}
-        )
         alive = (
-            {
-                row['id']
-                for row in self.db.execute(
-                    "SELECT id FROM feeds WHERE id=ANY(%s) AND connection!='deleting'", (owners,)
-                )
-            }
+            {row['id'] for row in self.db.execute('SELECT id FROM feeds WHERE id=ANY(%s)', (owners,))}
             if owners
-            else set()
-        )
-        removed = (
-            {
-                row['id']
-                for row in self.db.execute(
-                    "SELECT item AS id FROM jobs WHERE kind='delete' AND item=ANY(%s)", (materials,)
-                )
-            }
-            if materials
             else set()
         )
         files = sorted({prior['media_file_id'] for prior in closing if prior.get('media_file_id')})
@@ -1245,14 +1207,11 @@ class Problems:
         for prior in closing:
             owner = prior.get('media_owner')
             irrelevant = not successful and (
-                (
-                    not prior.get('media_orphan')
-                    and (
-                        bool(owner and owner not in alive)
-                        or bool(prior.get('media_file_id') and prior['media_file_id'] not in existing_files)
-                    )
+                not prior.get('media_orphan')
+                and (
+                    bool(owner and owner not in alive)
+                    or bool(prior.get('media_file_id') and prior['media_file_id'] not in existing_files)
                 )
-                or any(obj.get('kind') == 'material' and obj['id'] in removed for obj in prior['objects'])
             )
             finished['irrelevant' if irrelevant else 'resolved'].append(prior['id'])
         for outcome, identities in finished.items():
@@ -1389,7 +1348,7 @@ class Problems:
             prefix = 'job:' + candidate['code'] + ':'
             tail = candidate['id'][len(prefix) :] if candidate['id'].startswith(prefix) else ''
             owner = body.get('processing_job_id')
-            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses', 'read', 'delete', 'feed-delete')
+            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses')
             found = [kind for kind in kinds if ':' + kind + ':' in tail]
             return bool(
                 operation == candidate['operation']
@@ -1415,7 +1374,7 @@ class Problems:
         if not identity.startswith(prefix):
             return False
         tail = identity[len(prefix) :]
-        kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses', 'read', 'delete', 'feed-delete')
+        kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses')
         found = [kind for kind in kinds if ':' + kind + ':' in tail]
         if found != [candidate['processing_kind']] or tail.count(':' + candidate['processing_kind'] + ':') != 1:
             return False
@@ -1522,35 +1481,15 @@ class Problems:
             owners = sorted(
                 {candidate['processing_owner'] for _, candidate in closing if candidate.get('processing_owner')}
             )
-            materials = sorted(
-                {obj['id'] for _, candidate in closing for obj in candidate['objects'] if obj.get('kind') == 'material'}
-            )
             alive = (
-                {
-                    row['id']
-                    for row in self.db.execute(
-                        "SELECT id FROM feeds WHERE id=ANY(%s) AND connection!='deleting'", (owners,)
-                    )
-                }
+                {row['id'] for row in self.db.execute('SELECT id FROM feeds WHERE id=ANY(%s)', (owners,))}
                 if owners
-                else set()
-            )
-            removed = (
-                {
-                    row['id']
-                    for row in self.db.execute(
-                        "SELECT item AS id FROM jobs WHERE kind='delete' AND item=ANY(%s)", (materials,)
-                    )
-                }
-                if materials
                 else set()
             )
             finished: dict[str, list[str]] = {'resolved': [], 'irrelevant': []}
             for identity, candidate in closing:
                 owner = candidate.get('processing_owner')
-                irrelevant = bool(owner and owner not in alive) or any(
-                    obj.get('kind') == 'material' and obj['id'] in removed for obj in candidate['objects']
-                )
+                irrelevant = bool(owner and owner not in alive)
                 finished['irrelevant' if irrelevant else 'resolved'].append(identity)
             for outcome, problem_ids in finished.items():
                 if problem_ids:
@@ -1692,7 +1631,7 @@ class Problems:
                 continue
             occupied = by_identity.get(canonical)
             tail = canonical[len('job:' + candidate['code'] + ':') :]
-            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses', 'read', 'delete', 'feed-delete')
+            kinds = ('fetch', 'discover', 'download_media', 'filter', 'theses')
             found = [kind for kind in kinds if ':' + kind + ':' in tail]
             if not matched and (
                 occupied
@@ -1778,35 +1717,15 @@ class Problems:
                 status_changed(self.db)
         closing = [prior for prior in previous if prior['id'] and prior['id'] not in current]
         owners = sorted({prior['processing_owner'] for prior in closing if prior.get('processing_owner')})
-        materials = sorted(
-            {obj['id'] for prior in closing for obj in prior['objects'] if obj.get('kind') == 'material'}
-        )
         alive = (
-            {
-                row['id']
-                for row in self.db.execute(
-                    "SELECT id FROM feeds WHERE id=ANY(%s) AND connection!='deleting'", (owners,)
-                )
-            }
+            {row['id'] for row in self.db.execute('SELECT id FROM feeds WHERE id=ANY(%s)', (owners,))}
             if owners
-            else set()
-        )
-        removed = (
-            {
-                row['id']
-                for row in self.db.execute(
-                    "SELECT item AS id FROM jobs WHERE kind='delete' AND item=ANY(%s)", (materials,)
-                )
-            }
-            if materials
             else set()
         )
         finished: dict[str, list[str]] = {'resolved': [], 'irrelevant': []}
         for prior in closing:
             owner = prior.get('processing_owner')
-            irrelevant = bool(owner and owner not in alive) or any(
-                obj.get('kind') == 'material' and obj['id'] in removed for obj in prior['objects']
-            )
+            irrelevant = bool(owner and owner not in alive)
             finished['irrelevant' if irrelevant else 'resolved'].append(prior['id'])
         for outcome, identities in finished.items():
             if identities:
@@ -1893,10 +1812,8 @@ class Problems:
             "SELECT * FROM jobs WHERE kind='discover' AND item=ANY(%s) AND status IN ('pending','running','failed','unavailable','blocked') AND (reason_message IS NOT NULL OR reason_code IS NOT NULL) ORDER BY id",
             ([feed],),
         ).fetchall()
-        feed_row = self.db.execute('SELECT connection FROM feeds WHERE id=%s', (feed,)).fetchone()
-        deleting = bool(feed_row and feed_row['connection'] == 'deleting')
         candidates: dict[str, dict[str, Any]] = {}
-        for row in () if deleting else jobs:
+        for row in jobs:
             code = row['reason_code'] or 'work-discover'
             if code in ('codex-choice', 'ai-permission', 'youtube-admission', 'processor-config'):
                 continue
@@ -1982,9 +1899,7 @@ class Problems:
             current[identity] = candidate
         for prior in old:
             if prior['identity'] not in current:
-                self.sync_candidate(
-                    prior['identity'], None, now, removed_outcome='irrelevant' if deleting else 'resolved'
-                )
+                self.sync_candidate(prior['identity'], None, now)
         for identity, candidate in current.items():
             self.sync_candidate(identity, candidate, now)
 
@@ -2000,9 +1915,9 @@ class Problems:
         return list(
             self.db.execute(
                 f"""SELECT jobs.id,jobs.kind,jobs.item,jobs.status,jobs.reason_message,jobs.feed_id,
-            CASE WHEN jobs.kind='read' THEN jobs.item ELSE coalesce(items.feed_id,media_owner.feed_id,linked_root.feed_id) END AS resolved_feed_id,
+            coalesce(items.feed_id,media_owner.feed_id,linked_root.feed_id) AS resolved_feed_id,
             m.resource_key,
-            CASE WHEN jobs.kind='read' OR (jobs.kind='download_media' AND m.id IS NULL) THEN NULL ELSE coalesce(linked_root.id,m.publication_id,jobs.item) END AS affected_item
+            CASE WHEN jobs.kind='download_media' AND m.id IS NULL THEN NULL ELSE coalesce(linked_root.id,m.publication_id,jobs.item) END AS affected_item
             FROM (SELECT * FROM jobs WHERE processor_visible{restriction} ORDER BY kind,item OFFSET 0) jobs
             LEFT JOIN publications items ON jobs.kind!='download_media' AND items.id=jobs.item
             LEFT JOIN media_files m ON jobs.kind='download_media' AND m.id=jobs.item
@@ -2046,13 +1961,7 @@ class Problems:
             if kind == 'download_media' and row['resource_key'] == 'youtube:subtitles' and paused:
                 continue
             feed = (
-                (
-                    row['item']
-                    if kind in ('discover', 'read', 'feed-delete')
-                    else row['resolved_feed_id'] or row['feed_id']
-                )
-                or row['item']
-                or ''
+                (row['item'] if kind == 'discover' else row['resolved_feed_id'] or row['feed_id']) or row['item'] or ''
             )
             if candidate is None:
                 candidate = dict(
@@ -2060,9 +1969,7 @@ class Problems:
                     code='processor-config',
                     section='action',
                     title='Требуется настройка обработчика',
-                    consequence='Око продолжает попытки удаления.'
-                    if kind in ('delete', 'feed-delete')
-                    else 'Сохранённое содержимое остаётся доступным.',
+                    consequence='Сохранённое содержимое остаётся доступным.',
                     next_step='Включите обработку, чтобы повторить попытку.'
                     if row['status'] == 'blocked'
                     else 'Повторите загрузку вручную.'
@@ -2079,11 +1986,11 @@ class Problems:
                     outcome=None,
                     next_at=None,
                 )
-                if kind != 'delete' and row['reason_message']:
+                if row['reason_message']:
                     candidate['reason'] = row['reason_message']
-            obj_kind = 'feed' if kind in ('discover', 'read', 'feed-delete') else 'material'
+            obj_kind = 'feed' if kind == 'discover' else 'material'
             obj_id = feed if obj_kind == 'feed' else row['affected_item']
-            if kind != 'delete' and isinstance(obj_id, str) and obj_id and (obj_kind, obj_id) not in seen:
+            if isinstance(obj_id, str) and obj_id and (obj_kind, obj_id) not in seen:
                 candidate['objects'].append(dict(kind=obj_kind, id=obj_id))
                 seen.add((obj_kind, obj_id))
         return candidate
@@ -2195,7 +2102,7 @@ class Problems:
         pointer = self.db.execute(
             """SELECT processor_reservation_id,
             CASE WHEN %s=1 OR EXISTS (SELECT 1 FROM jobs WHERE id=ANY(%s)
-                AND kind IN ('fetch','download_media','filter','theses','delete','feed-delete'))
+                AND kind IN ('fetch','download_media','filter','theses'))
             THEN pg_advisory_xact_lock(hashtextextended(current_schema(),5713747719990890568))::text
             ELSE NULL END AS source_graph_lock FROM youtube_access WHERE id=1""",
             (int(source_lock), job_ids),
@@ -2511,7 +2418,7 @@ class Problems:
         groups: dict[str | tuple[str, str] | tuple[str, str, str], dict[str, Any]] = {}
         youtube = self.store.youtube.status(now)
         source_owned_filter = (
-            "AND NOT ((kind IS NOT DISTINCT FROM 'filter' OR kind IS NOT DISTINCT FROM 'theses') AND identity_event_owned AND reason_code IN ('identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch')) AND NOT (kind IS NOT DISTINCT FROM 'download_media' AND identity_event_owned AND reason_code IN ('identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch')) AND NOT (kind IN ('delete','feed-delete') AND deletion_extra_owned) AND NOT (kind IS NOT DISTINCT FROM 'download_media' AND reason_code IS NULL AND reason_message IS NOT NULL AND media_null_owned) AND NOT (kind IS NOT DISTINCT FROM 'fetch' AND reason_code IN ('identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch') AND identity_event_owned) AND NOT (kind IS NOT DISTINCT FROM 'download_media' AND subtitle_event_owned) AND NOT (kind IS NOT DISTINCT FROM 'fetch' AND reason_code IS NULL AND reason_message IS NOT NULL AND fetch_null_owned) AND NOT (kind IN ('fetch','download_media','filter','theses','delete','feed-delete') AND reason_code IS NOT NULL AND reason_code LIKE 'source-%' AND source_event_owned)"
+            "AND NOT ((kind IS NOT DISTINCT FROM 'filter' OR kind IS NOT DISTINCT FROM 'theses') AND identity_event_owned AND reason_code IN ('identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch')) AND NOT (kind IS NOT DISTINCT FROM 'download_media' AND identity_event_owned AND reason_code IN ('identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch')) AND NOT (kind IS NOT DISTINCT FROM 'download_media' AND reason_code IS NULL AND reason_message IS NOT NULL AND media_null_owned) AND NOT (kind IS NOT DISTINCT FROM 'fetch' AND reason_code IN ('identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch') AND identity_event_owned) AND NOT (kind IS NOT DISTINCT FROM 'download_media' AND subtitle_event_owned) AND NOT (kind IS NOT DISTINCT FROM 'fetch' AND reason_code IS NULL AND reason_message IS NOT NULL AND fetch_null_owned) AND NOT (kind IN ('fetch','download_media','filter','theses') AND reason_code IS NOT NULL AND reason_code LIKE 'source-%' AND source_event_owned)"
             if scope_items is None
             else ''
         )
@@ -2537,7 +2444,7 @@ class Problems:
             else 'TRUE'
         )
         jobs = self.db.execute(
-            f"SELECT jobs . * , coalesce ( items.feed_id , media_owner.feed_id , linked_root.feed_id ) AS resolved_feed_id , m . resource_key AS resource_key , m.publication_id AS scoped_media_publication_id , coalesce ( linked_root . id , m . publication_id , jobs . item ) AS affected_item FROM (SELECT * FROM (SELECT * FROM jobs WHERE {direct_scope}kind IS DISTINCT FROM 'read' AND kind IS DISTINCT FROM 'discover' AND ({'TRUE' if scope_items is not None else 'FALSE'} OR reason_code IS DISTINCT FROM 'processor-config') AND ({'TRUE' if scope_items is not None else 'FALSE'} OR NOT ((kind IS NOT DISTINCT FROM 'filter' OR kind IS NOT DISTINCT FROM 'theses') AND item IS NOT NULL AND item<>'' AND (((reason_code='' OR (reason_code IS NULL AND reason_message IS NOT NULL))) OR (reason_code IS NOT NULL AND reason_code<>'' AND reason_code NOT LIKE '{source_like}' AND reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch'))))) AND ({'TRUE' if scope_items is not None else 'FALSE'} OR NOT (kind IS NOT DISTINCT FROM 'fetch' AND item IS NOT NULL AND item<>'' AND reason_code IS NOT NULL AND reason_code NOT LIKE '{source_like}' AND reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch') AND NOT fetch_null_ambiguous)) AND NOT (kind IN ('delete','feed-delete') AND coalesce(nullif(reason_code,''),'work-'||kind) IN ('delete','feed-delete','work-delete','work-feed-delete')) AND (reason_code IS NOT NULL OR reason_message IS NOT NULL) {source_owned_filter} {admission_filter} AND ({'TRUE' if scope_items is not None else 'FALSE'} OR NOT (kind IS NOT DISTINCT FROM 'download_media' AND item IS NOT NULL AND item<>'' AND reason_code IS NOT NULL AND reason_code NOT LIKE '{source_like}' AND reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch'))) UNION ALL SELECT j.* FROM media_files subtitle JOIN jobs j ON j.kind='download_media' AND j.item=subtitle.id WHERE {media_scope}{'FALSE' if scope_items is not None else 'TRUE'} AND subtitle.resource_key='youtube:subtitles' AND j.kind='download_media' {subtitle_owned_filter} AND j.item IS NOT NULL AND j.item<>'' AND j.reason_code IS NOT NULL AND j.reason_code NOT LIKE '{source_like}' AND j.reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch')) status_jobs ORDER BY kind,item OFFSET 0) jobs LEFT JOIN media_files m ON jobs . kind = 'download_media' AND m . id = jobs . item LEFT JOIN publications items ON items . id = jobs . item AND ({item_join_filter}) LEFT JOIN publications media_owner ON media_owner . id = m . publication_id LEFT JOIN publication_links link ON link . target_publication_id = coalesce ( items . id , media_owner . id ) LEFT JOIN publications linked_root ON linked_root . id = link . source_publication_id WHERE ( jobs . status IN ( 'pending' , 'running' , 'failed' , 'unavailable' , 'blocked' ) OR ( jobs . status = 'done' AND jobs . kind = 'fetch' AND jobs . reason_code IS NOT NULL AND jobs . reason_message IS NOT NULL ) ) AND ( jobs . reason_code IS NOT NULL OR jobs . reason_message IS NOT NULL ) AND jobs.kind IS DISTINCT FROM 'read' AND ({'TRUE' if scope_items is not None else 'FALSE'} OR jobs.reason_code IS DISTINCT FROM 'processor-config') AND NOT (jobs.kind IN ('delete','feed-delete') AND coalesce(nullif(jobs.reason_code,''),'work-'||jobs.kind) IN ('delete','feed-delete','work-delete','work-feed-delete'))",
+            f"SELECT jobs . * , coalesce ( items.feed_id , media_owner.feed_id , linked_root.feed_id ) AS resolved_feed_id , m . resource_key AS resource_key , m.publication_id AS scoped_media_publication_id , coalesce ( linked_root . id , m . publication_id , jobs . item ) AS affected_item FROM (SELECT * FROM (SELECT * FROM jobs WHERE {direct_scope}kind IS DISTINCT FROM 'discover' AND ({'TRUE' if scope_items is not None else 'FALSE'} OR reason_code IS DISTINCT FROM 'processor-config') AND ({'TRUE' if scope_items is not None else 'FALSE'} OR NOT ((kind IS NOT DISTINCT FROM 'filter' OR kind IS NOT DISTINCT FROM 'theses') AND item IS NOT NULL AND item<>'' AND (((reason_code='' OR (reason_code IS NULL AND reason_message IS NOT NULL))) OR (reason_code IS NOT NULL AND reason_code<>'' AND reason_code NOT LIKE '{source_like}' AND reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch'))))) AND ({'TRUE' if scope_items is not None else 'FALSE'} OR NOT (kind IS NOT DISTINCT FROM 'fetch' AND item IS NOT NULL AND item<>'' AND reason_code IS NOT NULL AND reason_code NOT LIKE '{source_like}' AND reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch') AND NOT fetch_null_ambiguous)) AND (reason_code IS NOT NULL OR reason_message IS NOT NULL) {source_owned_filter} {admission_filter} AND ({'TRUE' if scope_items is not None else 'FALSE'} OR NOT (kind IS NOT DISTINCT FROM 'download_media' AND item IS NOT NULL AND item<>'' AND reason_code IS NOT NULL AND reason_code NOT LIKE '{source_like}' AND reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch'))) UNION ALL SELECT j.* FROM media_files subtitle JOIN jobs j ON j.kind='download_media' AND j.item=subtitle.id WHERE {media_scope}{'FALSE' if scope_items is not None else 'TRUE'} AND subtitle.resource_key='youtube:subtitles' AND j.kind='download_media' {subtitle_owned_filter} AND j.item IS NOT NULL AND j.item<>'' AND j.reason_code IS NOT NULL AND j.reason_code NOT LIKE '{source_like}' AND j.reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config','identity-unconfirmed','profile_not_configured','profile_unavailable','account_identity_mismatch')) status_jobs ORDER BY kind,item OFFSET 0) jobs LEFT JOIN media_files m ON jobs . kind = 'download_media' AND m . id = jobs . item LEFT JOIN publications items ON items . id = jobs . item AND ({item_join_filter}) LEFT JOIN publications media_owner ON media_owner . id = m . publication_id LEFT JOIN publication_links link ON link . target_publication_id = coalesce ( items . id , media_owner . id ) LEFT JOIN publications linked_root ON linked_root . id = link . source_publication_id WHERE ( jobs . status IN ( 'pending' , 'running' , 'failed' , 'unavailable' , 'blocked' ) OR ( jobs . status = 'done' AND jobs . kind = 'fetch' AND jobs . reason_code IS NOT NULL AND jobs . reason_message IS NOT NULL ) ) AND ( jobs . reason_code IS NOT NULL OR jobs . reason_message IS NOT NULL ) AND ({'TRUE' if scope_items is not None else 'FALSE'} OR jobs.reason_code IS DISTINCT FROM 'processor-config') AND NOT (jobs.kind IN ('delete','feed-delete') AND coalesce(nullif(jobs.reason_code,''),'work-'||jobs.kind) IN ('delete','feed-delete','work-delete','work-feed-delete'))",
             parameters,
         ).fetchall()
         if scope_items is not None:
@@ -2584,7 +2491,7 @@ class Problems:
                 for job in jobs
                 if isinstance(job['reason_code'], str)
                 and job['reason_code'].startswith('source-')
-                and job['kind'] in ('fetch', 'download_media', 'filter', 'theses', 'delete', 'feed-delete')
+                and job['kind'] in ('fetch', 'download_media', 'filter', 'theses')
             }
             ordered_source_keys = sorted(source_keys)
             for start in range(0, len(ordered_source_keys), 400):
@@ -2629,7 +2536,7 @@ class Problems:
                         continue
                     allowed = {(obj.get('kind'), obj.get('id')) for obj in candidate['objects']}
                     if (
-                        (body['objects'] or kind == 'delete')
+                        body['objects']
                         and all(
                             isinstance(obj, dict)
                             and set(obj) == {'kind', 'id'}
@@ -2640,7 +2547,7 @@ class Problems:
                     ):
                         source_owned.add(canonical)
         for job in jobs:
-            resolved_feed = job['item'] if job['kind'] == 'read' else job['resolved_feed_id'] or job['feed_id']
+            resolved_feed = job['resolved_feed_id'] or job['feed_id']
             code = job['reason_code']
             if (
                 scope_items is not None
@@ -2653,13 +2560,11 @@ class Problems:
                 continue
             if job['kind'] == 'discover' and code != 'processor-config':
                 continue
-            if job['kind'] == 'read' and code != 'processor-config':
-                continue
             if code in ('codex-choice', 'ai-permission'):
                 continue
             if (
                 job['item'] in (None, '')
-                and job['kind'] in ('fetch', 'filter', 'theses', 'download_media', 'delete', 'feed-delete')
+                and job['kind'] in ('fetch', 'filter', 'theses', 'download_media')
                 and code not in ('youtube-admission', 'processor-config')
             ):
                 continue
@@ -2697,10 +2602,10 @@ class Problems:
             settings_action = code in ('processor-config', 'ai-permission')
             obj = (
                 None
-                if job['affected_item'] in (None, '') and job['kind'] not in ('discover', 'read', 'feed-delete')
+                if job['affected_item'] in (None, '') and job['kind'] != 'discover'
                 else dict(
-                    kind='feed' if job['kind'] in ('discover', 'read', 'feed-delete') else 'material',
-                    id=feed if job['kind'] in ('discover', 'read', 'feed-delete') else job['affected_item'],
+                    kind='feed' if job['kind'] == 'discover' else 'material',
+                    id=feed if job['kind'] == 'discover' else job['affected_item'],
                 )
             )
             group_key: str | tuple[str, str] | tuple[str, str, str] = (
@@ -2713,12 +2618,9 @@ class Problems:
             if group_key not in groups:
                 kind = job['kind']
                 title = {
-                    'feed-delete': 'Удаление фида не завершено',
                     'fetch': 'Не удалось загрузить материал',
                     'download_media': 'Не удалось загрузить вложение',
                     'discover': 'Не удалось обновить источник',
-                    'read': 'Не удалось подтвердить чтение в Telegram',
-                    'delete': 'Удаление не завершено',
                 }.get(kind, 'Не удалось обработать материал')
                 if settings_action:
                     title = 'Требуется настройка обработчика'
@@ -2728,9 +2630,7 @@ class Problems:
                     code=code,
                     section='action' if settings_action else 'object',
                     title=title,
-                    consequence='Сохранённое содержимое остаётся доступным.'
-                    if kind not in ('delete', 'feed-delete')
-                    else 'Око продолжает попытки удаления.',
+                    consequence='Сохранённое содержимое остаётся доступным.',
                     next_step='Включите обработку, чтобы повторить попытку.'
                     if job['status'] == 'blocked'
                     else 'Повторите загрузку вручную.'
@@ -2751,7 +2651,7 @@ class Problems:
                 )
                 if not shared:
                     groups[group_key]['_status_job_target'] = job['item']
-                if kind != 'delete' and job['reason_message']:
+                if job['reason_message']:
                     groups[group_key]['reason'] = job['reason_message']
                 if code == 'source-reconnect':
                     groups[group_key].update(
@@ -2759,7 +2659,7 @@ class Problems:
                         next_step='Проверьте привязку источника; доступ не изменяется автоматически.',
                         action=None,
                     )
-            if job['kind'] != 'delete' and obj is not None and obj not in groups[group_key]['objects']:
+            if obj is not None and obj not in groups[group_key]['objects']:
                 groups[group_key]['objects'].append(obj)
         if youtube['paused'] and (scope_items is not None or not getattr(self.store, 'youtube_admission_ready', False)):
             owners = {
@@ -2947,93 +2847,6 @@ class Problems:
                 "UPDATE reader_problems SET finished = %s , outcome = 'irrelevant' WHERE id = %s", (now, identity)
             )
         return True
-
-    def forget_materials(self, members: set[str], now: float) -> None:
-        """Deletion wins over keeping an expanded/history row; retain only service facts."""
-        records = problem_links.material_records(self.db, 'problem', members)
-        from oko.storage.subtitle_problems import valid as valid_subtitle_reservation
-
-        reserved_rows = {
-            row['identity']: valid_subtitle_reservation(row) for row in records if row['subtitle_due'] is not None
-        }
-        from oko.storage.youtube_fetch_problems import valid as valid_youtube_fetch_reservation
-
-        fetch_reserved_rows = {
-            row['identity']: valid_youtube_fetch_reservation(row)
-            for row in records
-            if row['youtube_fetch_due'] is not None
-        }
-        reserved_keys = list(set(reserved_rows) | set(fetch_reserved_rows))
-        pointers = {}
-        for start in range(0, len(reserved_keys), 400):
-            pointers.update(
-                {
-                    row['key']: row['value']
-                    for row in self.db.execute(
-                        'SELECT key,value FROM state WHERE key=ANY(%s)', (reserved_keys[start : start + 400],)
-                    )
-                }
-            )
-        for row in records:
-            reserved = reserved_rows.get(row['identity'])
-            if reserved and pointers.get(row['identity']) == json.dumps(
-                ['oko-subtitle-v1', reserved['media_job_id'], reserved['subtitle_canonical']]
-            ):
-                continue
-            fetch_reserved = fetch_reserved_rows.get(row['identity'])
-            if fetch_reserved and pointers.get(row['identity']) == json.dumps(
-                ['oko-youtube-fetch-v1', fetch_reserved['fetch_job_id'], fetch_reserved['fetch_youtube_canonical']]
-            ):
-                continue
-            if row['identity'] == 'processor:configuration':
-                continue
-            if row['origin'] == 'action' or row['identity'].startswith('action:'):
-                receipt = (
-                    self.db.execute(
-                        'SELECT identity,body FROM reader_action_results WHERE identity=%s ORDER BY sequence DESC LIMIT 1',
-                        (row['identity'][7:],),
-                    ).fetchone()
-                    if row['identity'].startswith('action:')
-                    else None
-                )
-                if (
-                    _action_problem_body(row['body']) is None
-                    or not receipt
-                    or _action_receipt_context(receipt['body'], receipt['identity']) is None
-                ):
-                    continue
-            body = json.loads(row['body'])
-            before = body['objects']
-            body['objects'] = [obj for obj in before if not (obj['kind'] == 'material' and obj['id'] in members)]
-            if len(before) == len(body['objects']):
-                continue
-            body['action'] = None if (body.get('action') or {}).get('id') in members else body.get('action')
-            if not body['objects']:
-                body['action'] = None
-                self.db.execute(
-                    "UPDATE reader_problems SET body = %s , finished = COALESCE ( finished , %s ) , outcome = 'irrelevant', incomplete_due=NULL, incomplete_future=NULL, incomplete_closes=false WHERE id = %s",
-                    (json.dumps(body), now, row['id']),
-                )
-            else:
-                self.db.execute('UPDATE reader_problems SET body = %s WHERE id = %s', (json.dumps(body), row['id']))
-            status_changed(self.db)
-        for row in problem_links.material_records(self.db, 'action', members):
-            if _action_receipt_context(row['body'], row['identity']) is None:
-                continue
-            body = json.loads(row['body'])
-            before = body['objects']
-            body['objects'] = [obj for obj in before if not (obj['kind'] == 'material' and obj['id'] in members)]
-            if len(before) != len(body['objects']):
-                if not body['objects']:
-                    body['action'] = None
-                # Typed receipts retain confirmed execution facts after content cleanup.
-                result = row['result'] if body.get('command_context') else 'abandoned'
-                self.db.execute(
-                    'UPDATE reader_action_results SET body = %s , result = %s WHERE id = %s',
-                    (json.dumps(body), result, row['id']),
-                )
-                if result != row['result']:
-                    status_changed(self.db)
 
     def reconcile(
         self, candidates: list[dict[str, Any]], now: float, feeds: dict[str, dict[str, Any]] | None = None
@@ -3347,16 +3160,11 @@ class Problems:
                         body.get('processing_job_id'), str
                     ):
                         continue
-                    if body.get('operation') in ('producer:discover', 'producer:read'):
-                        continue
-                    if body.get('operation') in ('producer:delete', 'producer:feed-delete') and isinstance(
-                        body.get('deletion_job_id'), str
-                    ):
+                    if body.get('operation') == 'producer:discover':
                         continue
                     irrelevant = body['code'] == 'codex-choice' and self.store.codex_config() is None
                     irrelevant = irrelevant or any(
-                        obj['kind'] == 'feed' and feeds.get(obj['id'], {}).get('connection', 'deleting') == 'deleting'
-                        for obj in body['objects']
+                        obj['kind'] == 'feed' and obj['id'] not in feeds for obj in body['objects']
                     )
                     self.db.execute(
                         'UPDATE reader_problems SET finished = %s , outcome = %s WHERE id = %s',

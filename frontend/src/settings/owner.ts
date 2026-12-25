@@ -66,7 +66,6 @@ export class MenusOwner {
   }
   deletions = new Set<string>();
   private removedFeeds = new Set<string>();
-  private deletionRefresh: Promise<void> | null = null;
   settingsLoads = new Map<string, Operation>();
   settingsFailures = new Set<string>();
   private draftRevisions = new Map<string, number>();
@@ -215,7 +214,6 @@ export class MenusOwner {
       const {data} = await settings.subscriptionList({client: this.api.client, signal: action.signal});
       if (!action.current) return false;
       this.subscriptions = {...data, feeds: data.feeds.filter((feed) => !this.removedFeeds.has(feed.id))};
-      for (const feed of this.subscriptions.feeds) if (feed.connection === 'deleting') this.deletions.add(feed.id);
       if (
         this.selected &&
         !this.subscriptions.folders.some((f) => 'folder/' + f.id === this.selected) &&
@@ -535,15 +533,10 @@ export class MenusOwner {
       if (propagate) throw error;
       return;
     }
-    if (result.state === 'deleted') {
-      context.commit(() => {
-        this.settingsMessage = 'Feed deleted';
-      });
-      this.finishRemoval(feed.id);
-    } else
-      context.commit(() => {
-        this.settingsMessage = 'Feed is being deleted. Local cleanup will continue after restart.';
-      });
+    context.commit(() => {
+      this.settingsMessage = 'Feed deleted';
+    });
+    this.finishRemoval(feed.id);
     this.onChanged();
     this.changed();
     try {
@@ -590,18 +583,6 @@ export class MenusOwner {
       !this.saving.has(path + '/feed')
     )
       void this.loadSettings();
-    if (this.deletions.size && !this.deletionRefresh)
-      this.deletionRefresh = this.refresh()
-        .then((applied) => {
-          if (!applied) return;
-          for (const id of this.deletions)
-            if (!this.subscriptions.feeds.some((feed) => feed.id === id)) this.finishRemoval(id);
-          this.changed();
-        })
-        .catch(() => {})
-        .finally(() => {
-          this.deletionRefresh = null;
-        });
   }
   private statusGeneration = 0;
   private historyStatusSequence = new Map<string, number>();

@@ -20,7 +20,7 @@ def test_processor_change_invalidates_http_etag_and_rollback_preserves_it(tmp_pa
             store = app.state.host.require_store()
             with store.db:
                 return store.db.execute(
-                    "INSERT INTO jobs(kind,item,status,generation) VALUES ('read','feed','running',1) RETURNING id"
+                    "INSERT INTO jobs(kind,item,status,generation) VALUES ('discover','feed','running',1) RETURNING id"
                 ).fetchone()[0]
 
         job_id = client.portal.call(seed)
@@ -33,7 +33,7 @@ def test_processor_change_invalidates_http_etag_and_rollback_preserves_it(tmp_pa
             store = app.state.host.require_store()
             try:
                 with transaction(store.db):
-                    retry_job(store, Job(job_id, 'read', 'feed', 1), 1, 'missing', code='processor-config')
+                    retry_job(store, Job(job_id, 'discover', 'feed', 1), 1, 'missing', code='processor-config')
                     raise RuntimeError('rollback')
             except RuntimeError:
                 pass
@@ -43,7 +43,7 @@ def test_processor_change_invalidates_http_etag_and_rollback_preserves_it(tmp_pa
 
         def retry():
             store = app.state.host.require_store()
-            retry_job(store, Job(job_id, 'read', 'feed', 1), 1, 'missing', code='processor-config')
+            retry_job(store, Job(job_id, 'discover', 'feed', 1), 1, 'missing', code='processor-config')
 
         client.portal.call(retry)
         updated = client.get('/api/v3/status/details', headers={'If-None-Match': etag})
@@ -68,10 +68,10 @@ def test_configure_codex_closes_last_preclaim_problem_before_status_get(tmp_path
     try:
         with store.db:
             job_id = store.db.execute(
-                "INSERT INTO jobs(kind,item,status,generation,payload) VALUES ('read','feed','running',1,%s) RETURNING id",
+                "INSERT INTO jobs(kind,item,status,generation,payload) VALUES ('discover','feed','running',1,%s) RETURNING id",
                 (json.dumps({'preclaim_blocked': True}),),
             ).fetchone()[0]
-        retry_job(store, Job(job_id, 'read', 'feed', 1), 1, 'missing', code='processor-config')
+        retry_job(store, Job(job_id, 'discover', 'feed', 1), 1, 'missing', code='processor-config')
         choice = CodexChoice(model='synthetic', reasoning_effort='low', fast=False)
         storage_action(store, 'configure_codex', CodexSettings(filter=choice, theses=choice))
         assert not store.db.execute(

@@ -299,7 +299,7 @@ class TransactionGroupDraft:
         roots: set[str] = set()
         media: set[str] = set()
         for kind, item in jobs:
-            if not isinstance(item, str) or not item or kind in ('read', 'discover', 'feed-delete'):
+            if not isinstance(item, str) or not item or kind == 'discover':
                 continue
             if kind == 'download_media':
                 media.add(item)

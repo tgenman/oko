@@ -1,6 +1,6 @@
 from tests.support.publications import captions_state, subtitle_text, loading, reasons
 from tests.support.cards import read_all_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 from tests.support.reader import wait_for
 from oko.collection.youtube.source import LocalCaptions
 from tests.support.youtube import VIDEO, PNG, subscribe, feed_xml

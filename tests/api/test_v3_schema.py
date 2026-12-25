@@ -51,12 +51,9 @@ def test_settings_reset_is_not_feed_patch_null():
     assert not accepts('SettingsPatch', {'events': True})
 
 
-def test_explicit_lifetime_cannot_contain_client_presence_timers():
-    assert accepts('LifetimePolicy', {'kind': 'explicit'})
-    assert not accepts('LifetimePolicy', {'kind': 'explicit', 'lease_seconds': 6})
-    assert accepts(
-        'LifetimePolicy', {'kind': 'client_presence', 'lease_seconds': 6, 'grace_seconds': 15, 'renew_after_seconds': 2}
-    )
+def test_lifetime_and_timestamp_reject_unknown_forms():
+    assert accepts('ExplicitLifetimePolicy', {'kind': 'explicit'})
+    assert not accepts('ExplicitLifetimePolicy', {'kind': 'explicit', 'lease_seconds': 6})
     assert not accepts('Timestamp', '2026-10-15T10:00:00')
 
 

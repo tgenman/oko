@@ -54,7 +54,7 @@ class CommandJournal:
 
     @repository_access
     def report(self, identity: str, context: dict[str, Any], result: str) -> str:
-        if any(obj['kind'] == 'material' and self._facts.was_viewed(obj['id']) for obj in context['objects']):
+        if any(obj['kind'] == 'material' and self._facts.missing_material(obj['id']) for obj in context['objects']):
             context, result = dict(context, objects=[]), 'abandoned'
         return self._records().report_action(identity, context, result, self._clock())
 

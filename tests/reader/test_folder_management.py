@@ -27,7 +27,7 @@ def validate_reply(spec, path, method, response):
     Draft202012Validator(dict(schema, components=spec['components'])).validate(response.json())
 
 
-@pytest.mark.parametrize('connection', ['needs_connection', 'deleting', 'unavailable'])
+@pytest.mark.parametrize('connection', ['needs_connection', 'unavailable'])
 def test_nonempty_folder_blocks_deletion_even_without_visible_items(tmp_path, connection):
     configured_sources(tmp_path, [('https://source.test/feed', 'Alpha', 'Folder')])
     with database(tmp_path) as db:

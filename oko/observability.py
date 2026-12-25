@@ -14,12 +14,12 @@ import time
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-KINDS = frozenset(('discover', 'fetch', 'media', 'captions', 'filter', 'theses', 'delete', 'read', 'other'))
+KINDS = frozenset(('discover', 'fetch', 'media', 'captions', 'filter', 'theses', 'other'))
 STATES = frozenset(('pending', 'running'))
 
 
 def kind_label(kind: str) -> str:
-    value = {'feed-delete': 'delete', 'download_media': 'media', 'download_captions': 'captions'}.get(kind, kind)
+    value = {'download_media': 'media', 'download_captions': 'captions'}.get(kind, kind)
     return value if value in KINDS else 'other'
 
 

@@ -1,7 +1,7 @@
 """Reader actions through the agreed HTTP interface and external-source seam."""
 
 from tests.support.cards import read_all_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -45,17 +45,6 @@ def test_stop_does_not_wait_for_connect_and_rejects_late_metadata(tmp_path: Path
             assert pending.result(timeout=2).status_code != 200
     with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
         assert client.get('/api/v3/subscriptions').json()['feeds'] == []
-
-
-def test_retired_close_cannot_stop_background_work(tmp_path: Path):
-    from tests.support.reader import Clock
-
-    clock = Clock()
-    with TestClient(create_app(tmp_path, token='test-token', clock=clock), headers=HEADERS) as client:
-        assert close_presence(client, 'a').status_code == 409
-        clock.now += 100
-        assert close_presence(client, 'a').status_code == 409
-        assert client.get('/api/v3/status').json()['runtime_state'] == 'running'
 
 
 def test_reload_restores_missing_local_media_without_stopping_reader(tmp_path: Path):

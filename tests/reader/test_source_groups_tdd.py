@@ -20,7 +20,7 @@ def test_job_events_create_and_finish_source_occurrence_without_get(kind, tmp_pa
                 store.db.execute(
                     "INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status) VALUES ('m','p','image','x','file','unavailable')"
                 )
-            item = 'm' if kind == 'download_media' else 'f' if kind == 'feed-delete' else 'p'
+            item = 'm' if kind == 'download_media' else 'p'
             job = store.db.execute(
                 "INSERT INTO jobs(kind,item,status,generation) VALUES (%s,%s,'running',1) RETURNING id", (kind, item)
             ).fetchone()[0]

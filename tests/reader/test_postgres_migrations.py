@@ -201,3 +201,43 @@ def test_old_incomplete_ledger_is_not_adopted(connections):
         with pytest.raises(SchemaMismatch):
             migrate(db, MIGRATIONS)
         assert db.execute('SELECT version FROM oko_schema_migrations').fetchall() == [(126,)]
+
+
+def test_leftovers_are_removed_without_touching_saved_publications(connections):
+    from oko.storage.postgres_schema import MIGRATIONS
+
+    installed = [migration for migration in MIGRATIONS if migration.version <= 131]
+    with connections() as db:
+        migrate(db, installed)
+        db.execute(
+            "INSERT INTO feeds(id,identity,title,connection,telegram_account,auto_read) VALUES ('kept','kept','Kept','connected','old',1),('removing','removing','Removing','deleting',NULL,NULL)"
+        )
+        db.execute(
+            "INSERT INTO publications(id,platform,external_id,feed_id,content,viewed) VALUES ('p','rss','p','removing',%s::jsonb,true)",
+            (json.dumps({'blocks': [{'type': 'text', 'role': 'body', 'text': 'Saved'}]}),),
+        )
+        db.execute(
+            "INSERT INTO jobs(kind,item,status,reason_message) VALUES ('fetch','p','done',NULL),('delete','p','pending','retry'),('feed-delete','removing','running',NULL),('read','kept','failed','old')"
+        )
+        for operation in ('producer:delete', 'producer:read', 'producer:fetch'):
+            db.execute(
+                'INSERT INTO reader_problems(id,identity,origin,body,created) VALUES (%s,%s,%s,%s,1)',
+                (operation, operation, 'background', json.dumps({'operation': operation})),
+            )
+        db.execute("INSERT INTO telegram_read_members(feed,member) VALUES ('kept',1)")
+        migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS)
+        assert db.execute('SELECT kind,item FROM jobs').fetchall() == [('fetch', 'p')]
+        assert db.execute('SELECT id FROM reader_problems').fetchall() == [('producer:fetch',)]
+        assert db.execute('SELECT id,deleted,connection FROM feeds ORDER BY id').fetchall() == [
+            ('kept', False, 'connected'),
+            ('removing', True, 'needs_connection'),
+        ]
+        assert db.execute(
+            "SELECT feed_id,viewed,content->'blocks'->0->>'text' FROM publications WHERE id='p'"
+        ).fetchone() == ('removing', True, 'Saved')
+        assert db.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename LIKE 'telegram_%' ORDER BY 1"
+        ).fetchall() == [('telegram_bindings',), ('telegram_claim_owners',)]
+        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+            db.execute("INSERT INTO jobs(kind,item) VALUES ('delete','x')")

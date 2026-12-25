@@ -22,8 +22,6 @@ const presentation: Record<Problem['code'], {section: Section; title: string}> =
   command_failed: {section: 'action', title: 'Action failed'},
   material_save_failed: {section: 'object', title: 'Could Not Save Item'},
   material_read_failed: {section: 'object', title: 'Could Not Read Local Item'},
-  feed_delete_failed: {section: 'object', title: 'Deletion Incomplete'},
-  telegram_read_failed: {section: 'object', title: 'Could Not Acknowledge Read Status'},
   profile_not_configured: {section: 'action', title: 'Configure Telegram Profile'},
   profile_unavailable: {section: 'action', title: 'Check Telegram Profile'},
   account_identity_mismatch: {section: 'action', title: 'Profile Points to Another Account'},
@@ -50,8 +48,6 @@ export function problemConsequence(problem: Problem): string {
       return 'Collection and processing are stopped.';
     case 'material_incomplete':
       return 'The available portion can still be read.';
-    case 'feed_delete_failed':
-      return 'Oko continues trying to delete the data.';
     case 'command_outcome_unknown':
       return 'saved' in problem && problem.saved === false
         ? problem.consequence
@@ -106,8 +102,6 @@ export function workText(state: RuntimeStatus): string {
         return [];
       case 'collecting':
         return ['Collecting Sources'];
-      case 'deleting':
-        return ['Local Cleanup'];
       case 'processing':
         return [work.operation === 'filter' ? 'Filtering' : 'Generating summary'];
       case 'waiting':

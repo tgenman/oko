@@ -18,10 +18,7 @@ _FIELDS = (
     'importance',
     'initial_days',
     'public_ai',
-    'read_history',
-    'auto_read',
     'telegram_peer',
-    'telegram_account',
     'telegram_username',
 )
 
@@ -33,6 +30,5 @@ def feed_facts(row: Row) -> dict[str, Any]:
     feed = {name: row[name] for name in _FIELDS}
     if isinstance(feed['original_urls'], str):
         feed['original_urls'] = json.loads(feed['original_urls'])
-    for name in ('public_ai', 'read_history', 'auto_read'):
-        feed[name] = None if feed[name] is None else bool(feed[name])
+    feed['public_ai'] = None if feed['public_ai'] is None else bool(feed['public_ai'])
     return feed

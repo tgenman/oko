@@ -243,15 +243,6 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
                     ),
                 ) from None
 
-    @router.patch('/api/v3/feeds/{identity}/history', response_model=wire.FeedHistoryState)
-    async def pause(request: Request, identity: str, body: wire.HistoryPauseRequest) -> wire.FeedHistoryState:
-        async with archive(
-            request,
-            identity,
-            wire.CommandContext(wire.CommandHistoryPause(operation='history_pause', feed_id=wire.FeedId(identity))),
-        ):
-            return history(identity, await runtime.pause_history(identity, body.paused))
-
     @router.post('/api/v3/feeds/{identity}/history', response_model=wire.FeedHistoryState)
     async def start(request: Request, identity: str, body: wire.HistoryCountSelection) -> wire.FeedHistoryState:
         selected = selection(body)

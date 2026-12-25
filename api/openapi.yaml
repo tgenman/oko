@@ -267,7 +267,6 @@ paths:
                   paused: 0
                   complete: 0
                   never: 0
-                  deleting: 0
                   unavailable: 0
                 sources:
                 - feed_id: example
@@ -1215,8 +1214,7 @@ paths:
     get:
       summary: Status
       operationId: status
-      description: Read runtime, lifetime and typed concurrent work snapshots. A status read does not create client
-        presence or start external work. All operations require bearer or persistent browser session authorization,
+      description: Read runtime, lifetime and typed concurrent work snapshots.  All operations require bearer or persistent browser session authorization,
         allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation
         ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands
         instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query
@@ -1231,8 +1229,7 @@ paths:
           type: string
       responses:
         '200':
-          description: Read runtime, lifetime and typed concurrent work snapshots. A status read does not create client
-            presence or start external work.
+          description: Read runtime, lifetime and typed concurrent work snapshots. 
           content:
             application/json:
               schema:
@@ -1243,7 +1240,6 @@ paths:
                 lifetime:
                   kind: explicit
                 work_allowed: true
-                active_client_sessions: 0
                 sources: []
                 diagnostic_count: 0
                 diagnostic_persistence_error: null
@@ -1415,8 +1411,7 @@ paths:
     get:
       summary: Status details on demand
       operationId: status_details
-      description: Read runtime, lifetime and typed concurrent work snapshots. A status read does not create client
-        presence or start external work. All operations require bearer or persistent browser session authorization,
+      description: Read runtime, lifetime and typed concurrent work snapshots.  All operations require bearer or persistent browser session authorization,
         allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation
         ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands
         instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query
@@ -1431,8 +1426,7 @@ paths:
           type: string
       responses:
         '200':
-          description: Read runtime, lifetime and typed concurrent work snapshots. A status read does not create client
-            presence or start external work.
+          description: Read runtime, lifetime and typed concurrent work snapshots. 
           content:
             application/json:
               schema:
@@ -1443,7 +1437,6 @@ paths:
                 lifetime:
                   kind: explicit
                 work_allowed: true
-                active_client_sessions: 0
                 work: []
                 sources: []
                 ready_sources: 0
@@ -1888,599 +1881,6 @@ paths:
                     message: example
                     details:
                       reason: example
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '403':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthorizationErrors'
-              examples:
-                SessionRequiredError:
-                  value:
-                    code: session_required
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                HostNotAllowedError:
-                  value:
-                    code: host_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                OriginNotAllowedError:
-                  value:
-                    code: origin_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '422':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RequestInvalidError'
-              examples:
-                RequestInvalidError:
-                  value:
-                    code: request_invalid
-                    message: example
-                    details:
-                      violations:
-                      - location: body
-                        segments: []
-                        code: required
-                        message: example
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '500':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InternalErrorError'
-              examples:
-                InternalErrorError:
-                  value:
-                    code: internal_error
-                    message: example
-                    details: null
-                    diagnostic_id: example
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '503':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StorageUnavailableError'
-              examples:
-                StorageUnavailableError:
-                  value:
-                    code: storage_unavailable
-                    message: example
-                    details:
-                      retry_at: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-  /api/v3/client-sessions:
-    post:
-      summary: Create client session
-      operationId: create_client_session
-      description: Create fresh presence under client_presence only. The new opaque ID has a lease and renew interval; it
-        neither authenticates nor executes a business command. All operations require bearer or persistent browser session
-        authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client
-        cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked
-        commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query
-        parameters return 422.
-      tags:
-      - client-sessions
-      parameters:
-      - name: X-Oko-Action
-        in: header
-        required: false
-        schema:
-          $ref: '#/components/schemas/CommandId'
-        description: Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid
-          value returns 422. Echoed for tracked mutations.
-      responses:
-        '201':
-          description: Create fresh presence under client_presence only. The new opaque ID has a lease and renew interval;
-            it neither authenticates nor executes a business command.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ClientSession'
-              example:
-                id: example
-                expires_at: '2026-10-15T10:00:00Z'
-                renew_after_seconds: 1
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Tracked mutation identity when applicable.
-        '409':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CreateClientSession409Errors'
-              examples:
-                LifetimePolicyIncompatibleError:
-                  value:
-                    code: lifetime_policy_incompatible
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                RuntimeStoppedError:
-                  value:
-                    code: runtime_stopped
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '403':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthorizationErrors'
-              examples:
-                SessionRequiredError:
-                  value:
-                    code: session_required
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                HostNotAllowedError:
-                  value:
-                    code: host_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                OriginNotAllowedError:
-                  value:
-                    code: origin_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '422':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RequestInvalidError'
-              examples:
-                RequestInvalidError:
-                  value:
-                    code: request_invalid
-                    message: example
-                    details:
-                      violations:
-                      - location: body
-                        segments: []
-                        code: required
-                        message: example
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '500':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InternalErrorError'
-              examples:
-                InternalErrorError:
-                  value:
-                    code: internal_error
-                    message: example
-                    details: null
-                    diagnostic_id: example
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '503':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StorageUnavailableError'
-              examples:
-                StorageUnavailableError:
-                  value:
-                    code: storage_unavailable
-                    message: example
-                    details:
-                      retry_at: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-  /api/v3/client-sessions/{identity}:
-    put:
-      summary: Renew client session
-      operationId: renew_client_session
-      description: Renew a currently live presence ID using the monotonic host clock. Expired IDs return 410 and cannot be
-        revived; explicitly create a new session. All operations require bearer or persistent browser session authorization,
-        allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation
-        ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead
-        of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return
-        422.
-      tags:
-      - client-sessions
-      parameters:
-      - name: identity
-        in: path
-        required: true
-        schema:
-          type: string
-          minLength: 1
-        description: URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-      - name: X-Oko-Action
-        in: header
-        required: false
-        schema:
-          $ref: '#/components/schemas/CommandId'
-        description: Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid
-          value returns 422. Echoed for tracked mutations.
-      responses:
-        '200':
-          description: Renew a currently live presence ID using the monotonic host clock. Expired IDs return 410 and cannot
-            be revived; explicitly create a new session.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ClientSession'
-              example:
-                id: example
-                expires_at: '2026-10-15T10:00:00Z'
-                renew_after_seconds: 1
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Tracked mutation identity when applicable.
-        '409':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CreateClientSession409Errors'
-              examples:
-                LifetimePolicyIncompatibleError:
-                  value:
-                    code: lifetime_policy_incompatible
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                RuntimeStoppedError:
-                  value:
-                    code: runtime_stopped
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '410':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ClientSessionExpiredError'
-              examples:
-                ClientSessionExpiredError:
-                  value:
-                    code: client_session_expired
-                    message: example
-                    details:
-                      id: example
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '403':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthorizationErrors'
-              examples:
-                SessionRequiredError:
-                  value:
-                    code: session_required
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                HostNotAllowedError:
-                  value:
-                    code: host_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                OriginNotAllowedError:
-                  value:
-                    code: origin_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '422':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RequestInvalidError'
-              examples:
-                RequestInvalidError:
-                  value:
-                    code: request_invalid
-                    message: example
-                    details:
-                      violations:
-                      - location: body
-                        segments: []
-                        code: required
-                        message: example
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '500':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InternalErrorError'
-              examples:
-                InternalErrorError:
-                  value:
-                    code: internal_error
-                    message: example
-                    details: null
-                    diagnostic_id: example
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '503':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StorageUnavailableError'
-              examples:
-                StorageUnavailableError:
-                  value:
-                    code: storage_unavailable
-                    message: example
-                    details:
-                      retry_at: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-    delete:
-      summary: Close client session
-      operationId: close_client_session
-      description: Close presence idempotently. Repeating an absent ID succeeds without extending the last-client departure
-        time. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching
-        Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects.
-        A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain
-        allowed. Unknown query keys and duplicate scalar query parameters return 422.
-      tags:
-      - client-sessions
-      parameters:
-      - name: identity
-        in: path
-        required: true
-        schema:
-          type: string
-          minLength: 1
-        description: URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-      - name: X-Oko-Action
-        in: header
-        required: false
-        schema:
-          $ref: '#/components/schemas/CommandId'
-        description: Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid
-          value returns 422. Echoed for tracked mutations.
-      responses:
-        '200':
-          description: Close presence idempotently. Repeating an absent ID succeeds without extending the last-client departure
-            time.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ClientSessionClosed'
-              example:
-                id: example
-                closed: true
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Tracked mutation identity when applicable.
-        '409':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LifetimePolicyIncompatibleError'
-              examples:
-                LifetimePolicyIncompatibleError:
-                  value:
-                    code: lifetime_policy_incompatible
-                    message: example
-                    details: null
                     diagnostic_id: null
                     command_id: null
           headers:
@@ -4913,14 +4313,6 @@ paths:
                       feed_id: null
                     diagnostic_id: null
                     command_id: null
-                DeletionInProgressError:
-                  value:
-                    code: deletion_in_progress
-                    message: example
-                    details:
-                      feed_id: example
-                    diagnostic_id: null
-                    command_id: null
                 RuntimeStoppedError:
                   value:
                     code: runtime_stopped
@@ -5107,7 +4499,7 @@ paths:
     get:
       summary: Subscription list
       operationId: subscription_list
-      description: Read saved folders and source subscriptions, including deleting entries without inventing identity. All
+      description: Read saved folders and source subscriptions. Removed feeds are not listed. All
         operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin.
         Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects.
         A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain
@@ -5117,7 +4509,7 @@ paths:
       parameters: []
       responses:
         '200':
-          description: Read saved folders and source subscriptions, including deleting entries without inventing identity.
+          description: Read saved folders and source subscriptions. Removed feeds are not listed.
           content:
             application/json:
               schema:
@@ -6590,239 +5982,6 @@ paths:
               $ref: '#/components/schemas/SettingsPatch'
             example: {}
   /api/v3/feeds/{identity}/history:
-    patch:
-      summary: History pause
-      operationId: history_pause
-      description: Resume of the existing archive run. Manual pause (paused=true) returns 409 history_conflict. Use collect
-        to continue unfinished history. All operations require bearer or persistent browser session authorization, allowed
-        Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends
-        waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead
-        of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return
-        422.
-      tags:
-      - feeds
-      parameters:
-      - name: identity
-        in: path
-        required: true
-        schema:
-          type: string
-          minLength: 1
-        description: URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-      - name: X-Oko-Action
-        in: header
-        required: false
-        schema:
-          $ref: '#/components/schemas/CommandId'
-        description: Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid
-          value returns 422. Echoed for tracked mutations.
-      responses:
-        '200':
-          description: Resume of the existing archive run. Manual pause is rejected.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedHistoryState'
-              example:
-                feed_id: example
-                history:
-                  state: absent
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Tracked mutation identity when applicable.
-        '404':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResourceNotFoundError'
-              examples:
-                ResourceNotFoundError:
-                  value:
-                    code: resource_not_found
-                    message: example
-                    details:
-                      resource:
-                        kind: material
-                        material_id: example
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '409':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                - $ref: '#/components/schemas/HistoryConflictError'
-                - $ref: '#/components/schemas/RuntimeDisabledError'
-              examples:
-                HistoryConflictError:
-                  value:
-                    code: history_conflict
-                    message: example
-                    details:
-                      feed_id: example
-                      history:
-                        state: absent
-                    diagnostic_id: null
-                    command_id: null
-                RuntimeDisabledError:
-                  value:
-                    code: runtime_disabled
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '403':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthorizationErrors'
-              examples:
-                SessionRequiredError:
-                  value:
-                    code: session_required
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                HostNotAllowedError:
-                  value:
-                    code: host_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-                OriginNotAllowedError:
-                  value:
-                    code: origin_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '422':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RequestInvalidError'
-              examples:
-                RequestInvalidError:
-                  value:
-                    code: request_invalid
-                    message: example
-                    details:
-                      violations:
-                      - location: body
-                        segments: []
-                        code: required
-                        message: example
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '500':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InternalErrorError'
-              examples:
-                InternalErrorError:
-                  value:
-                    code: internal_error
-                    message: example
-                    details: null
-                    diagnostic_id: example
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-        '503':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StorageUnavailableError'
-              examples:
-                StorageUnavailableError:
-                  value:
-                    code: storage_unavailable
-                    message: example
-                    details:
-                      retry_at: null
-                    diagnostic_id: null
-                    command_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-            X-Oko-Action:
-              schema:
-                $ref: '#/components/schemas/CommandId'
-              description: Command correlation identity when known.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/HistoryPauseRequest'
-            example:
-              paused: false
     post:
       summary: History start
       operationId: history_start
@@ -7542,9 +6701,7 @@ paths:
     delete:
       summary: Remove feed
       operationId: remove_feed
-      description: Prohibit work and remove the local subscription, content, versions, media, processing, settings and jobs
-        through resumable cleanup. Deleting remains visible in the catalogue; repeats return current progress. No viewed,
-        Telegram leave/delete/read ack. Claims remain reserved until completion; re-add gets a new ID. All operations require
+      description: Hide the feed with its publications and stop new discovery. Saved content, media, settings and results are kept; adding the same source again restores this feed. All operations require
         bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input
         errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves
         outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query
@@ -7568,16 +6725,14 @@ paths:
           value returns 422. Echoed for tracked mutations.
       responses:
         '200':
-          description: Prohibit work and remove the local subscription, content, versions, media, processing, settings and
-            jobs through resumable cleanup. Deleting remains visible in the catalogue; repeats return current progress. No
-            viewed, Telegram leave/delete/read ack. Claims remain reserved until completion; re-add gets a new ID.
+          description: Hide the feed with its publications and stop new discovery. Saved content, media, settings and results are kept; adding the same source again restores this feed.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RemoveFeedResult'
               example:
                 feed_id: example
-                state: deleting
+                state: deleted
           headers:
             Cache-Control:
               schema:
@@ -10946,8 +10101,7 @@ paths:
     post:
       summary: Viewed
       operationId: viewed
-      description: Explicitly complete the whole identified publication reading composition, deleting its local available
-        content and permitting safe read acknowledgement. A repeat may return 404; never automatically replay after unknown
+      description: Explicitly complete the whole identified publication reading composition. Its content, media and results are kept and the mark can be undone. A repeat may return 404; never automatically replay after unknown
         outcome. All operations require bearer or persistent browser session authorization, allowed Host and, when present,
         matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed
         effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers
@@ -10971,8 +10125,7 @@ paths:
           value returns 422. Echoed for tracked mutations.
       responses:
         '200':
-          description: Explicitly complete the whole identified publication reading composition, deleting its local available
-            content and permitting safe read acknowledgement. A repeat may return 404; never automatically replay after unknown
+          description: Explicitly complete the whole identified publication reading composition. Its content, media and results are kept and the mark can be undone. A repeat may return 404; never automatically replay after unknown
             outcome.
           content:
             application/json:
@@ -11732,7 +10885,7 @@ paths:
     delete:
       summary: Remove empty folder
       operationId: remove_folder
-      description: Remove a folder and its settings only when it contains no feeds, including deleting and unavailable feeds.
+      description: Remove a folder and its settings only when it contains no feeds, including unavailable feeds.
         Emptiness is checked atomically with deletion. No feeds are moved or removed. All operations require bearer or persistent
         browser session authorization, allowed Host and matching Origin when present. Unknown query keys return 422. A lost
         response must be reconciled through the tracked command receipt, never automatically replayed.
@@ -11755,8 +10908,7 @@ paths:
           value returns 422. Echoed for tracked mutations.
       responses:
         '200':
-          description: Remove a folder and its settings only when it contains no feeds, including deleting and unavailable
-            feeds. Emptiness is checked atomically with deletion. No feeds are moved or removed.
+          description: Remove a folder and its settings only when it contains no feeds, including unavailable feeds. Emptiness is checked atomically with deletion. No feeds are moved or removed.
           content:
             application/json:
               schema:
@@ -12414,13 +11566,9 @@ components:
           - stopped
           - unavailable
         lifetime:
-          $ref: '#/components/schemas/LifetimePolicy'
+          $ref: '#/components/schemas/ExplicitLifetimePolicy'
         work_allowed:
           type: boolean
-        active_client_sessions:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
         sources:
           type: array
           items:
@@ -12452,7 +11600,6 @@ components:
       - runtime_state
       - lifetime
       - work_allowed
-      - active_client_sessions
       - sources
       - diagnostic_count
       - diagnostic_persistence_error
@@ -12467,7 +11614,6 @@ components:
         lifetime:
           kind: explicit
         work_allowed: true
-        active_client_sessions: 0
         sources: []
         diagnostic_count: 0
         diagnostic_persistence_error: null
@@ -12945,11 +12091,6 @@ components:
       pattern: ^[A-Za-z0-9_-]+$
       examples:
       - example
-    ClientSessionId:
-      type: string
-      minLength: 1
-      examples:
-      - example
     Timestamp:
       type: string
       format: date-time
@@ -13231,7 +12372,6 @@ components:
       - youtube_rate_limited
       - profile_unavailable
       - storage_unavailable
-      - client_presence_required
       - retry_scheduled
       examples:
       - processor_unavailable
@@ -13529,16 +12669,6 @@ components:
       - feed_id: example
         history:
           state: absent
-    HistoryPauseRequest:
-      type: object
-      properties:
-        paused:
-          type: boolean
-      required:
-      - paused
-      additionalProperties: false
-      examples:
-      - paused: false
     ExplicitLifetimePolicy:
       type: object
       properties:
@@ -13550,81 +12680,6 @@ components:
       additionalProperties: false
       examples:
       - kind: explicit
-    ClientPresenceLifetimePolicy:
-      type: object
-      properties:
-        kind:
-          type: string
-          const: client_presence
-        lease_seconds:
-          type: number
-          exclusiveMinimum: 0
-          description: 'Default: 6 seconds.'
-        grace_seconds:
-          type: number
-          exclusiveMinimum: 0
-          description: 'Default: 15 seconds.'
-        renew_after_seconds:
-          type: number
-          exclusiveMinimum: 0
-          description: 'Default: 2 seconds; less than lease_seconds.'
-      required:
-      - kind
-      - lease_seconds
-      - grace_seconds
-      - renew_after_seconds
-      additionalProperties: false
-      description: 0 < renew_after_seconds < lease_seconds. Intervals are seconds; host uses monotonic time.
-      examples:
-      - kind: client_presence
-        lease_seconds: 6
-        grace_seconds: 15
-        renew_after_seconds: 2
-    LifetimePolicy:
-      oneOf:
-      - $ref: '#/components/schemas/ExplicitLifetimePolicy'
-      - $ref: '#/components/schemas/ClientPresenceLifetimePolicy'
-      discriminator:
-        propertyName: kind
-        mapping:
-          explicit: '#/components/schemas/ExplicitLifetimePolicy'
-          client_presence: '#/components/schemas/ClientPresenceLifetimePolicy'
-      examples:
-      - kind: explicit
-    ClientSession:
-      type: object
-      properties:
-        id:
-          $ref: '#/components/schemas/ClientSessionId'
-        expires_at:
-          $ref: '#/components/schemas/Timestamp'
-        renew_after_seconds:
-          type: number
-          exclusiveMinimum: 0
-      required:
-      - id
-      - expires_at
-      - renew_after_seconds
-      additionalProperties: false
-      examples:
-      - id: example
-        expires_at: '2026-10-15T10:00:00Z'
-        renew_after_seconds: 1
-    ClientSessionClosed:
-      type: object
-      properties:
-        id:
-          $ref: '#/components/schemas/ClientSessionId'
-        closed:
-          type: boolean
-          const: true
-      required:
-      - id
-      - closed
-      additionalProperties: false
-      examples:
-      - id: example
-        closed: true
     CommandAcknowledgement:
       type: object
       properties:
@@ -13716,7 +12771,6 @@ components:
           type: string
           enum:
           - needs_connection
-          - deleting
       required:
       - id
       - title
@@ -13872,7 +12926,6 @@ components:
           - ready
           - needs_connection
           - unavailable
-          - deleting
           description: ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
         transport:
           anyOf:
@@ -13945,7 +12998,6 @@ components:
           - ready
           - needs_connection
           - unavailable
-          - deleting
           description: ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
         transport:
           anyOf:
@@ -14018,7 +13070,6 @@ components:
           - ambiguous
           - needs_connection
           - unavailable
-          - deleting
           description: ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
         transport:
           anyOf:
@@ -14095,7 +13146,6 @@ components:
           - ready
           - needs_connection
           - unavailable
-          - deleting
       required:
       - id
       - title
@@ -14455,7 +13505,6 @@ components:
         state:
           type: string
           enum:
-          - deleting
           - deleted
       required:
       - feed_id
@@ -14463,7 +13512,7 @@ components:
       additionalProperties: false
       examples:
       - feed_id: example
-        state: deleting
+        state: deleted
     DefaultSettingOrigin:
       type: object
       properties:
@@ -16040,22 +15089,14 @@ components:
     Collect409Errors:
       oneOf:
       - $ref: '#/components/schemas/RuntimeStoppedError'
-      - $ref: '#/components/schemas/DeletionInProgressError'
       discriminator:
         propertyName: code
         mapping:
           runtime_stopped: '#/components/schemas/RuntimeStoppedError'
-          deletion_in_progress: '#/components/schemas/DeletionInProgressError'
       examples:
       - code: runtime_stopped
         message: example
         details: null
-        diagnostic_id: null
-        command_id: null
-      - code: deletion_in_progress
-        message: example
-        details:
-          feed_id: example
         diagnostic_id: null
         command_id: null
     ProblemCode:
@@ -16076,8 +15117,6 @@ components:
       - command_outcome_unknown
       - material_save_failed
       - material_read_failed
-      - feed_delete_failed
-      - telegram_read_failed
       - profile_not_configured
       - profile_unavailable
       - account_identity_mismatch
@@ -17071,81 +16110,6 @@ components:
         details: null
         diagnostic_id: null
         command_id: null
-    LifetimePolicyIncompatibleError:
-      type: object
-      properties:
-        code:
-          type: string
-          const: lifetime_policy_incompatible
-        message:
-          type: string
-        details:
-          type: 'null'
-        diagnostic_id:
-          anyOf:
-          - type: string
-            minLength: 1
-          - type: 'null'
-        command_id:
-          anyOf:
-          - $ref: '#/components/schemas/CommandId'
-          - type: 'null'
-      required:
-      - code
-      - message
-      - details
-      - diagnostic_id
-      - command_id
-      additionalProperties: false
-      examples:
-      - code: lifetime_policy_incompatible
-        message: example
-        details: null
-        diagnostic_id: null
-        command_id: null
-    DeletionInProgressErrorDetails:
-      type: object
-      properties:
-        feed_id:
-          $ref: '#/components/schemas/FeedId'
-      required:
-      - feed_id
-      additionalProperties: false
-      examples:
-      - feed_id: example
-    DeletionInProgressError:
-      type: object
-      properties:
-        code:
-          type: string
-          const: deletion_in_progress
-        message:
-          type: string
-        details:
-          $ref: '#/components/schemas/DeletionInProgressErrorDetails'
-        diagnostic_id:
-          anyOf:
-          - type: string
-            minLength: 1
-          - type: 'null'
-        command_id:
-          anyOf:
-          - $ref: '#/components/schemas/CommandId'
-          - type: 'null'
-      required:
-      - code
-      - message
-      - details
-      - diagnostic_id
-      - command_id
-      additionalProperties: false
-      examples:
-      - code: deletion_in_progress
-        message: example
-        details:
-          feed_id: example
-        diagnostic_id: null
-        command_id: null
     CompositionChangedErrorDetails:
       type: object
       properties:
@@ -17749,49 +16713,6 @@ components:
           api_version: example
         diagnostic_id: null
         command_id: null
-    ClientSessionExpiredErrorDetails:
-      type: object
-      properties:
-        id:
-          $ref: '#/components/schemas/ClientSessionId'
-      required:
-      - id
-      additionalProperties: false
-      examples:
-      - id: example
-    ClientSessionExpiredError:
-      type: object
-      properties:
-        code:
-          type: string
-          const: client_session_expired
-        message:
-          type: string
-        details:
-          $ref: '#/components/schemas/ClientSessionExpiredErrorDetails'
-        diagnostic_id:
-          anyOf:
-          - type: string
-            minLength: 1
-          - type: 'null'
-        command_id:
-          anyOf:
-          - $ref: '#/components/schemas/CommandId'
-          - type: 'null'
-      required:
-      - code
-      - message
-      - details
-      - diagnostic_id
-      - command_id
-      additionalProperties: false
-      examples:
-      - code: client_session_expired
-        message: example
-        details:
-          id: example
-        diagnostic_id: null
-        command_id: null
     RequestInvalidErrorDetails:
       type: object
       properties:
@@ -18072,8 +16993,6 @@ components:
       - $ref: '#/components/schemas/MediaUnavailableError'
       - $ref: '#/components/schemas/VersionUnavailableError'
       - $ref: '#/components/schemas/RuntimeStoppedError'
-      - $ref: '#/components/schemas/LifetimePolicyIncompatibleError'
-      - $ref: '#/components/schemas/DeletionInProgressError'
       - $ref: '#/components/schemas/CompositionChangedError'
       - $ref: '#/components/schemas/VerificationExpiredError'
       - $ref: '#/components/schemas/HistoryConflictError'
@@ -18087,7 +17006,6 @@ components:
       - $ref: '#/components/schemas/ProfileAccountConflictError'
       - $ref: '#/components/schemas/CommandContextMismatchError'
       - $ref: '#/components/schemas/ApiVersionRemovedError'
-      - $ref: '#/components/schemas/ClientSessionExpiredError'
       - $ref: '#/components/schemas/RequestInvalidError'
       - $ref: '#/components/schemas/InternalErrorError'
       - $ref: '#/components/schemas/StorageUnavailableError'
@@ -18111,8 +17029,6 @@ components:
           media_unavailable: '#/components/schemas/MediaUnavailableError'
           version_unavailable: '#/components/schemas/VersionUnavailableError'
           runtime_stopped: '#/components/schemas/RuntimeStoppedError'
-          lifetime_policy_incompatible: '#/components/schemas/LifetimePolicyIncompatibleError'
-          deletion_in_progress: '#/components/schemas/DeletionInProgressError'
           composition_changed: '#/components/schemas/CompositionChangedError'
           verification_expired: '#/components/schemas/VerificationExpiredError'
           history_conflict: '#/components/schemas/HistoryConflictError'
@@ -18126,7 +17042,6 @@ components:
           profile_account_conflict: '#/components/schemas/ProfileAccountConflictError'
           command_context_mismatch: '#/components/schemas/CommandContextMismatchError'
           api_version_removed: '#/components/schemas/ApiVersionRemovedError'
-          client_session_expired: '#/components/schemas/ClientSessionExpiredError'
           request_invalid: '#/components/schemas/RequestInvalidError'
           internal_error: '#/components/schemas/InternalErrorError'
           storage_unavailable: '#/components/schemas/StorageUnavailableError'
@@ -18283,21 +17198,6 @@ components:
       additionalProperties: false
       examples:
       - operation: history_start
-        feed_id: example
-    CommandHistoryPause:
-      type: object
-      properties:
-        operation:
-          type: string
-          const: history_pause
-        feed_id:
-          $ref: '#/components/schemas/FeedId'
-      required:
-      - operation
-      - feed_id
-      additionalProperties: false
-      examples:
-      - operation: history_pause
         feed_id: example
     CommandHistoryCancel:
       type: object
@@ -18532,7 +17432,6 @@ components:
       - $ref: '#/components/schemas/CommandAddFeed'
       - $ref: '#/components/schemas/CommandRemoveFeed'
       - $ref: '#/components/schemas/CommandHistoryStart'
-      - $ref: '#/components/schemas/CommandHistoryPause'
       - $ref: '#/components/schemas/CommandHistoryCancel'
       - $ref: '#/components/schemas/CommandCollect'
       - $ref: '#/components/schemas/CommandCompleteFeed'
@@ -18564,7 +17463,6 @@ components:
           add_feed: '#/components/schemas/CommandAddFeed'
           remove_feed: '#/components/schemas/CommandRemoveFeed'
           history_start: '#/components/schemas/CommandHistoryStart'
-          history_pause: '#/components/schemas/CommandHistoryPause'
           history_cancel: '#/components/schemas/CommandHistoryCancel'
           collect: '#/components/schemas/CommandCollect'
           complete_feed: '#/components/schemas/CommandCompleteFeed'
@@ -18796,7 +17694,6 @@ components:
           - ready
           - collecting
           - unavailable
-          - deleting
         reason:
           anyOf:
           - $ref: '#/components/schemas/WaitingReason'
@@ -18908,29 +17805,6 @@ components:
         progress:
           completed: 0
           total: null
-    WorkDeleting:
-      type: object
-      properties:
-        phase:
-          type: string
-          const: deleting
-        feed_id:
-          anyOf:
-          - $ref: '#/components/schemas/FeedId'
-          - type: 'null'
-        progress:
-          $ref: '#/components/schemas/WorkProgress'
-      required:
-      - phase
-      - feed_id
-      - progress
-      additionalProperties: false
-      examples:
-      - phase: deleting
-        feed_id: null
-        progress:
-          completed: 0
-          total: null
     WorkWaiting:
       type: object
       properties:
@@ -18957,7 +17831,6 @@ components:
       - $ref: '#/components/schemas/WorkIdle'
       - $ref: '#/components/schemas/WorkCollecting'
       - $ref: '#/components/schemas/WorkProcessing'
-      - $ref: '#/components/schemas/WorkDeleting'
       - $ref: '#/components/schemas/WorkWaiting'
       discriminator:
         propertyName: phase
@@ -18965,7 +17838,6 @@ components:
           idle: '#/components/schemas/WorkIdle'
           collecting: '#/components/schemas/WorkCollecting'
           processing: '#/components/schemas/WorkProcessing'
-          deleting: '#/components/schemas/WorkDeleting'
           waiting: '#/components/schemas/WorkWaiting'
       examples:
       - phase: idle
@@ -18984,13 +17856,9 @@ components:
           - stopped
           - unavailable
         lifetime:
-          $ref: '#/components/schemas/LifetimePolicy'
+          $ref: '#/components/schemas/ExplicitLifetimePolicy'
         work_allowed:
           type: boolean
-        active_client_sessions:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
         work:
           type: array
           items:
@@ -19032,7 +17900,6 @@ components:
       - runtime_state
       - lifetime
       - work_allowed
-      - active_client_sessions
       - work
       - sources
       - ready_sources
@@ -19050,7 +17917,6 @@ components:
         lifetime:
           kind: explicit
         work_allowed: true
-        active_client_sessions: 0
         work: []
         sources: []
         ready_sources: 0
@@ -19090,21 +17956,6 @@ components:
         details: null
         diagnostic_id: null
         command_id: null
-    CreateClientSession409Errors:
-      oneOf:
-      - $ref: '#/components/schemas/LifetimePolicyIncompatibleError'
-      - $ref: '#/components/schemas/RuntimeStoppedError'
-      discriminator:
-        propertyName: code
-        mapping:
-          lifetime_policy_incompatible: '#/components/schemas/LifetimePolicyIncompatibleError'
-          runtime_stopped: '#/components/schemas/RuntimeStoppedError'
-      examples:
-      - code: lifetime_policy_incompatible
-        message: example
-        details: null
-        diagnostic_id: null
-        command_id: null
     CodexModels503Errors:
       oneOf:
       - $ref: '#/components/schemas/ProcessorUnavailableError'
@@ -19127,7 +17978,6 @@ components:
       - $ref: '#/components/schemas/DuplicateSourceError'
       - $ref: '#/components/schemas/IdentityUnconfirmedError'
       - $ref: '#/components/schemas/SourceIdentityConflictError'
-      - $ref: '#/components/schemas/DeletionInProgressError'
       - $ref: '#/components/schemas/RuntimeStoppedError'
       discriminator:
         propertyName: code
@@ -19136,7 +17986,6 @@ components:
           duplicate_source: '#/components/schemas/DuplicateSourceError'
           identity_unconfirmed: '#/components/schemas/IdentityUnconfirmedError'
           source_identity_conflict: '#/components/schemas/SourceIdentityConflictError'
-          deletion_in_progress: '#/components/schemas/DeletionInProgressError'
           runtime_stopped: '#/components/schemas/RuntimeStoppedError'
       examples:
       - code: duplicate_source
@@ -19904,7 +18753,6 @@ components:
           - paused
           - complete
           - never
-          - deleting
           - unavailable
         stage:
           type: string
@@ -19993,7 +18841,6 @@ components:
           - paused
           - complete
           - never
-          - deleting
           - unavailable
         operation:
           anyOf:
@@ -20091,9 +18938,6 @@ components:
         never:
           type: integer
           minimum: 0
-        deleting:
-          type: integer
-          minimum: 0
         unavailable:
           type: integer
           minimum: 0
@@ -20105,7 +18949,6 @@ components:
       - paused
       - complete
       - never
-      - deleting
       - unavailable
       examples:
       - collecting: 0
@@ -20115,7 +18958,6 @@ components:
         paused: 0
         complete: 0
         never: 0
-        deleting: 0
         unavailable: 0
     CollectionSnapshot:
       type: object
@@ -20156,7 +18998,6 @@ components:
           paused: 0
           complete: 0
           never: 0
-          deleting: 0
           unavailable: 0
         sources:
         - feed_id: example

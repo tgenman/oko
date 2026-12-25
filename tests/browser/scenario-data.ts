@@ -567,7 +567,7 @@ export type Job = {
   /**
    * Kind
    */
-  kind: 'discover' | 'fetch' | 'theses' | 'filter' | 'delete' | 'read';
+  kind: 'discover' | 'fetch' | 'theses' | 'filter';
   /**
    * Status
    */
@@ -916,10 +916,6 @@ export type Status = {
    * Debug Persistence Error
    */
   debug_persistence_error?: string;
-  /**
-   * Deleting
-   */
-  deleting?: boolean;
   /**
    * Error
    */

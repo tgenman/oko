@@ -159,11 +159,6 @@ class Host:
             )
             self.execution.enabled = self.execution._store.work_enabled()
             self.collection.initialize()
-            viewed = {
-                row['id'] for row in self.execution._store.db.execute("SELECT item AS id FROM jobs WHERE kind='delete'")
-            }
-            if viewed and self.execution.diagnostics:
-                self.execution.diagnostics.forget_materials(viewed)
         except (*DATABASE_ERRORS, OSError, ValueError) as error:
             record_caught('runtime.run')
             self._refuse_storage(error, str(error) if str(error).startswith('Telegram:') else STORAGE_UNAVAILABLE)

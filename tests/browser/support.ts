@@ -226,8 +226,7 @@ async function reader() {
             api_version: '3.0.0',
             runtime_state: v.stopped ? 'stopped' : v.error ? 'unavailable' : 'running',
             work_allowed: !v.stopped,
-            active_client_sessions: 1,
-            lifetime: {kind: 'client_presence', lease_seconds: 60, grace_seconds: 60, renew_after_seconds: 20},
+            lifetime: {kind: 'explicit'},
             initial_histories: (v.initial_histories || []).map((h) => ({feed_id: h.feed_id, history: history(h)})),
             youtube: youtube(v.youtube),
             work: !v.jobs?.some((j) => j.status === 'pending' || j.status === 'running')
@@ -238,7 +237,7 @@ async function reader() {
                     j.kind === 'filter' || j.kind === 'theses'
                       ? {phase: 'processing', operation: j.kind, progress: {completed: 0, total: j.count}}
                       : {
-                          phase: j.kind === 'delete' ? 'deleting' : 'collecting',
+                          phase: 'collecting',
                           feed_id: null,
                           progress: {completed: 0, total: j.count},
                         },

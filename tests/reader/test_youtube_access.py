@@ -1,6 +1,6 @@
 from tests.support.cards import read_all_cards
 from datetime import datetime
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 from tests.support.subscriptions import add_sources
 import asyncio
 import json
@@ -218,7 +218,6 @@ def test_closed_browser_and_viewed_material_allow_retry(tmp_path):
                 None,
             )
         )
-        assert close_presence(client, 'reader').status_code == 409
         clock.advance(900)
         eventually(
             lambda: len(captions.calls) == 2 and any(captions_pending(m) and not loading(m) for m in materials(client))

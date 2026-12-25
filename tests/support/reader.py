@@ -1,5 +1,5 @@
 from tests.support.cards import read_all_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import time
 
 

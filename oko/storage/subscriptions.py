@@ -408,8 +408,6 @@ class SubscriptionRepository:
             folder_title = folder_title.strip()
             if 'folder_id' in values:
                 raise ValueError('Choose an existing folder or create a new one, not both.')
-            if feed['connection'] == 'deleting':
-                raise ValueError('The feed is being deleted.')
         if 'folder_id' in values:
             self.check_owner('folder', values['folder_id'])
         if feed['kind'] == 'telegram' and 'transport' in values:
@@ -439,10 +437,7 @@ class SubscriptionRepository:
             'importance',
             'initial_days',
             'public_ai',
-            'read_history',
-            'auto_read',
             'telegram_peer',
-            'telegram_account',
             'telegram_username',
         )
         source_modified = any(field in source_fields and feed.get(field) != value for field, value in values.items())

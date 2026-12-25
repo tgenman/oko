@@ -228,7 +228,6 @@ class SubscriptionFeed(WireModel):
     initial_history_invalid: StrictBool | MISSING = MISSING
     avatar_url: StrictStr | MISSING = MISSING
     model_config = ConfigDict(extra='forbid')
-    auto_read: StrictBool | None | MISSING = Field(default=MISSING, title='Auto Read')
     connection: StrictStr | MISSING = Field(default=MISSING, title='Connection')
     folder_id: StrictStr = Field(..., title='Folder Id')
     id: StrictStr = Field(..., title='Id')
@@ -239,8 +238,6 @@ class SubscriptionFeed(WireModel):
     kind: Literal['rss', 'telegram', 'youtube', 'unresolved'] = Field(..., title='Kind')
     original_urls: list[StrictStr] | MISSING = Field(default=MISSING, title='Original Urls')
     public_ai: StrictBool | None | MISSING = Field(default=MISSING, title='Public Ai')
-    read_history: StrictBool | None | MISSING = Field(default=MISSING, title='Read History')
-    telegram_account: StrictStr | None | MISSING = Field(default=MISSING, title='Telegram Account')
     telegram_peer: StrictInt | None | MISSING = Field(default=MISSING, title='Telegram Peer')
     telegram_username: StrictStr | None | MISSING = Field(default=MISSING, title='Telegram Username')
     title: StrictStr = Field(..., title='Title')
@@ -259,7 +256,6 @@ class Feed(WireModel):
     has_unviewed: StrictBool
     avatar_url: StrictStr | MISSING = MISSING
     model_config = ConfigDict(extra='forbid')
-    auto_read: StrictBool | None | MISSING = Field(default=MISSING, title='Auto Read')
     connection: StrictStr | MISSING = Field(default=MISSING, title='Connection')
     count: StrictInt = Field(..., title='Count')
     folder_id: StrictStr = Field(..., title='Folder Id')
@@ -271,8 +267,6 @@ class Feed(WireModel):
     kind: Literal['rss', 'telegram', 'youtube', 'unresolved'] = Field(..., title='Kind')
     original_urls: list[StrictStr] | MISSING = Field(default=MISSING, title='Original Urls')
     public_ai: StrictBool | None | MISSING = Field(default=MISSING, title='Public Ai')
-    read_history: StrictBool | None | MISSING = Field(default=MISSING, title='Read History')
-    telegram_account: StrictStr | None | MISSING = Field(default=MISSING, title='Telegram Account')
     telegram_peer: StrictInt | None | MISSING = Field(default=MISSING, title='Telegram Peer')
     telegram_topic: StrictInt | None | MISSING = Field(default=MISSING, title='Telegram Topic')
     telegram_username: StrictStr | None | MISSING = Field(default=MISSING, title='Telegram Username')

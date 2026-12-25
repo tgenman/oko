@@ -319,7 +319,6 @@ def test_work_status_uses_job_reason_and_ignores_completed_absence(tmp_path, pos
             )
             work = store.work_summary(include_problems=True)
             assert len(work) == 1 and work[0].error_code == 'model-invalid'
-            assert store.status()['errors'] == ['Current explanation']
             deadline = store.wall_clock() + 120
             db = store.db
             db.execute(

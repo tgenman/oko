@@ -66,7 +66,6 @@ def test_disabled_oko_rejects_every_external_command_but_keeps_local_settings(tm
                 {'source_locator': '@fixture', 'access': {'kind': 'web'}, 'folder': 'News'},
             ),
             ('POST', '/api/v3/feeds/fixture/history', {'mode': 'count', 'count': '10'}),
-            ('PATCH', '/api/v3/feeds/fixture/history', {'paused': False}),
         ]
         for method, path, body in commands:
             response = client.request(method, path, **({'json': body} if body is not None else {}))

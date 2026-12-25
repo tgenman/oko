@@ -3,7 +3,7 @@
 from tests.support.publications import captions_state, body_text, subtitle_text, loading
 from oko.collection.contracts import DiscoveryResult
 
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import time
 import httpx
 import pytest

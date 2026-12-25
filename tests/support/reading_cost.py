@@ -10,7 +10,6 @@ import time
 from tests.support.source import publication
 
 from tests.support.synthetic_material import material as Material
-from oko.storage.publication_owners import owned_ids
 from oko.storage.transaction import transaction
 from tests.support.storage import Store
 from oko.subscriptions.subscriptions import AddFeed
@@ -66,7 +65,9 @@ def build_library(root, counts):
                 job,
                 feed,
             )
-            items.append(store.db.execute(owned_ids('= %s') + ' ORDER BY id', (feed, feed)).fetchone()[0])
+            items.append(
+                store.db.execute('SELECT id FROM publications WHERE feed_id=%s ORDER BY id', (feed,)).fetchone()[0]
+            )
         storage_action(store, 'set_work_enabled', False)
     finally:
         store.db.close()
