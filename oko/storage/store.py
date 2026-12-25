@@ -1,4 +1,3 @@
-from oko.storage.publication_owners import owned_ids
 from oko.storage.database import expect_row, Connection, INTEGRITY_ERRORS
 from oko.storage.collection_status import CollectionStatus
 from oko.storage import material_read, collection_jobs, publication_links
@@ -116,7 +115,7 @@ class Store:
                 running_source = [
                     row['id']
                     for row in self.db.execute(
-                        "SELECT id FROM jobs WHERE status='running' AND kind IN ('fetch','download_media','filter','theses','delete','feed-delete') AND reason_code LIKE 'source-%%'"
+                        "SELECT id FROM jobs WHERE status='running' AND kind IN ('fetch','download_media','filter','theses') AND reason_code LIKE 'source-%%'"
                     )
                 ]
                 job_write(self.db, "UPDATE jobs SET status='pending', generation=generation+1 WHERE status='running'")
@@ -262,13 +261,6 @@ class Store:
                 else:
                     path.unlink()
 
-    def pause_history(self, feed: str, paused: bool) -> dict[str, Any]:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Storage action requires an owning transaction')
-        self.subscriptions.check_owner('feed', feed)
-        result = self.subscriptions.history.pause(feed, paused)
-        return result
-
     def change_history(self, feed: str, selection: InitialHistory | None) -> dict[str, Any]:
         if not self.db.transaction_depth:
             raise RuntimeError('Storage action requires an owning transaction')
@@ -331,10 +323,10 @@ class Store:
                     f"""SELECT count(*) FROM unnest(%s::text[]) f(id)
             WHERE NOT EXISTS (SELECT 1 FROM jobs j
                 WHERE j.item=f.id
-                    AND j.status IN ('pending','running') AND j.kind IN ('discover','feed-delete') OFFSET 0)
-            AND NOT EXISTS (SELECT 1 FROM ({owned_ids('= f.id')}) owner WHERE EXISTS (
+                    AND j.status IN ('pending','running') AND j.kind='discover' OFFSET 0)
+            AND NOT EXISTS (SELECT 1 FROM publications owner WHERE owner.feed_id=f.id AND EXISTS (
                 SELECT 1 FROM jobs j WHERE j.item=owner.id AND j.status IN ('pending','running')
-                    AND j.kind IN ('fetch','filter','theses','delete') OFFSET 0) OFFSET 0)""",
+                    AND j.kind IN ('fetch','filter','theses') OFFSET 0) OFFSET 0)""",
                     (feeds,),
                 ).fetchone()
             )[0]
@@ -422,7 +414,7 @@ class Store:
                 UNION SELECT id FROM jobs WHERE status IN ('failed','unavailable') OR (status<>'done' AND (reason_code IS NOT NULL OR reason_message IS NOT NULL)))"""
         now, wall = self.clock(), self.wall_clock()
         rows = self.db.execute(
-            f"SELECT jobs . kind , jobs . status , jobs . reason_code AS reason_code , (jobs.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at > %s) AS source_wait , count ( * ) AS count , CASE WHEN jobs . kind IN ( 'discover' , 'feed-delete' ) THEN NULLIF ( jobs . item , '' ) WHEN jobs . kind = 'download_media' THEN ( SELECT i.feed_id FROM media_files m JOIN publications i ON i . id = m . publication_id WHERE m . id = jobs . item ) ELSE items.feed_id END AS feed , min ( jobs . next ) AS next , sum ( CASE WHEN jobs . status IN ('failed','unavailable') OR jobs . reason_message IS NOT NULL OR jobs . reason_code IS NOT NULL THEN 1 ELSE 0 END ) AS errors FROM jobs LEFT JOIN publications items ON items . id = jobs . item WHERE {condition} GROUP BY jobs . kind , jobs . status , jobs . reason_code , source_wait , feed ORDER BY min ( jobs . id )",
+            f"SELECT jobs . kind , jobs . status , jobs . reason_code AS reason_code , (jobs.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at > %s) AS source_wait , count ( * ) AS count , CASE WHEN jobs . kind = 'discover' THEN NULLIF ( jobs . item , '' ) WHEN jobs . kind = 'download_media' THEN ( SELECT i.feed_id FROM media_files m JOIN publications i ON i . id = m . publication_id WHERE m . id = jobs . item ) ELSE items.feed_id END AS feed , min ( jobs . next ) AS next , sum ( CASE WHEN jobs . status IN ('failed','unavailable') OR jobs . reason_message IS NOT NULL OR jobs . reason_code IS NOT NULL THEN 1 ELSE 0 END ) AS errors FROM jobs LEFT JOIN publications items ON items . id = jobs . item WHERE {condition} GROUP BY jobs . kind , jobs . status , jobs . reason_code , source_wait , feed ORDER BY min ( jobs . id )",
             (wall,),
         ).fetchall()
         feed_ids = sorted({row['feed'] for row in rows if row['feed']})
@@ -446,16 +438,6 @@ class Store:
             for row in rows
             if row['feed'] not in deleted
         ]
-
-    def status(self) -> dict[str, Any]:
-        rows = self.db.execute(
-            "SELECT kind , status , reason_message AS error , count ( * ) AS count FROM jobs WHERE status IN ( 'pending' , 'running' ) OR (status <> 'done' AND reason_message IS NOT NULL) GROUP BY kind , status , reason_message"
-        ).fetchall()
-        # The durable feed sweep is deletion work, not a new public job kind.
-        jobs = [dict(r, kind='delete' if r['kind'] == 'feed-delete' else r['kind']) for r in rows]
-        errors = sorted({r['error'] for r in rows if r['error']})
-        pending_deletes = any(r['kind'] in ('delete', 'feed-delete') and r['status'] != 'done' for r in rows)
-        return dict(jobs=jobs, errors=errors, deleting=pending_deletes)
 
     def work_enabled(self) -> bool:
         row = self.db.execute("SELECT value FROM state WHERE key = 'work-enabled'").fetchone()

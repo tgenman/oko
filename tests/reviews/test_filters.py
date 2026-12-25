@@ -1,7 +1,7 @@
 from tests.support.publications import body_text, summary, filter_result, filter_state, reasons
 from tests.support.cards import read_publications_for_cards
 
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 from tests.support.filters import FilterSource, transport, setup_filters
 import json
 from pathlib import Path

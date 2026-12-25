@@ -22,7 +22,6 @@ const status: RuntimeStatus = {
   api_version: '3.0.0',
   runtime_state: 'running',
   work_allowed: true,
-  active_client_sessions: 1,
   lifetime: {kind: 'explicit'},
   initial_histories: [],
   sources: [],

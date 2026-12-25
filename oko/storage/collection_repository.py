@@ -74,9 +74,7 @@ class CollectionRepository:
             access = None
             if binding and binding['kind'] == 'web':
                 access = TelegramAccess('web', binding.get('username', feed.get('telegram_username')))
-            if feed['connection'] != 'deleting' and (
-                feed['transport'] is not None or binding and binding['kind'] == 'web'
-            ):
+            if feed['transport'] is not None or binding and binding['kind'] == 'web':
                 dependencies.append(feed['id'])
             settings.append(
                 SourceSettings(
@@ -84,7 +82,6 @@ class CollectionRepository:
                     feed['transport'],
                     (feed['original_urls'] or [''])[0],
                     feed['initial_history'],
-                    feed['connection'] == 'deleting',
                     access,
                     store.subscriptions.youtube_theses(feed['id']) if feed['transport'] == 'youtube' else False,
                 )

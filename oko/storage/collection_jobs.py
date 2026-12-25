@@ -86,9 +86,7 @@ def recover(store: 'Store') -> None:
     if not store.db.transaction_depth:
         raise RuntimeError('Job recovery requires an owning transaction')
     interrupt(store)
-    for row in store.db.execute(
-        f"SELECT id , retry_at FROM jobs WHERE status = 'pending' AND ({_TARGET} OR kind IN ('delete','feed-delete'))"
-    ).fetchall():
+    for row in store.db.execute(f"SELECT id , retry_at FROM jobs WHERE status = 'pending' AND {_TARGET}").fetchall():
         deadline = store.clock() + max(0, row['retry_at'] - store.wall_clock()) if row['retry_at'] else 0
         job_write(
             store.db,

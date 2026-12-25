@@ -94,11 +94,7 @@ export async function productionReader(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      assert.equal(
-        response.status,
-        method === 'POST' && url.replace(/^v3\//, '') === 'client-sessions' ? 201 : 200,
-        await response.clone().text(),
-      );
+      assert.equal(response.status, 200, await response.clone().text());
       return response.json();
     }
     const page = await readyContext.newPage();
@@ -127,7 +123,7 @@ export async function productionReader(
         await expect
           .poll(async () => {
             const state = await api('v3/status');
-            return state.lifetime.kind === 'explicit' || state.active_client_sessions > 0;
+            return state.runtime_state !== 'stopped';
           })
           .toBe(true);
       },

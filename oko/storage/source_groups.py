@@ -48,7 +48,7 @@ def job_keys_many(store: 'Store', job_ids: list[int]) -> dict[int, tuple[str, se
         LEFT JOIN publications media_owner ON media_owner.id=m.publication_id
         LEFT JOIN publication_links l ON l.target_publication_id=coalesce(items.id,media_owner.id)
         LEFT JOIN LATERAL (SELECT * FROM publications WHERE id=l.source_publication_id OFFSET 0) root ON true
-        WHERE j.id=ANY(%s) AND j.reason_code LIKE 'source-%%' AND j.kind IN ('fetch','download_media','filter','theses','delete','feed-delete')""",
+        WHERE j.id=ANY(%s) AND j.reason_code LIKE 'source-%%' AND j.kind IN ('fetch','download_media','filter','theses')""",
         (job_ids,),
     ).fetchall()
     groups: dict[int, tuple[str, set[str]]] = {}
@@ -89,7 +89,6 @@ def group_snapshot(
             UNION SELECT g.code,g.owner,l.target_publication_id FROM source_groups g JOIN source_members m ON m.feed_id=g.owner
                 JOIN publications root ON root.id=m.publication_id
                 CROSS JOIN LATERAL (SELECT target_publication_id FROM publication_links WHERE source_publication_id=root.id OFFSET 0) l
-            UNION SELECT g.code,g.owner,c.item FROM source_groups g CROSS JOIN LATERAL (SELECT item FROM jobs WHERE kind='delete' AND payload::jsonb->>'cleanup_feed'=g.owner OFFSET 0) c
         ), targets AS MATERIALIZED (
             SELECT j.id FROM items i CROSS JOIN LATERAL (SELECT id FROM jobs WHERE kind=%s AND item=i.item AND reason_code=i.code AND reason_code LIKE 'source-%%' AND octet_length(reason_code)<=1000 OFFSET 0) j
             UNION SELECT j.id FROM items i CROSS JOIN LATERAL (SELECT id FROM media_files WHERE publication_id=i.item OFFSET 0) m
@@ -135,19 +134,15 @@ def group_snapshot(
     first, first_owner = selected[0]
     code = first['reason_code']
     title = {
-        'feed-delete': 'Удаление фида не завершено',
         'fetch': 'Не удалось загрузить материал',
         'download_media': 'Не удалось загрузить вложение',
-        'delete': 'Удаление не завершено',
     }.get(kind, 'Не удалось обработать материал')
     result: dict[str, Any] = dict(
         id=identity,
         code=code,
         section='object',
         title=title,
-        consequence='Око продолжает попытки удаления.'
-        if kind in ('delete', 'feed-delete')
-        else 'Сохранённое содержимое остаётся доступным.',
+        consequence='Сохранённое содержимое остаётся доступным.',
         next_step='Включите обработку, чтобы повторить попытку.'
         if first['status'] == 'blocked'
         else 'Повторите загрузку вручную.'
@@ -164,18 +159,16 @@ def group_snapshot(
         outcome=None,
         next_at=None,
     )
-    if first['reason_message'] and kind != 'delete':
+    if first['reason_message']:
         result['reason'] = first['reason_message']
     if code == 'source-reconnect':
         result.update(section='action', next_step='Проверьте привязку источника; доступ не изменяется автоматически.')
     seen_objects: set[tuple[str, str | None]] = set()
     result['_source_codes'] = {row['reason_code'] for row, _ in selected}
     for row, owner in selected:
-        obj = dict(
-            kind='feed' if kind == 'feed-delete' else 'material', id=owner if kind == 'feed-delete' else row['affected']
-        )
+        obj = dict(kind='material', id=row['affected'])
         key = (obj['kind'], obj['id'])
-        if kind != 'delete' and key not in seen_objects:
+        if key not in seen_objects:
             seen_objects.add(key)
             result['objects'].append(obj)
     return result, timed, members
@@ -275,7 +268,7 @@ def sync(
             if valid:
                 objects = marked_body['objects']
                 valid = (
-                    bool(objects or kind == 'delete')
+                    bool(objects)
                     and marked_body.get('action') is None
                     and (current is not None or canonical in (evidence or {}))
                     and all(
@@ -330,7 +323,7 @@ def sync(
                     and body.get('operation') == 'producer:' + kind
                     and body.get('code') in actual_codes
                     and isinstance(body.get('objects'), list)
-                    and bool(body['objects'] or kind == 'delete')
+                    and bool(body['objects'])
                     and all(
                         isinstance(obj, dict)
                         and set(obj) == {'kind', 'id'}
@@ -422,7 +415,7 @@ def sync_transition(
                 and body.get('state') in ('current', 'retrying')
                 and body.get('action') is None
                 and isinstance(objects, list)
-                and (bool(objects) or kind == 'delete')
+                and bool(objects)
                 and all(
                     isinstance(obj, dict) and set(obj) == {'kind', 'id'} and (obj.get('kind'), obj.get('id')) in allowed
                     for obj in objects
@@ -606,7 +599,7 @@ def job_evidence_many(store: 'Store', rows: Sequence[tuple[int, str | None]]) ->
             LEFT JOIN publications media_owner ON media_owner.id=m.publication_id
             LEFT JOIN publication_links l ON l.target_publication_id=coalesce(items.id,media_owner.id)
             LEFT JOIN LATERAL (SELECT * FROM publications WHERE id=l.source_publication_id OFFSET 0) root ON true
-            WHERE j.kind IN ('fetch','download_media','filter','theses','delete','feed-delete') AND coalesce(v.code,j.reason_code) LIKE 'source-%%'""",
+            WHERE j.kind IN ('fetch','download_media','filter','theses') AND coalesce(v.code,j.reason_code) LIKE 'source-%%'""",
             ([r[0] for r in batch], [r[1] for r in batch]),
         ).fetchall()
         for row in found:
@@ -614,9 +607,8 @@ def job_evidence_many(store: 'Store', rows: Sequence[tuple[int, str | None]]) ->
             key = 'job:' + row['code'] + ':' + owner + ':' + row['kind']
             objects = evidence.setdefault(key, set())
             objects.add(('code', row['code']))
-            value = owner if row['kind'] == 'feed-delete' else row['affected']
-            if row['kind'] != 'delete' and isinstance(value, str):
-                objects.add(('feed' if row['kind'] == 'feed-delete' else 'material', value))
+            if isinstance(row['affected'], str):
+                objects.add(('material', row['affected']))
     return evidence
 
 
@@ -632,7 +624,7 @@ def previous_feed_groups(
         LEFT JOIN publications media_owner ON media_owner.id=m.publication_id
         LEFT JOIN publication_links l ON l.target_publication_id=coalesce(items.id,media_owner.id)
         LEFT JOIN LATERAL (SELECT * FROM publications WHERE id=l.source_publication_id OFFSET 0) root ON true
-        WHERE j.id=%s AND j.reason_code LIKE 'source-%%' AND j.kind IN ('fetch','download_media','filter','theses','delete','feed-delete')""",
+        WHERE j.id=%s AND j.reason_code LIKE 'source-%%' AND j.kind IN ('fetch','download_media','filter','theses')""",
         (feed, job_id),
     ).fetchall()
     if not rows:
@@ -643,7 +635,6 @@ def previous_feed_groups(
         key = 'job:' + row['reason_code'] + ':' + owner + ':' + row['kind']
         objects = evidence.setdefault(key, set())
         objects.add(('code', row['reason_code']))
-        value = owner if row['kind'] == 'feed-delete' else row['affected']
-        if row['kind'] != 'delete' and isinstance(value, str):
-            objects.add(('feed' if row['kind'] == 'feed-delete' else 'material', value))
+        if isinstance(row['affected'], str):
+            objects.add(('material', row['affected']))
     return rows[0]['kind'], evidence

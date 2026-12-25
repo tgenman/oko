@@ -1,4 +1,4 @@
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 from pathlib import Path
 from typing import Any
 from fastapi.testclient import TestClient

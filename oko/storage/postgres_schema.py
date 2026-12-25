@@ -1,7 +1,12 @@
-"""Current PostgreSQL schema baseline."""
+"""Current PostgreSQL schema: the installed baseline and the releases after it."""
 
 from pathlib import Path
 
 from oko.storage.postgres_migrations import Migration
 
-MIGRATIONS = (Migration(131, 'baseline', (Path(__file__).parent / 'postgres' / 'baseline.sql').read_text()),)
+_SQL = Path(__file__).parent / 'postgres'
+
+MIGRATIONS = (
+    Migration(131, 'baseline', (_SQL / 'baseline.sql').read_text()),
+    Migration(132, 'remove-leftovers', (_SQL / '132-remove-leftovers.sql').read_text()),
+)

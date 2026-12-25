@@ -45,7 +45,8 @@ python -m oko.storage.postgres_migrations --check --database-url-file /run/secre
 python -m oko --persistent --no-browser --data /var/lib/oko --database-url-file /run/secrets/oko-reader-dsn
 ```
 
-`oko/storage/postgres/baseline.sql` creates the current schema for a new library.
+`oko/storage/postgres/baseline.sql` and the numbered files after it create the current
+schema for a new library. The baseline is already installed and must not be edited.
 Subsequent migrations are ordered and immutable. The ledger verifies versions,
 names and SHA-256 checksums. Pending changes commit as one transaction.
 Schemas and backups created before the baseline are not supported.

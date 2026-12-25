@@ -27,7 +27,6 @@ class SourceSettings:
     transport: str
     url: str
     initial_history: dict[str, Any] | None
-    deleting: bool = False
     telegram: TelegramAccess | None = None
     want_captions: bool = False
 
@@ -81,8 +80,6 @@ class Sources:
                 continue
             config = deepcopy(supplied)
             access = config.telegram
-            if config.deleting:
-                continue
             previous = self.sources.get(config.feed)
             if config.transport == 'youtube' and self._rss_enabled:
                 kind: Literal['rss', 'telegram', 'youtube'] = 'youtube'

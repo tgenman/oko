@@ -63,7 +63,6 @@ def command_recovery(context: wire.CommandContext) -> tuple[list[wire.AffectedRe
             wire.CommandFeedPatch,
             wire.CommandRemoveFeed,
             wire.CommandHistoryStart,
-            wire.CommandHistoryPause,
             wire.CommandHistoryCancel,
         ),
     ):
@@ -117,9 +116,6 @@ def producer_code(raw: str, kind: str) -> str:
     return {
         'filter': 'processing_failed',
         'theses': 'processing_failed',
-        'delete': 'feed_delete_failed',
-        'feed-delete': 'feed_delete_failed',
-        'read': 'telegram_read_failed',
     }.get(kind, 'source_unavailable')
 
 
@@ -205,7 +201,7 @@ def problem(
                         )
                     )
                 )
-        elif code not in ('source_identity_conflict', 'duplicate_source', 'feed_delete_failed', 'storage_unavailable'):
+        elif code not in ('source_identity_conflict', 'duplicate_source', 'storage_unavailable'):
             if materials:
                 intent = (
                     'inspect_materials'
@@ -372,8 +368,6 @@ def work(jobs: list['WorkSummary']) -> list[wire.WorkEntry]:
                     )
                 )
             )
-        elif job.kind in ('delete', 'feed-delete'):
-            result.append(wire.WorkEntry(wire.WorkDeleting(phase='deleting', feed_id=feed, progress=progress)))
         else:
             result.append(wire.WorkEntry(wire.WorkCollecting(phase='collecting', feed_id=feed, progress=progress)))
     return result or [wire.WorkEntry(wire.WorkIdle(phase='idle'))]
@@ -525,16 +519,13 @@ def subscription(value: facts.SubscriptionFeed, binding: dict[str, object] | Non
         if binding and binding['kind'] == 'web':
             data['access'] = telegram_access(value, binding).model_dump(mode='json')
         else:
-            data['connection'] = 'deleting' if data['connection'] == 'deleting' else 'needs_connection'
+            data['connection'] = 'needs_connection'
             data['access'] = telegram_access(value, binding).model_dump(mode='json')
         data.pop('transport', None)
     for key in (
-        'telegram_account',
         'telegram_peer',
         'telegram_topic',
         'telegram_username',
-        'read_history',
-        'auto_read',
     ):
         data.pop(key, None)
     return wire.SubscriptionFeed.model_validate(data)

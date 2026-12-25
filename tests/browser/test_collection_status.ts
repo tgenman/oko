@@ -48,7 +48,6 @@ const snapshot: CollectionSnapshot = {
     paused: 0,
     complete: 0,
     never: 0,
-    deleting: 0,
     unavailable: 0,
   },
   sources: [source],

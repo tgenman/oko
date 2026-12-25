@@ -11,22 +11,6 @@ def fault(point: str) -> None:
         os._exit(79)
 
 
-class HeldPresenceBody:
-    """Pin the crash-before-registration-body interleaving in process tests."""
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        async def held(message):
-            if message['type'] == 'http.response.body':
-                await asyncio.Event().wait()
-            await send(message)
-
-        target = scope.get('path') == '/api/v3/client-sessions' and scope.get('method') == 'POST'
-        await self.app(scope, receive, held if target else send)
-
-
 class ResistantSource(SyntheticSource):
     async def fetch(self, publication):
         import sys
@@ -77,8 +61,6 @@ if __name__ == '__main__':
         if synthetic:
             options['rss_enabled'] = False
         app = create_app(root, **options)
-        if os.environ.get('OKO_TEST_HOLD_PRESENCE_BODY') == '1':
-            app.add_middleware(HeldPresenceBody)
         return app
 
     entrypoint.create_app = fixture_app

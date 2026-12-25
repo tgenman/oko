@@ -182,50 +182,6 @@ export type ClientDiagnosticEvent = {
     traceback?: string;
 };
 
-/**
- * 0 < renew_after_seconds < lease_seconds. Intervals are seconds; host uses monotonic time.
- */
-export type ClientPresenceLifetimePolicy = {
-    /**
-     * Default: 15 seconds.
-     */
-    grace_seconds: number;
-    kind: 'client_presence';
-    /**
-     * Default: 6 seconds.
-     */
-    lease_seconds: number;
-    /**
-     * Default: 2 seconds; less than lease_seconds.
-     */
-    renew_after_seconds: number;
-};
-
-export type ClientSession = {
-    expires_at: Timestamp;
-    id: ClientSessionId;
-    renew_after_seconds: number;
-};
-
-export type ClientSessionClosed = {
-    closed: true;
-    id: ClientSessionId;
-};
-
-export type ClientSessionExpiredError = {
-    code: 'client_session_expired';
-    command_id: CommandId | null;
-    details: ClientSessionExpiredErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ClientSessionExpiredErrorDetails = {
-    id: ClientSessionId;
-};
-
-export type ClientSessionId = string;
-
 export type CodexAvailability = ({
     state: 'available';
 } & CodexAvailable) | ({
@@ -322,16 +278,13 @@ export type CodexUnavailable = {
     version: string | null;
 };
 
-export type Collect409Errors = ({
+export type Collect409Errors = {
     code: 'runtime_stopped';
-} & RuntimeStoppedError) | ({
-    code: 'deletion_in_progress';
-} & DeletionInProgressError);
+} & RuntimeStoppedError;
 
 export type CollectionCounts = {
     collecting: number;
     complete: number;
-    deleting: number;
     error: number;
     never: number;
     paused: number;
@@ -377,7 +330,7 @@ export type CollectionOperation = {
     retry_at: Timestamp | null;
     stage: string;
     started_at: Timestamp | null;
-    state: 'collecting' | 'queued' | 'waiting' | 'error' | 'paused' | 'complete' | 'never' | 'deleting' | 'unavailable';
+    state: 'collecting' | 'queued' | 'waiting' | 'error' | 'paused' | 'complete' | 'never' | 'unavailable';
     time_kind: 'attempt' | 'waiting' | 'queue';
 };
 
@@ -418,7 +371,7 @@ export type CollectionSource = {
     operation_count: number;
     source_kind: string;
     source_url: string;
-    state: 'collecting' | 'queued' | 'waiting' | 'error' | 'paused' | 'complete' | 'never' | 'deleting' | 'unavailable';
+    state: 'collecting' | 'queued' | 'waiting' | 'error' | 'paused' | 'complete' | 'never' | 'unavailable';
     title: string;
     waiting_count: number;
 };
@@ -491,8 +444,6 @@ export type CommandContext = ({
 } & CommandRemoveFeed) | ({
     operation: 'history_start';
 } & CommandHistoryStart) | ({
-    operation: 'history_pause';
-} & CommandHistoryPause) | ({
     operation: 'history_cancel';
 } & CommandHistoryCancel) | ({
     operation: 'collect';
@@ -547,11 +498,6 @@ export type CommandFeedPatch = {
 export type CommandHistoryCancel = {
     feed_id: FeedId;
     operation: 'history_cancel';
-};
-
-export type CommandHistoryPause = {
-    feed_id: FeedId;
-    operation: 'history_pause';
 };
 
 export type CommandHistoryStart = {
@@ -740,12 +686,6 @@ export type CompositionChangedErrorDetails = {
     preview: CompletionPreview;
 };
 
-export type CreateClientSession409Errors = ({
-    code: 'lifetime_policy_incompatible';
-} & LifetimePolicyIncompatibleError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError);
-
 export type CredentialsChange = ({
     action: 'keep';
 } & CredentialsKeep) | ({
@@ -796,18 +736,6 @@ export type CursorExpired = {
 
 export type DefaultSettingOrigin = {
     scope: 'default';
-};
-
-export type DeletionInProgressError = {
-    code: 'deletion_in_progress';
-    command_id: CommandId | null;
-    details: DeletionInProgressErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type DeletionInProgressErrorDetails = {
-    feed_id: FeedId;
 };
 
 export type DiagnosticAccepted = {
@@ -975,10 +903,6 @@ export type ErrorEnvelope = ({
 } & VersionUnavailableError) | ({
     code: 'runtime_stopped';
 } & RuntimeStoppedError) | ({
-    code: 'lifetime_policy_incompatible';
-} & LifetimePolicyIncompatibleError) | ({
-    code: 'deletion_in_progress';
-} & DeletionInProgressError) | ({
     code: 'composition_changed';
 } & CompositionChangedError) | ({
     code: 'verification_expired';
@@ -1005,8 +929,6 @@ export type ErrorEnvelope = ({
 } & CommandContextMismatchError) | ({
     code: 'api_version_removed';
 } & ApiVersionRemovedError) | ({
-    code: 'client_session_expired';
-} & ClientSessionExpiredError) | ({
     code: 'request_invalid';
 } & RequestInvalidError) | ({
     code: 'internal_error';
@@ -1305,10 +1227,6 @@ export type HistoryNotStarted = {
     state: 'not_started';
 };
 
-export type HistoryPauseRequest = {
-    paused: boolean;
-};
-
 export type HistoryPaused = {
     paused_phase: 'not_started' | 'discovering' | 'fetching' | 'waiting';
     progress: HistoryProgress;
@@ -1411,20 +1329,6 @@ export type InternalErrorError = {
     command_id: CommandId | null;
     details: null;
     diagnostic_id: string;
-    message: string;
-};
-
-export type LifetimePolicy = ({
-    kind: 'explicit';
-} & ExplicitLifetimePolicy) | ({
-    kind: 'client_presence';
-} & ClientPresenceLifetimePolicy);
-
-export type LifetimePolicyIncompatibleError = {
-    code: 'lifetime_policy_incompatible';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string | null;
     message: string;
 };
 
@@ -1567,7 +1471,7 @@ export type PowerRequest = {
 
 export type Problem = CurrentProblem | RetryingProblem | FinishedProblem;
 
-export type ProblemCode = 'history_invalid' | 'job_target_unknown' | 'processor_not_configured' | 'processor_configuration_invalid' | 'public_ai_not_allowed' | 'source_reconnect_required' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'command_failed' | 'command_outcome_unknown' | 'material_save_failed' | 'material_read_failed' | 'feed_delete_failed' | 'telegram_read_failed' | 'profile_not_configured' | 'profile_unavailable' | 'account_identity_mismatch' | 'source_identity_conflict' | 'duplicate_source' | 'profile_in_use' | 'profile_account_conflict';
+export type ProblemCode = 'history_invalid' | 'job_target_unknown' | 'processor_not_configured' | 'processor_configuration_invalid' | 'public_ai_not_allowed' | 'source_reconnect_required' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'command_failed' | 'command_outcome_unknown' | 'material_save_failed' | 'material_read_failed' | 'profile_not_configured' | 'profile_unavailable' | 'account_identity_mismatch' | 'source_identity_conflict' | 'duplicate_source' | 'profile_in_use' | 'profile_account_conflict';
 
 export type ProblemId = string;
 
@@ -1877,7 +1781,7 @@ export type RecoveryRetryTheses = {
 
 export type RemoveFeedResult = {
     feed_id: FeedId;
-    state: 'deleting' | 'deleted';
+    state: 'deleted';
 };
 
 export type RemoveFolder409Errors = ({
@@ -1955,7 +1859,7 @@ export type RssSubscriptionFeed = {
     /**
      * ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
      */
-    connection: 'ready' | 'needs_connection' | 'unavailable' | 'deleting';
+    connection: 'ready' | 'needs_connection' | 'unavailable';
     folder_id: FolderId;
     history: HistoryState;
     id: FeedId;
@@ -1982,12 +1886,11 @@ export type RuntimeResource = {
 };
 
 export type RuntimeStatus = {
-    active_client_sessions: number;
     api_version: string;
     diagnostic_count: number;
     diagnostic_persistence_error: string | null;
     initial_histories: Array<FeedHistoryState>;
-    lifetime: LifetimePolicy;
+    lifetime: ExplicitLifetimePolicy;
     problems: ProblemSnapshot;
     ready_sources: number;
     runtime_state: 'running' | 'disabled' | 'stopping' | 'stopped' | 'unavailable';
@@ -2118,7 +2021,7 @@ export type SourceState = {
     gap: string | null;
     message: string | null;
     reason: WaitingReason | null;
-    state: 'ready' | 'collecting' | 'unavailable' | 'deleting';
+    state: 'ready' | 'collecting' | 'unavailable';
     title: string;
 };
 
@@ -2149,13 +2052,12 @@ export type StatusProgress = {
 };
 
 export type StatusSummary = {
-    active_client_sessions: number;
     api_version: string;
     collection: StatusProgress;
     diagnostic_count: number;
     diagnostic_persistence_error: string | null;
     enabled: boolean;
-    lifetime: LifetimePolicy;
+    lifetime: ExplicitLifetimePolicy;
     problems: Array<StatusProblem>;
     processing: StatusProgress;
     runtime_state: 'running' | 'disabled' | 'stopping' | 'stopped' | 'unavailable';
@@ -2232,8 +2134,6 @@ export type TelegramConnect409Errors = ({
 } & IdentityUnconfirmedError) | ({
     code: 'source_identity_conflict';
 } & SourceIdentityConflictError) | ({
-    code: 'deletion_in_progress';
-} & DeletionInProgressError) | ({
     code: 'runtime_stopped';
 } & RuntimeStoppedError);
 
@@ -2265,7 +2165,7 @@ export type TelegramUnconfiguredAccess = {
 export type TelegramUnconfiguredSubscriptionFeed = {
     access: TelegramUnconfiguredAccess;
     avatar_url?: FeedAvatarUrl;
-    connection: 'needs_connection' | 'deleting';
+    connection: 'needs_connection';
     folder_id: FolderId;
     history: HistoryState;
     id: FeedId;
@@ -2305,7 +2205,7 @@ export type TelegramWebConnectRequest = {
 export type TelegramWebSubscriptionFeed = {
     access: TelegramWebAccess;
     avatar_url?: FeedAvatarUrl;
-    connection: 'ready' | 'needs_connection' | 'unavailable' | 'deleting';
+    connection: 'ready' | 'needs_connection' | 'unavailable';
     folder_id: FolderId;
     history: HistoryState;
     id: FeedId;
@@ -2327,7 +2227,7 @@ export type UnresolvedSubscriptionFeed = {
     /**
      * ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
      */
-    connection: 'ambiguous' | 'needs_connection' | 'unavailable' | 'deleting';
+    connection: 'ambiguous' | 'needs_connection' | 'unavailable';
     folder_id: FolderId;
     history: HistoryState;
     id: FeedId;
@@ -2362,17 +2262,11 @@ export type VersionUnavailableErrorDetails = {
     number: number;
 };
 
-export type WaitingReason = 'processor_unavailable' | 'processor_not_configured' | 'public_ai_not_allowed' | 'source_unavailable' | 'youtube_rate_limited' | 'profile_unavailable' | 'storage_unavailable' | 'client_presence_required' | 'retry_scheduled';
+export type WaitingReason = 'processor_unavailable' | 'processor_not_configured' | 'public_ai_not_allowed' | 'source_unavailable' | 'youtube_rate_limited' | 'profile_unavailable' | 'storage_unavailable' | 'retry_scheduled';
 
 export type WorkCollecting = {
     feed_id: FeedId | null;
     phase: 'collecting';
-    progress: WorkProgress;
-};
-
-export type WorkDeleting = {
-    feed_id: FeedId | null;
-    phase: 'deleting';
     progress: WorkProgress;
 };
 
@@ -2383,8 +2277,6 @@ export type WorkEntry = ({
 } & WorkCollecting) | ({
     phase: 'processing';
 } & WorkProcessing) | ({
-    phase: 'deleting';
-} & WorkDeleting) | ({
     phase: 'waiting';
 } & WorkWaiting);
 
@@ -2433,7 +2325,7 @@ export type YoutubeSubscriptionFeed = {
     /**
      * ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
      */
-    connection: 'ready' | 'needs_connection' | 'unavailable' | 'deleting';
+    connection: 'ready' | 'needs_connection' | 'unavailable';
     folder_id: FolderId;
     history: HistoryState;
     id: FeedId;
@@ -2613,161 +2505,6 @@ export type UnreadCardsResponses = {
 };
 
 export type UnreadCardsResponse = UnreadCardsResponses[keyof UnreadCardsResponses];
-
-export type CreateClientSessionData = {
-    body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
-    path?: never;
-    query?: never;
-    url: '/api/v3/client-sessions';
-};
-
-export type CreateClientSessionErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: AuthorizationErrors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    409: CreateClientSession409Errors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: RequestInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: InternalErrorError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: StorageUnavailableError;
-};
-
-export type CreateClientSessionError = CreateClientSessionErrors[keyof CreateClientSessionErrors];
-
-export type CreateClientSessionResponses = {
-    /**
-     * Create fresh presence under client_presence only. The new opaque ID has a lease and renew interval; it neither authenticates nor executes a business command.
-     */
-    201: ClientSession;
-};
-
-export type CreateClientSessionResponse = CreateClientSessionResponses[keyof CreateClientSessionResponses];
-
-export type CloseClientSessionData = {
-    body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
-    path: {
-        /**
-         * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-         */
-        identity: string;
-    };
-    query?: never;
-    url: '/api/v3/client-sessions/{identity}';
-};
-
-export type CloseClientSessionErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: AuthorizationErrors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    409: LifetimePolicyIncompatibleError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: RequestInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: InternalErrorError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: StorageUnavailableError;
-};
-
-export type CloseClientSessionError = CloseClientSessionErrors[keyof CloseClientSessionErrors];
-
-export type CloseClientSessionResponses = {
-    /**
-     * Close presence idempotently. Repeating an absent ID succeeds without extending the last-client departure time.
-     */
-    200: ClientSessionClosed;
-};
-
-export type CloseClientSessionResponse = CloseClientSessionResponses[keyof CloseClientSessionResponses];
-
-export type RenewClientSessionData = {
-    body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
-    path: {
-        /**
-         * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-         */
-        identity: string;
-    };
-    query?: never;
-    url: '/api/v3/client-sessions/{identity}';
-};
-
-export type RenewClientSessionErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: AuthorizationErrors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    409: CreateClientSession409Errors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    410: ClientSessionExpiredError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: RequestInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: InternalErrorError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: StorageUnavailableError;
-};
-
-export type RenewClientSessionError = RenewClientSessionErrors[keyof RenewClientSessionErrors];
-
-export type RenewClientSessionResponses = {
-    /**
-     * Renew a currently live presence ID using the monotonic host clock. Expired IDs return 410 and cannot be revived; explicitly create a new session.
-     */
-    200: ClientSession;
-};
-
-export type RenewClientSessionResponse = RenewClientSessionResponses[keyof RenewClientSessionResponses];
 
 export type CollectData = {
     /**
@@ -3414,7 +3151,7 @@ export type RemoveFeedError = RemoveFeedErrors[keyof RemoveFeedErrors];
 
 export type RemoveFeedResponses = {
     /**
-     * Prohibit work and remove the local subscription, content, versions, media, processing, settings and jobs through resumable cleanup. Deleting remains visible in the catalogue; repeats return current progress. No viewed, Telegram leave/delete/read ack. Claims remain reserved until completion; re-add gets a new ID.
+     * Hide the feed with its publications and stop new discovery. Saved content, media, settings and results are kept; adding the same source again restores this feed.
      */
     200: RemoveFeedResult;
 };
@@ -3536,62 +3273,6 @@ export type HistoryCancelResponses = {
 };
 
 export type HistoryCancelResponse = HistoryCancelResponses[keyof HistoryCancelResponses];
-
-export type HistoryPauseData = {
-    body: HistoryPauseRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
-    path: {
-        /**
-         * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-         */
-        identity: string;
-    };
-    query?: never;
-    url: '/api/v3/feeds/{identity}/history';
-};
-
-export type HistoryPauseErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: AuthorizationErrors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    404: ResourceNotFoundError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    409: HistoryConflictError | RuntimeDisabledError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: RequestInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: InternalErrorError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: StorageUnavailableError;
-};
-
-export type HistoryPauseError = HistoryPauseErrors[keyof HistoryPauseErrors];
-
-export type HistoryPauseResponses = {
-    /**
-     * Resume of the existing archive run. Manual pause is rejected.
-     */
-    200: FeedHistoryState;
-};
-
-export type HistoryPauseResponse = HistoryPauseResponses[keyof HistoryPauseResponses];
 
 export type HistoryStartData = {
     body: HistoryCountSelection;
@@ -3735,7 +3416,7 @@ export type RemoveFolderError = RemoveFolderErrors[keyof RemoveFolderErrors];
 
 export type RemoveFolderResponses = {
     /**
-     * Remove a folder and its settings only when it contains no feeds, including deleting and unavailable feeds. Emptiness is checked atomically with deletion. No feeds are moved or removed.
+     * Remove a folder and its settings only when it contains no feeds, including unavailable feeds. Emptiness is checked atomically with deletion. No feeds are moved or removed.
      */
     200: CommandAcknowledgement;
 };
@@ -4355,7 +4036,7 @@ export type ViewedError = ViewedErrors[keyof ViewedErrors];
 
 export type ViewedResponses = {
     /**
-     * Explicitly complete the whole identified publication reading composition, deleting its local available content and permitting safe read acknowledgement. A repeat may return 404; never automatically replay after unknown outcome.
+     * Explicitly complete the whole identified publication reading composition. Its content, media and results are kept and the mark can be undone. A repeat may return 404; never automatically replay after unknown outcome.
      */
     200: CommandAcknowledgement;
 };
@@ -5171,7 +4852,7 @@ export type StatusError = StatusErrors[keyof StatusErrors];
 
 export type StatusResponses = {
     /**
-     * Read runtime, lifetime and typed concurrent work snapshots. A status read does not create client presence or start external work.
+     * Read runtime, lifetime and typed concurrent work snapshots.
      */
     200: StatusSummary;
 };
@@ -5211,7 +4892,7 @@ export type StatusDetailsError = StatusDetailsErrors[keyof StatusDetailsErrors];
 
 export type StatusDetailsResponses = {
     /**
-     * Read runtime, lifetime and typed concurrent work snapshots. A status read does not create client presence or start external work.
+     * Read runtime, lifetime and typed concurrent work snapshots.
      */
     200: RuntimeStatus;
 };
@@ -5291,7 +4972,7 @@ export type SubscriptionListError = SubscriptionListErrors[keyof SubscriptionLis
 
 export type SubscriptionListResponses = {
     /**
-     * Read saved folders and source subscriptions, including deleting entries without inventing identity.
+     * Read saved folders and source subscriptions. Removed feeds are not listed.
      */
     200: SubscriptionCatalog;
 };

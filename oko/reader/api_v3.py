@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 import hashlib
 import json
-from typing import Literal, NoReturn
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -118,21 +118,6 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
     async def api_error(request: Request, error: ApiError) -> JSONResponse:
         return error_response(error.status, error.value)
 
-    def policy() -> NoReturn:
-        # Keep the former endpoints' typed response for older clients.
-        raise ApiError(
-            409,
-            wire.ErrorEnvelope(
-                wire.LifetimePolicyIncompatibleError(
-                    code='lifetime_policy_incompatible',
-                    message='Клиентские сессии не используются при явной остановке',
-                    details=None,
-                    diagnostic_id=None,
-                    command_id=None,
-                )
-            ),
-        )
-
     status_storage = ''
     final_status: wire.RuntimeStatus | None = None
     status_version: object = 0
@@ -203,7 +188,6 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
                     'runtime_state',
                     'lifetime',
                     'work_allowed',
-                    'active_client_sessions',
                     'sources',
                     'diagnostic_count',
                     'diagnostic_persistence_error',
@@ -296,7 +280,6 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             problems = problems.model_copy(
                 update={'current': visible(problems.current), 'recent': visible(problems.recent)}
             )
-        policy = wire.ExplicitLifetimePolicy(kind='explicit')
         return wire.RuntimeStatus(
             api_version='3.0.0',
             runtime_state='stopped'
@@ -306,9 +289,8 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             else 'disabled'
             if not runtime.enabled
             else 'running',
-            lifetime=wire.LifetimePolicy(policy),
+            lifetime=wire.ExplicitLifetimePolicy(kind='explicit'),
             work_allowed=runtime._live(),
-            active_client_sessions=0,
             work=[
                 wire.WorkEntry(
                     wire.WorkWaiting(phase='waiting', reason=wire.WaitingReason('storage_unavailable'), retry_at=None)
@@ -353,15 +335,11 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             enabled=runtime.enabled,
             stopped=runtime.stopped,
             work_allowed=runtime._live(),
-            clients=0,
             sources=sorted(runtime._sources),
             diagnostics=[(r['id'], r['count'], r['last_time']) for r in journal.records],
             diagnostic_error=journal.persistence_error,
             error=runtime._error,
             lifetime='explicit',
-            lease=None,
-            grace=None,
-            renew=None,
         )
 
     runtime.reader_advance = lambda: runtime.queries.versions.advance()
@@ -378,18 +356,6 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
                 final_status.problems.updated_at = timestamp(version['changed'])
 
     runtime.reader_finish = finish_status
-
-    @app.post('/api/v3/client-sessions', status_code=201, response_model=wire.ClientSession)
-    async def create_client_session() -> wire.ClientSession:
-        policy()
-
-    @app.put('/api/v3/client-sessions/{identity}', response_model=wire.ClientSession)
-    async def renew_client_session(identity: str) -> wire.ClientSession:
-        policy()
-
-    @app.delete('/api/v3/client-sessions/{identity}', response_model=wire.ClientSessionClosed)
-    async def close_client_session(identity: str) -> wire.ClientSessionClosed:
-        policy()
 
     @app.put('/api/v3/power', response_model=wire.CommandAcknowledgement)
     async def power(request: Request, body: wire.PowerRequest) -> wire.CommandAcknowledgement:

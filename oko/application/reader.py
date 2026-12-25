@@ -145,9 +145,9 @@ class ReaderApplication:
     def require_store(self) -> Store:
         return self.execution.require_store()
 
-    def material_was_viewed(self, identity: str) -> bool:
+    def material_missing(self, identity: str) -> bool:
         if self._store:
-            return self.queries.was_viewed(identity)
+            return self.queries.missing_material(identity)
         return False
 
     def collection_snapshot(self, feed_id: str | None = None) -> dict[str, Any]:
@@ -305,18 +305,11 @@ class ReaderApplication:
             current = self.require_store()
             self._sync_sources()
             if feed is not None:
-                saved = next((entry for entry in self.queries.feeds() if entry['id'] == feed), None)
-                if saved is None:
+                if not any(entry['id'] == feed for entry in self.queries.feeds()):
                     raise ActionError('missing', 'Фид недоступен')
-                if saved['connection'] == 'deleting':
-                    raise ActionError('conflict', 'Фид удаляется', code='deletion_in_progress')
             if folder is not None and not any(f['id'] == folder for f in self.queries.folders()):
                 raise ActionError('missing', 'Папка недоступна')
-            selected = {
-                f['id']
-                for f in self.queries.feeds()
-                if f['connection'] != 'deleting' and (folder is None or f['folder_id'] == folder)
-            }
+            selected = {f['id'] for f in self.queries.feeds() if folder is None or f['folder_id'] == folder}
             for source_feed in selected:
                 if feed is None or feed == source_feed:
                     self.jobs.refresh_feed(source_feed)
@@ -407,25 +400,6 @@ class ReaderApplication:
             with transaction(current.db):
                 self.reading.complete(folder, token, scope)
             self.reading.accepted(folder, token, scope)
-            if current.status()['deleting']:
-                raise ActionError('unavailable', 'Удаление не завершено. Око повторит попытку; ошибка видна в статусе.')
-
-    async def pause_history(self, identity: str, paused: bool) -> dict[str, Any]:
-        async with self._actions:
-            self.require_work()
-            current = self.require_store()
-            if paused:
-                raise ActionError('conflict', 'Ручная пауза истории удалена; используйте обновление фида')
-            try:
-                with transaction(current.db):
-                    result = self.subscriptions.pause_history(identity, False)
-            except LookupError as error:
-                raise ActionError('missing', str(error)) from None
-            except ValueError as error:
-                raise ActionError('invalid', str(error)) from None
-            self._sync_sources()
-            self.jobs.refresh_feed(identity)
-            return result
 
     async def change_history(self, identity: str, selection: InitialHistory | None) -> dict[str, Any]:
         async with self._actions:

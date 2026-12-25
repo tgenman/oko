@@ -33,10 +33,6 @@ class SubscriptionEffects:
         self.require_transaction()
         self._store.remove_feed(identity)
 
-    def pause_history(self, identity: str, paused: bool) -> dict[str, Any]:
-        self.require_transaction()
-        return self._store.pause_history(identity, paused)
-
     def change_history(self, identity: str, selection: InitialHistory | None) -> dict[str, Any]:
         self.require_transaction()
         return self._store.change_history(identity, selection)

@@ -16,11 +16,9 @@ def lock_graph(db: Database) -> None:
 def add(db: Database, feed: str, item: str, *, newly_created: bool = False) -> bool:
     """Assign a new publication; reject conflicts instead of changing ownership."""
     lock_graph(db)
-    owner = db.execute('SELECT connection FROM feeds WHERE id=%s FOR UPDATE', (feed,)).fetchone()
+    owner = db.execute('SELECT 1 FROM feeds WHERE id=%s FOR UPDATE', (feed,)).fetchone()
     if owner is None:
         raise ValueError('Feed not found')
-    if owner['connection'] == 'deleting':
-        raise ValueError('The feed is deleting')
     publication = db.execute(
         'SELECT id,feed_id,platform,external_id FROM publications WHERE id=%s FOR UPDATE', (item,)
     ).fetchone()

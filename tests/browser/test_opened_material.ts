@@ -572,15 +572,14 @@ test('reply context is a compact separate card with safe navigation and local ex
     assert.equal(await card.locator('.reply-preview-text').evaluate((e) => getComputedStyle(e).webkitLineClamp), '2');
     await r.page.screenshot({path: artifactPath('telegram-reply-compact-desktop.png')});
     // Local expansion must not request unrelated content. Collection status,
-    // version polling and the browser presence lease run independently.
+    // and version polling run independently.
     const requests = await r.page.evaluate(() => readerTransport.requests);
     const foreground = (q: (typeof requests)[number]) =>
       !(
-        (q.method === 'PUT' && /^\/api\/v3\/client-sessions\/[^/]+$/.test(q.url)) ||
-        (q.method === 'GET' &&
-          (q.url.startsWith('/api/v3/cards?') ||
-            q.url.startsWith('/api/v3/publication/') ||
-            ['/api/v3/status', '/api/v3/navigation', '/api/v3/collection-status'].includes(q.url)))
+        q.method === 'GET' &&
+        (q.url.startsWith('/api/v3/cards?') ||
+          q.url.startsWith('/api/v3/publication/') ||
+          ['/api/v3/status', '/api/v3/navigation', '/api/v3/collection-status'].includes(q.url))
       );
     const start = await r.page.evaluate(() => readerTransport.requests.length);
     assert.ok(requests.some((q) => q.url === '/api/v3/publication/A' && q.method === 'GET'));

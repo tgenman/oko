@@ -32,7 +32,6 @@ def context_record(context: wire.CommandContext) -> dict[str, object]:
             wire.CommandCompleteFeed,
             wire.CommandFeedPatch,
             wire.CommandRemoveFeed,
-            wire.CommandHistoryPause,
             wire.CommandHistoryStart,
             wire.CommandHistoryCancel,
         ),

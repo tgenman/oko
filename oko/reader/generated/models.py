@@ -46,21 +46,6 @@ class BrowserSessionRevoked(WireModel):
     revoked: Annotated[Literal[True], BeforeValidator(boolean_constant)]
 
 
-class ClientPresenceLifetimePolicy(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    grace_seconds: StrictFloat = Field(..., description="Default: 15 seconds.", gt=0.0)
-    kind: Literal["client_presence"]
-    lease_seconds: StrictFloat = Field(..., description="Default: 6 seconds.", gt=0.0)
-    renew_after_seconds: StrictFloat = Field(
-        ..., description="Default: 2 seconds; less than lease_seconds.", gt=0.0
-    )
-
-
-class ClientSessionId(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(..., examples=["example"], min_length=1)
-
-
 class CodexChoice(WireModel):
     model_config = ConfigDict(extra="forbid")
     fast: StrictBool = Field(..., title="Fast")
@@ -117,7 +102,6 @@ class CollectionCounts(WireModel):
     model_config = ConfigDict(extra="forbid")
     collecting: StrictInt = Field(..., ge=0)
     complete: StrictInt = Field(..., ge=0)
-    deleting: StrictInt = Field(..., ge=0)
     error: StrictInt = Field(..., ge=0)
     never: StrictInt = Field(..., ge=0)
     paused: StrictInt = Field(..., ge=0)
@@ -446,11 +430,6 @@ class HistoryDamaged(WireModel):
     state: Literal["damaged"]
 
 
-class HistoryPauseRequest(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    paused: StrictBool
-
-
 class HistoryStopReason(
     RootModel[
         Literal[
@@ -505,22 +484,6 @@ class InternalErrorError(WireModel):
     command_id: CommandId | None
     details: None
     diagnostic_id: StrictStr = Field(..., min_length=1)
-    message: StrictStr
-
-
-class LifetimePolicy(RootModel[ExplicitLifetimePolicy | ClientPresenceLifetimePolicy]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: ExplicitLifetimePolicy | ClientPresenceLifetimePolicy = Field(
-        ..., discriminator="kind", examples=[{"kind": "explicit"}]
-    )
-
-
-class LifetimePolicyIncompatibleError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["lifetime_policy_incompatible"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: DiagnosticId | None
     message: StrictStr
 
 
@@ -653,8 +616,6 @@ class ProblemCode(
             "command_outcome_unknown",
             "material_save_failed",
             "material_read_failed",
-            "feed_delete_failed",
-            "telegram_read_failed",
             "profile_not_configured",
             "profile_unavailable",
             "account_identity_mismatch",
@@ -682,8 +643,6 @@ class ProblemCode(
         "command_outcome_unknown",
         "material_save_failed",
         "material_read_failed",
-        "feed_delete_failed",
-        "telegram_read_failed",
         "profile_not_configured",
         "profile_unavailable",
         "account_identity_mismatch",
@@ -824,7 +783,7 @@ class RecoveryRetryTheses(WireModel):
 class RemoveFeedResult(WireModel):
     model_config = ConfigDict(extra="forbid")
     feed_id: FeedId
-    state: Literal["deleting", "deleted"]
+    state: Literal["deleted"]
 
 
 class RenameFolderRequest(WireModel):
@@ -1133,7 +1092,6 @@ class WaitingReason(
             "youtube_rate_limited",
             "profile_unavailable",
             "storage_unavailable",
-            "client_presence_required",
             "retry_scheduled",
         ]
     ]
@@ -1147,7 +1105,6 @@ class WaitingReason(
         "youtube_rate_limited",
         "profile_unavailable",
         "storage_unavailable",
-        "client_presence_required",
         "retry_scheduled",
     ] = Field(..., examples=["processor_unavailable"])
 
@@ -1312,27 +1269,26 @@ class ClientDiagnosticEvent(WireModel):
     traceback: StrictStr = Field(default="", title="Traceback")
 
 
-class ClientSession(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    expires_at: Timestamp
-    id: ClientSessionId
-    renew_after_seconds: StrictFloat = Field(..., gt=0.0)
-
-
-class ClientSessionClosed(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    closed: Annotated[Literal[True], BeforeValidator(boolean_constant)]
-    id: ClientSessionId
-
-
-class ClientSessionExpiredErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    id: ClientSessionId
-
-
 class CodexModelCatalog(WireModel):
     model_config = ConfigDict(extra="forbid")
     models: list[CodexModelDescriptor]
+
+
+class Collect409Errors(RootModel[RuntimeStoppedError]):
+    model_config = ConfigDict(allow_inf_nan=False)
+    root: RuntimeStoppedError = Field(
+        ...,
+        discriminator="code",
+        examples=[
+            {
+                "code": "runtime_stopped",
+                "command_id": None,
+                "details": None,
+                "diagnostic_id": None,
+                "message": "example",
+            }
+        ],
+    )
 
 
 class CollectionFailure(WireModel):
@@ -1372,7 +1328,6 @@ class CollectionOperation(WireModel):
         "paused",
         "complete",
         "never",
-        "deleting",
         "unavailable",
     ]
     time_kind: Literal["attempt", "waiting", "queue"]
@@ -1399,7 +1354,6 @@ class CollectionSource(WireModel):
         "paused",
         "complete",
         "never",
-        "deleting",
         "unavailable",
     ]
     title: StrictStr
@@ -1440,12 +1394,6 @@ class CommandHistoryCancel(WireModel):
     model_config = ConfigDict(extra="forbid")
     feed_id: FeedId
     operation: Literal["history_cancel"]
-
-
-class CommandHistoryPause(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    operation: Literal["history_pause"]
 
 
 class CommandHistoryStart(WireModel):
@@ -1536,25 +1484,6 @@ class CompositionChangedError(WireModel):
     message: StrictStr
 
 
-class CreateClientSession409Errors(
-    RootModel[LifetimePolicyIncompatibleError | RuntimeStoppedError]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: LifetimePolicyIncompatibleError | RuntimeStoppedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "lifetime_policy_incompatible",
-                "command_id": None,
-                "details": None,
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
 class CredentialsChange(
     RootModel[CredentialsKeep | CredentialsClear | CredentialsReplace]
 ):
@@ -1562,11 +1491,6 @@ class CredentialsChange(
     root: CredentialsKeep | CredentialsClear | CredentialsReplace = Field(
         ..., discriminator="action", examples=[{"action": "keep"}]
     )
-
-
-class DeletionInProgressErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
 
 
 class DiagnosticClearResult(RootModel[DiagnosticClearSuccess | DiagnosticClearFailure]):
@@ -2134,7 +2058,7 @@ class SourceState(WireModel):
     gap: StrictStr | None
     message: StrictStr | None
     reason: WaitingReason | None
-    state: Literal["ready", "collecting", "unavailable", "deleting"]
+    state: Literal["ready", "collecting", "unavailable"]
     title: StrictStr
 
 
@@ -2145,13 +2069,12 @@ class SourceUnavailableErrorDetails(WireModel):
 
 class StatusSummary(WireModel):
     model_config = ConfigDict(extra="forbid")
-    active_client_sessions: StrictInt = Field(..., ge=0, le=9007199254740991)
     api_version: StrictStr = Field(..., pattern="^\\d+\\.\\d+\\.\\d+$")
     collection: StatusProgress
     diagnostic_count: StrictInt = Field(..., ge=0, le=9007199254740991)
     diagnostic_persistence_error: StrictStr | None
     enabled: StrictBool
-    lifetime: LifetimePolicy
+    lifetime: ExplicitLifetimePolicy
     problems: list[StatusProblem]
     processing: StatusProgress
     runtime_state: Literal["running", "disabled", "stopping", "stopped", "unavailable"]
@@ -2249,13 +2172,6 @@ class WorkCollecting(WireModel):
     progress: WorkProgress
 
 
-class WorkDeleting(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId | None
-    phase: Literal["deleting"]
-    progress: WorkProgress
-
-
 class WorkProcessing(WireModel):
     model_config = ConfigDict(extra="forbid")
     operation: Literal["filter", "theses"]
@@ -2332,15 +2248,6 @@ class AffectedResource(
     )
 
 
-class ClientSessionExpiredError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["client_session_expired"]
-    command_id: CommandId | None
-    details: ClientSessionExpiredErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
 class CodexAvailable(WireModel):
     model_config = ConfigDict(extra="forbid")
     auth: Literal["chatgpt", "api_key"]
@@ -2415,7 +2322,6 @@ class CommandContext(
         | CommandAddFeed
         | CommandRemoveFeed
         | CommandHistoryStart
-        | CommandHistoryPause
         | CommandHistoryCancel
         | CommandCollect
         | CommandCompleteFeed
@@ -2448,7 +2354,6 @@ class CommandContext(
         | CommandAddFeed
         | CommandRemoveFeed
         | CommandHistoryStart
-        | CommandHistoryPause
         | CommandHistoryCancel
         | CommandCollect
         | CommandCompleteFeed
@@ -2515,15 +2420,6 @@ class CompleteFolder409Errors(RootModel[CompositionChangedError | RuntimeStopped
             }
         ],
     )
-
-
-class DeletionInProgressError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["deletion_in_progress"]
-    command_id: CommandId | None
-    details: DeletionInProgressErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
 
 
 class DiagnosticAccepted(WireModel):
@@ -2727,7 +2623,7 @@ class ResourceNotFoundErrorDetails(WireModel):
 
 class RssSubscriptionFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
-    connection: Literal["ready", "needs_connection", "unavailable", "deleting"] = Field(
+    connection: Literal["ready", "needs_connection", "unavailable"] = Field(
         ...,
         description="ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.",
     )
@@ -2806,7 +2702,7 @@ class TelegramUnconfiguredSubscriptionFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
     access: TelegramUnconfiguredAccess
     avatar_url: FeedAvatarUrl | MISSING = MISSING
-    connection: Literal["needs_connection", "deleting"]
+    connection: Literal["needs_connection"]
     folder_id: FolderId
     history: HistoryState
     id: FeedId
@@ -2823,7 +2719,7 @@ class TelegramWebSubscriptionFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
     access: TelegramWebAccess
     avatar_url: FeedAvatarUrl | MISSING = MISSING
-    connection: Literal["ready", "needs_connection", "unavailable", "deleting"]
+    connection: Literal["ready", "needs_connection", "unavailable"]
     folder_id: FolderId
     history: HistoryState
     id: FeedId
@@ -2838,11 +2734,9 @@ class TelegramWebSubscriptionFeed(WireModel):
 
 class UnresolvedSubscriptionFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
-    connection: Literal["ambiguous", "needs_connection", "unavailable", "deleting"] = (
-        Field(
-            ...,
-            description="ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.",
-        )
+    connection: Literal["ambiguous", "needs_connection", "unavailable"] = Field(
+        ...,
+        description="ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.",
     )
     folder_id: FolderId
     history: HistoryState
@@ -2857,18 +2751,16 @@ class UnresolvedSubscriptionFeed(WireModel):
     transport: Literal["rss"] | None
 
 
-class WorkEntry(
-    RootModel[WorkIdle | WorkCollecting | WorkProcessing | WorkDeleting | WorkWaiting]
-):
+class WorkEntry(RootModel[WorkIdle | WorkCollecting | WorkProcessing | WorkWaiting]):
     model_config = ConfigDict(allow_inf_nan=False)
-    root: WorkIdle | WorkCollecting | WorkProcessing | WorkDeleting | WorkWaiting = (
-        Field(..., discriminator="phase", examples=[{"phase": "idle"}])
+    root: WorkIdle | WorkCollecting | WorkProcessing | WorkWaiting = Field(
+        ..., discriminator="phase", examples=[{"phase": "idle"}]
     )
 
 
 class YoutubeSubscriptionFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
-    connection: Literal["ready", "needs_connection", "unavailable", "deleting"] = Field(
+    connection: Literal["ready", "needs_connection", "unavailable"] = Field(
         ...,
         description="ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.",
     )
@@ -2943,30 +2835,6 @@ class CodexProcessorState(WireModel):
     model_config = ConfigDict(extra="forbid")
     availability: CodexAvailability
     configuration: CodexConfiguration | None
-
-
-class Collect409Errors(RootModel[RuntimeStoppedError | DeletionInProgressError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: RuntimeStoppedError | DeletionInProgressError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "runtime_stopped",
-                "command_id": None,
-                "details": None,
-                "diagnostic_id": None,
-                "message": "example",
-            },
-            {
-                "code": "deletion_in_progress",
-                "command_id": None,
-                "details": {"feed_id": "example"},
-                "diagnostic_id": None,
-                "message": "example",
-            },
-        ],
-    )
 
 
 class CommandReceiptAbandoned(WireModel):
@@ -3293,12 +3161,11 @@ class ReadingComposition(WireModel):
 
 class RuntimeStatus(WireModel):
     model_config = ConfigDict(extra="forbid")
-    active_client_sessions: StrictInt = Field(..., ge=0, le=9007199254740991)
     api_version: StrictStr = Field(..., pattern="^\\d+\\.\\d+\\.\\d+$")
     diagnostic_count: StrictInt = Field(..., ge=0, le=9007199254740991)
     diagnostic_persistence_error: StrictStr | None
     initial_histories: list[FeedHistoryState]
-    lifetime: LifetimePolicy
+    lifetime: ExplicitLifetimePolicy
     problems: ProblemSnapshot
     ready_sources: StrictInt = Field(..., ge=0, le=9007199254740991)
     runtime_state: Literal["running", "disabled", "stopping", "stopped", "unavailable"]
@@ -3322,7 +3189,6 @@ class TelegramConnect409Errors(
         | DuplicateSourceError
         | IdentityUnconfirmedError
         | SourceIdentityConflictError
-        | DeletionInProgressError
         | RuntimeStoppedError
     ]
 ):
@@ -3332,7 +3198,6 @@ class TelegramConnect409Errors(
         | DuplicateSourceError
         | IdentityUnconfirmedError
         | SourceIdentityConflictError
-        | DeletionInProgressError
         | RuntimeStoppedError
     ) = Field(
         ...,
@@ -3408,8 +3273,6 @@ class ErrorEnvelope(
         | MediaUnavailableError
         | VersionUnavailableError
         | RuntimeStoppedError
-        | LifetimePolicyIncompatibleError
-        | DeletionInProgressError
         | CompositionChangedError
         | VerificationExpiredError
         | HistoryConflictError
@@ -3423,7 +3286,6 @@ class ErrorEnvelope(
         | ProfileAccountConflictError
         | CommandContextMismatchError
         | ApiVersionRemovedError
-        | ClientSessionExpiredError
         | RequestInvalidError
         | InternalErrorError
         | StorageUnavailableError
@@ -3448,8 +3310,6 @@ class ErrorEnvelope(
         | MediaUnavailableError
         | VersionUnavailableError
         | RuntimeStoppedError
-        | LifetimePolicyIncompatibleError
-        | DeletionInProgressError
         | CompositionChangedError
         | VerificationExpiredError
         | HistoryConflictError
@@ -3463,7 +3323,6 @@ class ErrorEnvelope(
         | ProfileAccountConflictError
         | CommandContextMismatchError
         | ApiVersionRemovedError
-        | ClientSessionExpiredError
         | RequestInvalidError
         | InternalErrorError
         | StorageUnavailableError

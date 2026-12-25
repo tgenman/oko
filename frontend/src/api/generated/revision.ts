@@ -1,2 +1,2 @@
 // Generated; do not edit.
-export const CONTRACT_DIGEST = '8df654c15804af61aa6365af212ad419bf75ecdccee0a3b0a6653e1e46889d84';
+export const CONTRACT_DIGEST = '70399d8669e7c3516601faa00266ed2775f0285147ba1b3d264455d43b5999d0';

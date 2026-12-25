@@ -4,7 +4,6 @@ All supported sources use the same current storage.
 """
 
 from oko.storage.media_paths import existing_file
-from oko.storage.publication_owners import owned_ids
 from oko.storage.database import expect_row
 from oko.storage.reading import reading_snapshot, saved_content
 from copy import deepcopy

@@ -1,7 +1,7 @@
 """Single-feed HTTP setup and explicit pre-history database fixtures."""
 
 from tests.support.subscription_action import subscription_action
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import json
 from datetime import date, timedelta
 from pathlib import Path
@@ -13,7 +13,6 @@ def add_source(client, url, title='Источник', folder='Без папки'
     assert checked.status_code == 200, checked.text
     value = checked.json()
     if value['state'] == 'existing':
-        close_presence(client, 'setup')
         return value['existing_feed']
     chosen = count if count is not None else (1 if value['candidate']['kind'] == 'youtube' else 20)
     result = client.post(
@@ -27,7 +26,6 @@ def add_source(client, url, title='Источник', folder='Без папки'
         ),
     )
     assert result.status_code == 200, result.text
-    close_presence(client, 'setup')
     return result.json()
 
 

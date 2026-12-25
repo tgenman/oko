@@ -107,6 +107,6 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
                         )
                     ),
                 ) from None
-            return wire.RemoveFeedResult(feed_id=wire.FeedId(identity), state='deleting')
+            return wire.RemoveFeedResult(feed_id=wire.FeedId(identity), state='deleted')
 
     app.include_router(router)

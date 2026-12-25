@@ -162,5 +162,5 @@ class ReaderFacts:
         )
         return hidden_materials, hidden_feeds
 
-    def was_viewed(self, identity: str) -> bool:
+    def missing_material(self, identity: str) -> bool:
         return self.storage().db.execute('SELECT 1 FROM publications WHERE id = %s', (identity,)).fetchone() is None

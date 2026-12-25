@@ -319,10 +319,9 @@ class CollectionStatus:
             'waiting': 2,
             'queued': 3,
             'paused': 4,
-            'deleting': 5,
-            'unavailable': 6,
-            'complete': 7,
-            'never': 8,
+            'unavailable': 5,
+            'complete': 6,
+            'never': 7,
         }
         for feed in feeds:
             operations = groups.get(feed['id'], [])
@@ -336,9 +335,7 @@ class CollectionStatus:
             result = results.get(feed['id'], {})
             primary = operations[0] if operations else None
             state = primary['state'] if primary else 'complete' if result.get('success_at') else 'never'
-            if feed['connection'] == 'deleting':
-                state = 'deleting'
-            elif feed['connection'] != 'connected':
+            if feed['connection'] != 'connected':
                 state = 'unavailable'
             sources.append(
                 dict(

@@ -64,11 +64,7 @@ test(
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
         });
-        assert.equal(
-          response.status,
-          method === 'POST' && url.replace(/^v3\//, '') === 'client-sessions' ? 201 : 200,
-          await response.clone().text(),
-        );
+        assert.equal(response.status, 200, await response.clone().text());
         return response.json();
       }
       await expect

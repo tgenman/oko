@@ -19,7 +19,6 @@ const stateNames: Record<CollectionSource['state'], string> = {
   paused: 'Paused',
   complete: 'Completed',
   never: 'Never refreshed',
-  deleting: 'Deleting',
   unavailable: 'Source not connected',
 };
 const timeNames = {attempt: 'attempt', waiting: 'waiting', queue: 'queued'};

@@ -100,7 +100,6 @@ def test_mark_viewed_rolls_back_with_owning_action(tmp_path):
                 assert store.viewed_set(['p'])
                 raise ValueError('abort viewed')
         assert store.db.execute("SELECT feed_id FROM publications WHERE id='p'").fetchone()[0] == feed
-        assert store.db.execute("SELECT id FROM jobs WHERE kind='delete' AND item='p'").fetchone() is None
         assert 'after_viewed_commit' not in events
     finally:
         store.db.close()

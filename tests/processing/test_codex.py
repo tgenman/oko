@@ -1,6 +1,6 @@
 from tests.support.publications import summary, reason, body_text
 from tests.support.cards import read_all_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 from oko.processing.codex import LocalCodex
 from tests.support.codex import CodexService, configure_codex
 from pathlib import Path

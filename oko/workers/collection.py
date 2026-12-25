@@ -206,9 +206,7 @@ class CollectionWorker:
                 for identity, want_captions in updates.captions:
                     current.jobs.prepare_youtube(identity, want_captions)
         self._telegram_web_feeds = {
-            setting.feed
-            for setting in snapshot.settings
-            if setting.telegram and not setting.deleting and setting.feed in self._sources
+            setting.feed for setting in snapshot.settings if setting.telegram and setting.feed in self._sources
         }
         self._source_revision = snapshot.revision
 
@@ -364,7 +362,7 @@ class CollectionWorker:
         if job.kind == 'rebuild':
             await self._execute_rebuild(job)
             return
-        diagnostic_materials.set((job.item,) if job.kind in ('fetch', 'delete') else ())
+        diagnostic_materials.set((job.item,) if job.kind == 'fetch' else ())
         capture_scope.set(secrets.token_hex(16))
         current: Store | None = None
         feed = ''
@@ -375,7 +373,7 @@ class CollectionWorker:
                 current = self.execution._store
                 if not current or not current.jobs.valid(job) or not self._live():
                     return
-                feed = job.item if job.kind in ('discover', 'read') else self.service.feed(job.item)
+                feed = job.item if job.kind == 'discover' else self.service.feed(job.item)
                 if job.kind in ('discover', 'fetch'):
                     with current.jobs.transaction(self._live):
                         if job.kind == 'fetch' and self._defer_paused_fetch(current, job):
@@ -1056,9 +1054,7 @@ class CollectionWorker:
                     job = self.execution._store.jobs.next_job(now, **options)
                 if job:
                     self.jobs._lane_jobs[lane] = job
-                    self.jobs._lane_feeds[lane] = (
-                        job.item if job.kind in ('discover', 'read') else self.service.feed(job.item)
-                    )
+                    self.jobs._lane_feeds[lane] = job.item if job.kind == 'discover' else self.service.feed(job.item)
                     self.jobs._lanes[lane] = asyncio.create_task(self._execute(job))
 
 

@@ -1,6 +1,6 @@
 from tests.support.publications import body_text, collected, reasons
 from tests.support.cards import read_all_cards, read_publications_for_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 from tests.support.rss import rss, import_feed, wait_cards
 from tests.support.subscriptions import configured_sources
 from tests.support.reader import wait_for

@@ -109,8 +109,7 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
                         access = binding['kind']
                     else:
                         access = 'unconfigured'
-                        if connection != 'deleting':
-                            connection = 'needs_connection'
+                        connection = 'needs_connection'
                 group['feeds'].append(
                     dict(
                         id=feed['id'],
@@ -413,19 +412,6 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
                 if feed and error.kind == 'missing':
                     raise missing(
                         wire.AffectedResource(wire.FeedResource(kind='feed', feed_id=wire.FeedId(feed)))
-                    ) from None
-                if feed and error.code == 'deletion_in_progress':
-                    raise ApiError(
-                        409,
-                        wire.ErrorEnvelope(
-                            wire.DeletionInProgressError(
-                                code='deletion_in_progress',
-                                message='Фид удаляется',
-                                details=wire.DeletionInProgressErrorDetails(feed_id=wire.FeedId(feed)),
-                                command_id=None,
-                                diagnostic_id=None,
-                            )
-                        ),
                     ) from None
                 raise
         return wire.CommandAcknowledgement(ok=True, command_id=wire.CommandId(request.state.command_id))

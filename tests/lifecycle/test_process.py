@@ -1,5 +1,5 @@
 from tests.support.cards import read_all_cards
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 from tests.support.processes import launch, connect, wait_cards, cleanup
 import json
 from pathlib import Path
@@ -73,9 +73,7 @@ def test_single_instance_and_real_shutdown(tmp_path: Path):
                 time.sleep(0.01)
             assert second.wait(timeout=2) == 0
             assert json.loads((tmp_path / 'runtime.json').read_text())['pid'] == process.pid
-            close_presence(client, 'a')
             assert process.poll() is None
-            close_presence(client, 'b')
             clock.advance(0.31)
             assert client.get('/api/v3/status').json()['runtime_state'] == 'running'
             assert client.post('/api/v3/stop').status_code == 200

@@ -1,6 +1,6 @@
 from oko.collection.contracts import DiscoveryResult
 
-from tests.support.presence import presence, close_presence
+from tests.support.presence import presence
 import json, httpx
 from tests.support.source import publication
 from tests.support.synthetic_material import material as Material

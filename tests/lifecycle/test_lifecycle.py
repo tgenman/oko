@@ -26,13 +26,8 @@ def test_collection_and_process_continue_without_any_browser(tmp_path):
         wait_for(client, lambda: len(read_all_cards(client, '/api/v3/cards')) == 3)
         clock.now += 3600
         time.sleep(0.1)
-        for path, method in [('/api/v3/client-sessions', 'post'), ('/api/v3/client-sessions/old', 'delete')]:
-            response = getattr(client, method)(path)
-            assert response.status_code == 409
-            assert response.json()['code'] == 'lifetime_policy_incompatible'
         state = client.get('/api/v3/status').json()
         assert state['lifetime'] == {'kind': 'explicit'}
-        assert state['active_client_sessions'] == 0
         assert state['work_allowed'] is True
         assert state['runtime_state'] == 'running'
         assert exits == []
@@ -83,4 +78,4 @@ def test_processing_completes_without_browser_after_restart(tmp_path):
             lambda: client.get('/api/v3/publication/' + cards[0]['id']).json()['summarized_content'].get('points'),
         )
         assert calls
-        assert client.get('/api/v3/status').json()['active_client_sessions'] == 0
+        assert client.get('/api/v3/status').json()['runtime_state'] == 'running'
