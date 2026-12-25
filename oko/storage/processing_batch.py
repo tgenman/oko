@@ -36,6 +36,48 @@ def reconcile_settings(store: 'Store', identities: list[str], *, preserve_cancel
         store.problems.finish_processor_change(affected,processor_previous,store.wall_clock())
 
 
+def confirm_settled(store: 'Store', identities: list[str]) -> list[str]:
+    """Return the publications that need their own reconciliation.
+
+    The rest already match their current inputs: only their shared problem
+    records are refreshed, once per batch instead of once per publication.
+    """
+    if not store.db.in_transaction:
+        raise RuntimeError('Recovery check requires an owned transaction')
+    from oko.storage import memberships, publication_links
+    memberships.lock_graph(store.db)
+    changed: list[str] = []
+    settled: list[str] = []
+    with material_read.material_inputs(store.db,set(identities)), reading_snapshot():
+        for item in identities:
+            row = material_read.item(store.db,item)
+            if row is None:
+                continue
+            admitted = not row['viewed'] and row['platform'] is not None and row['feed_id'] is not None and 'blocks' in row['content']
+            # Identifiers ascend: a linked publication changed earlier in this batch
+            # can still alter this input, as it did when each had its own step.
+            linked = any(child['id'] in changed for child in publication_links.children(store,item))
+            if linked or not store.publications.settled(item) or admitted and not all(_job_settled(store,item,kind) for kind in ('filter','theses')):
+                changed.append(item)
+            elif admitted:
+                settled.append(item)
+    if settled:
+        affected = [row['id'] for row in store.db.execute("SELECT id FROM jobs WHERE kind IN ('filter','theses') AND item=ANY(%s) AND (processor_visible OR reason_code='processor-config')",(settled,))]
+        previous = store.problems.prepare_processor_change(affected,store.wall_clock())
+        if affected:
+            store.problems.finish_processor_change(affected,previous,store.wall_clock())
+        store.incomplete_draft.mark_materials(settled)
+    return changed
+
+
+def _job_settled(store: 'Store', item: str, kind: Kind) -> bool:
+    repository = ProcessingRepository(store)
+    operation = store.filters if kind=='filter' else store.processing.theses
+    row = material_read.jobs(store.db,item).get(kind)
+    job = dict(status=row['status'],payload=row['payload'],input_hash=(row['input_snapshot'] or {}).get('input_hash')) if row else None
+    return store.jobs.transition(kind,item,job,operation.input_hash(item),repository.satisfied(item,kind),repository.revision(item)) is None
+
+
 def _stage(store: 'Store', batch: list[str], kind: Kind, *, preserve_cancelled: bool = False) -> None:
     repository = ProcessingRepository(store)
     unblock: list[str] = []
