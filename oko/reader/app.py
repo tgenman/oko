@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse, Response
 from oko.collection.adapters import FeedAdapter
 from oko.processing.codex import CodexClient
 from oko.host import Host
+from oko.domain.job import TELEGRAM_ONLY
 from oko.application.reader import ReaderApplication
 from oko.execution import ActionError
 from oko.reader import api_v3
@@ -80,7 +81,7 @@ def create_app(root: Path, *, source: FeedAdapter | None = None, token: str | No
             current = runtime.execution.require_store()
             with current.db.access_lock:
                 jobs = current.work_summary(include_problems=True)
-                return Snapshot(current.work_enabled(), [(j.kind, j.status, j.count, j.error_code is not None and j.error_code != 'youtube-admission') for j in jobs],
+                return Snapshot(current.work_enabled(), [(j.kind, j.status, j.count, j.error_code not in (None, 'youtube-admission', TELEGRAM_ONLY)) for j in jobs],
                                 False, False)
         metrics = Metrics(sample)
         runtime.jobs.metrics = metrics

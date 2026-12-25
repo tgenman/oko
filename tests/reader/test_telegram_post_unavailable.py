@@ -14,6 +14,45 @@ def unavailable_page(before=0, text='', media='', restricted=True):
     return mark_post_unavailable(html, 'fixture/11') if restricted else html
 
 
+def assert_not_reported(client):
+    """Telegram publishes such posts only in its app: there is nothing to repair."""
+    problems = client.get('/api/v3/status/details').json()['problems']
+    assert problems['count'] == 0 and problems['current'] == []
+    source = client.get('/api/v3/collection-status').json()['sources'][0]
+    assert source['state'] == 'complete' and source['error_count'] == 0 and source['operation'] is None
+    details = client.get('/api/v3/collection-status/'+source['feed_id']).json()
+    assert details['operations'] == []
+    assert not details['last_error'] or details['last_error']['resolved']
+
+
+def test_other_failures_next_to_a_telegram_only_post_are_still_reported(tmp_path):
+    photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/photo.jpg\')"></a>'
+    def response(request):
+        if request.url.host == 'cdn.example':
+            return httpx.Response(403)
+        before = int(request.url.params.get('before', '0'))
+        html = external_page([(11, ''), (12, 'Own text'+photo)], before=before)
+        return httpx.Response(200, text=mark_post_unavailable(html, 'fixture/11') if 'fixture/11' in html else html)
+    with TestClient(create_app(tmp_path, token='test', api_only=True, metrics_token='metrics', rss_transport=httpx.MockTransport(response)),
+                    headers={'Authorization': 'Bearer test'}) as client:
+        configure_fast_web(client)
+        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
+        from tests.support.reader import wait_for
+        from tests.support.storage import database
+        def both_failed():
+            with database(tmp_path) as db:
+                row = db.execute("SELECT (SELECT item FROM jobs WHERE reason_code='post-web-unavailable'),EXISTS(SELECT 1 FROM jobs WHERE kind='download_media' AND reason_message IS NOT NULL)").fetchone()
+            return row[0] if row[0] and row[1] else None
+        restricted = wait_for(client, both_failed)
+        problems = client.get('/api/v3/status/details').json()['problems']
+        assert problems['count'] == len(problems['current']) == 1
+        assert 'HTTP 403' in problems['current'][0]['message']
+        assert restricted not in str(problems)
+        metrics = client.get('/metrics', headers={'Authorization': 'Bearer metrics'}).text
+        assert 'oko_work_problem_groups_current{kind="fetch"} 0.0' in metrics
+        assert 'oko_work_problem_groups_current{kind="media"} 1.0' in metrics
+
+
 def test_whole_post_restriction_is_saved_as_unavailable_without_ai(tmp_path):
     fetches = []
     def response(request):
@@ -35,7 +74,7 @@ def test_whole_post_restriction_is_saved_as_unavailable_without_ai(tmp_path):
         with database(tmp_path) as db:
             job=db.execute("SELECT p.status,j.status,j.reason_code FROM publications p JOIN jobs j ON j.kind='fetch' AND j.item=p.id WHERE p.id=%s",(cards[0]['id'],)).fetchone()
             assert job and tuple(job)==('pending_collection','unavailable','post-web-unavailable')
-        assert client.get('/api/v3/status/details').json()['problems']['count'] > 0
+        assert_not_reported(client)
         assert material['status']=='pending_collection'
         assert not any(block.get('text') for block in material['content'].get('blocks',[]) if block['type']=='text')
         assert not any(block['type']=='external_media' for block in material['content'].get('blocks',[]))
@@ -53,7 +92,7 @@ def test_whole_post_restriction_is_saved_as_unavailable_without_ai(tmp_path):
         material = client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json()
         assert material['status']=='pending_collection'
         assert any(job['operation']=='fetch' and job['status']=='unavailable' for job in material['jobs'])
-        assert client.get('/api/v3/status/details').json()['problems']['count'] > 0
+        assert_not_reported(client)
 
 
 import pytest
