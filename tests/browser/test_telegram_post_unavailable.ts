@@ -34,7 +34,11 @@ test('whole Telegram post uses link card C separately from audio and large video
  await expect(page.locator('#text [aria-label="External media"]')).toHaveCount(0);
  await page.setViewportSize({width:390,height:844});
  await page.locator('#source-unavailable').screenshot({path:artifactPath('telegram-whole-post-C-narrow.png')});
- await expect.poll(async()=>{const s=await api('v3/status/details');return s.problems.count;}).toBeGreaterThan(0);
+ // The post stays readable through its link, but there is nothing to repair.
+ const status=await api('v3/status/details');
+ expect(JSON.stringify(status.problems)).not.toContain('Публикация недоступна для веб-просмотра');
+ const collection=await api('v3/collection-status') as {sources:{error_count:number}[]};
+ expect(collection.sources.map(source=>source.error_count)).toEqual([0]);
 });
 
 

@@ -19,6 +19,7 @@ from oko.collection.telegram.telegraph import direct_articles
 from oko.collection.telegram.contracts import TelegramPost
 from oko.collection.telegram.media import Downloader
 from oko.collection.telegram.web import load, WebPage
+from oko.domain.job import TELEGRAM_ONLY
 
 
 def reference(url: str) -> ExternalReference:
@@ -237,7 +238,7 @@ class TelegramWebAdapter:
             raise failure(SourceUnavailable(), publication)
         value = content(post,linked_descriptions=self.linked_descriptions)
         if post.restricted:
-            detail='Публикация недоступна для веб-просмотра'
+            code,detail=TELEGRAM_ONLY,'Публикация недоступна для веб-просмотра'
             if post.text.strip():
                 from oko.collection.telegram.preview import fragment
                 try:
@@ -245,8 +246,9 @@ class TelegramWebAdapter:
                 except SourceError as source_error:
                     raise failure(source_error,publication) from source_error
                 if preview:value.content['blocks'].append(dict(type='text',role='body',text=preview))
-                if preview_error:detail=preview_error
-            issue=AdapterIssue('post-web-unavailable',detail,AdapterErrorKind.unavailable,publication)
+                # The excerpt request itself failed: a real problem, worth a retry.
+                if preview_error:code,detail='post-preview-failed',preview_error
+            issue=AdapterIssue(code,detail,AdapterErrorKind.unavailable,publication)
             return replace(value,needs_fetch=True,issues=(*value.issues,issue))
         return value
 

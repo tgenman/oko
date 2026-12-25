@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from oko.storage.reading import reading_snapshot
 from oko.storage import problem_links
 from oko.storage.reader_status import changed as status_changed
+from oko.domain.job import TELEGRAM_ONLY
 from dataclasses import dataclass
 import uuid
 from typing import TYPE_CHECKING, Any, Callable, Literal
@@ -1987,6 +1988,7 @@ class Problems:
                 candidate = by_identity.get(row['identity'], {})
                 if candidate.get('reason'):
                     problem['reason'] = candidate['reason']
+            if problem.get('code') == TELEGRAM_ONLY:continue
             for obj in problem['objects']:
                 obj.pop('label',None)
             finished = None if (generic or processor_legacy or incomplete_legacy or youtube_legacy) and (bad_finished or bad_outcome) else row['finished']

@@ -1,5 +1,6 @@
 """Durable, bounded collection attempts; independent of processing and read sync."""
 from oko.storage.database import Connection, Row
+from oko.domain.job import TELEGRAM_ONLY
 from collections.abc import Callable
 from datetime import datetime, timezone
 import json
@@ -64,7 +65,9 @@ class CollectionStatus:
         if row is None or row['generation'] != job.generation:
             return
         data.update(finished_at=self.wall(), elapsed_seconds=elapsed)
-        completed = row['status'] == 'done' and (not row['reason_message'] or (row['kind'] == 'download_media' and row['reason_code'] == 'subtitles_absent'))
+        # Telegram answered: nothing about this source needs a retry.
+        telegram_only = row['status'] == 'unavailable' and row['reason_code'] == TELEGRAM_ONLY
+        completed = telegram_only or row['status'] == 'done' and (not row['reason_message'] or (row['kind'] == 'download_media' and row['reason_code'] == 'subtitles_absent'))
         failure = bool(observation.get('error')) or bool(observation['requests'])
         if failure:
             details = observation.get('error') or {}
@@ -143,8 +146,10 @@ class CollectionStatus:
             discovery_marks = ','.join('%s' for _ in discoveries)
             # Job kinds are disjoint, so these branches cannot duplicate an operation.
             selected = f"SELECT {fields} , j . item AS feed FROM jobs j WHERE j . kind = 'discover' AND j . item IN ( {discovery_marks} ) UNION ALL SELECT {fields} , i.feed_id AS feed FROM jobs j JOIN publications i ON i . id = j . item WHERE j . kind = 'fetch' AND i.feed_id IN ( {marks} ) UNION ALL SELECT {fields} , i.feed_id AS feed FROM jobs j JOIN media_files m ON m . id = j . item JOIN publications i ON i . id = m . publication_id WHERE j . kind = 'download_media' AND i.feed_id IN ( {marks} )"
-            jobs.extend(self.db.execute(f"SELECT {outer_fields}, {attempt_fields} FROM ( {selected} ) j WHERE ( j . status IN ( 'pending' , 'running' , 'failed' , 'unavailable' ) OR j . status = 'done' AND j . reason_message IS NOT NULL AND NOT (j.kind='download_media' AND j.reason_code IS NOT DISTINCT FROM 'subtitles_absent') ) AND coalesce ( j . reason_code , '' ) != 'source-deleted'", (discoveries + batch + batch)).fetchall())
-            for row in self.db.execute(f'SELECT f.id, f.last_discovery_at AS updated, {result_fields} FROM feeds f WHERE f.id IN ( {marks} )', batch):
+            jobs.extend(self.db.execute(f"SELECT {outer_fields}, {attempt_fields} FROM ( {selected} ) j WHERE ( j . status IN ( 'pending' , 'running' , 'failed' , 'unavailable' ) OR j . status = 'done' AND j . reason_message IS NOT NULL AND NOT (j.kind='download_media' AND j.reason_code IS NOT DISTINCT FROM 'subtitles_absent') ) AND coalesce ( j . reason_code , '' ) != 'source-deleted' AND NOT ( j . status = 'unavailable' AND j . reason_code IS NOT DISTINCT FROM %s )", (discoveries + batch + batch + [TELEGRAM_ONLY])).fetchall())
+            # Results saved before such posts stopped being errors still carry one.
+            expected = "EXISTS(SELECT 1 FROM jobs e WHERE e.kind='fetch' AND e.item=substr(f.last_collection_result #>> '{last_error,operation_id}',7) AND e.status='unavailable' AND e.reason_code=%s) AS telegram_only"
+            for row in self.db.execute(f'SELECT f.id, f.last_discovery_at AS updated, {expected}, {result_fields} FROM feeds f WHERE f.id IN ( {marks} )', [TELEGRAM_ONLY] + batch):
                 if details:
                     result = dict(row['result_data']) if row['result_data'] else {}
                 else:
@@ -152,6 +157,8 @@ class CollectionStatus:
                         success_at=float(row['success_at']) if row['success_at'] is not None else None,
                         duration=float(row['duration']) if row['duration'] is not None else None,
                         last_error=dict(resolved=row['error_resolved'] == 'true') if row['error_resolved'] is not None else None)
+                if row['telegram_only']:
+                    result['last_error'] = None
                 if not result.get('success_at') and row['updated'] is not None:
                     result['success_at'] = row['updated']
                 results[row['id']] = result
