@@ -1,4 +1,5 @@
 """Persisted attempt identity; no repository dependencies."""
+
 from dataclasses import dataclass
 
 # Telegram shows the post only in its app. The Job stays unavailable and can be

@@ -1,4 +1,5 @@
 from oko.execution import read_locked
+
 """Generated processor contracts backed by the existing ReaderApplication owners."""
 from oko.reader.http_schemas import SchemaRoute
 
@@ -16,6 +17,7 @@ from oko.execution import ActionError
 
 def register(app: FastAPI, runtime: ReaderApplication) -> None:
     from oko.reader.api_v3 import no_query
+
     router = APIRouter(route_class=SchemaRoute, dependencies=[Depends(no_query)])
     from oko.reader.api_v3 import ApiError, invalid
     from oko.reader.commands_v3 import track
@@ -32,7 +34,18 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         except ActionError as error:
             if runtime.stopped or error.code == 'runtime_disabled':
                 raise
-            raise ApiError(503, wire.ErrorEnvelope(wire.ProcessorUnavailableError(code='processor_unavailable', message=str(error.detail), details=wire.ProcessorUnavailableErrorDetails(retry_at=None), diagnostic_id=None, command_id=None))) from None
+            raise ApiError(
+                503,
+                wire.ErrorEnvelope(
+                    wire.ProcessorUnavailableError(
+                        code='processor_unavailable',
+                        message=str(error.detail),
+                        details=wire.ProcessorUnavailableErrorDetails(retry_at=None),
+                        diagnostic_id=None,
+                        command_id=None,
+                    )
+                ),
+            ) from None
         return wire.CodexModelCatalog.model_validate({'models': result})
 
     @router.put('/api/v3/processors/codex', response_model=wire.CodexProcessorState)
@@ -52,7 +65,9 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
     @read_locked(runtime.execution)
     async def local_state() -> wire.LocalProcessorState:
         config = runtime.queries.processor_config()
-        return wire.LocalProcessorState(configuration=wire.LocalProcessorConfiguration.model_validate(config.model_dump()) if config else None)
+        return wire.LocalProcessorState(
+            configuration=wire.LocalProcessorConfiguration.model_validate(config.model_dump()) if config else None
+        )
 
     @router.put('/api/v3/processors/llamacpp', response_model=wire.LocalProcessorState)
     async def local_save(request: Request, body: wire.LocalProcessorConfigurationRequest) -> wire.LocalProcessorState:
@@ -62,12 +77,18 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
             except ValidationError:
                 raise ApiError(422, invalid('body', 'endpoint')) from None
             await runtime.configure_processor(config)
-            return wire.LocalProcessorState(configuration=wire.LocalProcessorConfiguration.model_validate(config.model_dump()))
+            return wire.LocalProcessorState(
+                configuration=wire.LocalProcessorConfiguration.model_validate(config.model_dump())
+            )
 
     @router.post('/api/v3/processors/llamacpp/check', response_model=wire.LocalProcessorCheck)
     async def local_check(request: Request) -> wire.LocalProcessorCheck:
-        async with track(runtime, request, wire.CommandContext(wire.CommandProcessorCheck(operation='processor_check'))):
+        async with track(
+            runtime, request, wire.CommandContext(wire.CommandProcessorCheck(operation='processor_check'))
+        ):
             value = facts.ProcessorCheck.model_validate(await runtime.check_processor())
-            return wire.LocalProcessorCheck(locality='local' if value.local else 'remote', model=value.model, models=value.models)
+            return wire.LocalProcessorCheck(
+                locality='local' if value.local else 'remote', model=value.model, models=value.models
+            )
 
     app.include_router(router)

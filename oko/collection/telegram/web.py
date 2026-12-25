@@ -5,6 +5,7 @@ lib/routes/telegram/channel.ts (AGPL-3.0). Python adaptation for Oko: plain
 text/local media, bounded pagination, no route switches, RSS or account fallback.
 See docs/licenses/RSSHub-AGPL-3.0.txt and docs/licenses/RSSHub-NOTICE.md.
 """
+
 from dataclasses import dataclass
 import asyncio
 import hashlib
@@ -37,12 +38,13 @@ class WebPage:
 
 MEDIA_WIDGETS = '.tgme_widget_message_video_player, .tgme_widget_message_photo_wrap, video, audio, .tgme_widget_message_sticker, .tgme_widget_message_tgsticker, .tgme_widget_message_document_wrap, .link_preview_image, .link_preview_right_image, iframe'
 
+
 def text(node: Tag | NavigableString) -> str:
     """Render data as text/links; external markup is never executable DOM."""
     if isinstance(node, NavigableString):
         return str(node)
     if node.name == 'img':
-        return str(node.get('alt',''))
+        return str(node.get('alt', ''))
     if node.name in ('script', 'style', 'iframe', 'video', 'audio'):
         return ''
     if node.name == 'br':
@@ -51,10 +53,10 @@ def text(node: Tag | NavigableString) -> str:
     if node.name == 'a':
         href = str(node.get('href', ''))
         if urlsplit(href).scheme in ('https', 'http'):
-            return '['+content.strip()+']('+href+')'
+            return '[' + content.strip() + '](' + href + ')'
     if node.name == 'blockquote':
-        return '\n'+'\n'.join('> '+line for line in content.strip().splitlines())+'\n'
-    return '\n'+content+'\n' if node.name in ('p','div','li','h3','h4','figcaption') else content
+        return '\n' + '\n'.join('> ' + line for line in content.strip().splitlines()) + '\n'
+    return '\n' + content + '\n' if node.name in ('p', 'div', 'li', 'h3', 'h4', 'figcaption') else content
 
 
 def readable(node: Tag) -> str:
@@ -64,18 +66,30 @@ def readable(node: Tag) -> str:
 def media_blocks(wrapper: Tag, username: str, message: int) -> tuple[ExpectedMedia, ...]:
     result: list[ExpectedMedia] = []
     indices: dict[int, int] = {}
-    def add(node: Tag, kind: Literal['photo', 'video', 'audio', 'document', 'unsupported'], url: str | None, extension: str, mime: str, reason: str = '') -> None:
+
+    def add(
+        node: Tag,
+        kind: Literal['photo', 'video', 'audio', 'document', 'unsupported'],
+        url: str | None,
+        extension: str,
+        mime: str,
+        reason: str = '',
+    ) -> None:
         member = message
-        anchor = node if 'grouped_media_wrap' in node.get_attribute_list('class') else node.find_parent(class_='grouped_media_wrap')
+        anchor = (
+            node
+            if 'grouped_media_wrap' in node.get_attribute_list('class')
+            else node.find_parent(class_='grouped_media_wrap')
+        )
         if anchor:
-            match = re.search(r'/([0-9]+)$',urlsplit(str(anchor.get('href',''))).path)
+            match = re.search(r'/([0-9]+)$', urlsplit(str(anchor.get('href', ''))).path)
             if match:
                 member = int(match[1])
-        index = indices.get(member,0)
-        indices[member] = index+1
+        index = indices.get(member, 0)
+        indices[member] = index + 1
         key_kind = 'document' if 'tgme_widget_message_document_wrap' in node.get_attribute_list('class') else kind
-        key = 'telegram-web:'+str(member)+':'+str(index)+':'+key_kind
-        name = 'media-'+str(int(hashlib.sha256(key.encode()).hexdigest()[:16],16))+'.'+extension
+        key = 'telegram-web:' + str(member) + ':' + str(index) + ':' + key_kind
+        name = 'media-' + str(int(hashlib.sha256(key.encode()).hexdigest()[:16], 16)) + '.' + extension
         external = None
         original_name = ''
         if key_kind == 'document':
@@ -83,81 +97,169 @@ def media_blocks(wrapper: Tag, username: str, message: int) -> tuple[ExpectedMed
             title = node.select_one('.tgme_widget_message_document_title')
             original_name = str(download.get('download') or '') if download else ''
             if not original_name and title:
-                original_name = title.get_text('',strip=True)
-        if not url and kind in ('photo','video','audio','document'):
+                original_name = title.get_text('', strip=True)
+        if not url and kind in ('photo', 'video', 'audio', 'document'):
             label = node.select_one('.message_media_not_supported_label')
             duration = node.select_one('.message_video_duration')
             media_title = node.select_one('.tgme_widget_message_document_title')
             author = node.select_one('.tgme_widget_message_document_extra')
-            external = ExternalMedia(kind='image' if kind=='photo' else kind,
+            external = ExternalMedia(
+                kind='image' if kind == 'photo' else kind,
                 source_url=f'https://t.me/{username}/{member}',
-                restriction='size_limit' if label and label.get_text(' ',strip=True)=='Media is too big' else None,
-                title=media_title.get_text(' ',strip=True) if media_title else None,
-                size_label=(' '.join(author.stripped_strings) if author and kind=='document' and re.fullmatch(r'[0-9]+(?:[.,][0-9]+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB)', ' '.join(author.stripped_strings), re.IGNORECASE) else None),
-                author=author.get_text(' ',strip=True) if author and kind!='document' else None,
-                duration=duration.get_text(' ',strip=True) if duration else None)
+                restriction='size_limit' if label and label.get_text(' ', strip=True) == 'Media is too big' else None,
+                title=media_title.get_text(' ', strip=True) if media_title else None,
+                size_label=(
+                    ' '.join(author.stripped_strings)
+                    if author
+                    and kind == 'document'
+                    and re.fullmatch(
+                        r'[0-9]+(?:[.,][0-9]+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB)',
+                        ' '.join(author.stripped_strings),
+                        re.IGNORECASE,
+                    )
+                    else None
+                ),
+                author=author.get_text(' ', strip=True) if author and kind != 'document' else None,
+                duration=duration.get_text(' ', strip=True) if duration else None,
+            )
         if kind == 'photo':
-            result.append(ExpectedMedia(key,'photo',url,name,mime,reason=reason or None,external=external))
+            result.append(ExpectedMedia(key, 'photo', url, name, mime, reason=reason or None, external=external))
         elif kind == 'video':
-            result.append(ExpectedMedia(key,'video',url,name,mime,reason=reason or None,external=external))
+            result.append(ExpectedMedia(key, 'video', url, name, mime, reason=reason or None, external=external))
         elif kind == 'audio':
-            result.append(ExpectedMedia(key,'audio',url,name,mime,reason=reason or None,external=external,original_name=original_name))
+            result.append(
+                ExpectedMedia(
+                    key, 'audio', url, name, mime, reason=reason or None, external=external, original_name=original_name
+                )
+            )
         elif kind == 'document':
-            result.append(ExpectedMedia(key,'document',url,name,mime,reason=reason or None,external=external,original_name=original_name))
+            result.append(
+                ExpectedMedia(
+                    key,
+                    'document',
+                    url,
+                    name,
+                    mime,
+                    reason=reason or None,
+                    external=external,
+                    original_name=original_name,
+                )
+            )
         else:
-            result.append(ExpectedMedia(key,'unsupported',None,name,mime,reason=reason or 'Неподдерживаемое вложение'))
+            result.append(
+                ExpectedMedia(key, 'unsupported', None, name, mime, reason=reason or 'Неподдерживаемое вложение')
+            )
+
     def background(node: Tag) -> str | None:
-        match = re.search(r"url\(\s*['\"]?([^'\")]+)",str(node.get('style','')))
+        match = re.search(r"url\(\s*['\"]?([^'\")]+)", str(node.get('style', '')))
         return match[1] if match else None
+
     for node in wrapper.select(MEDIA_WIDGETS):
         classes = node.get_attribute_list('class')
         if node.name == 'video' and node.find_parent(class_='tgme_widget_message_video_player'):
             continue
         if node.name == 'iframe':
-            add(node,'unsupported',None,'bin','application/octet-stream','Внешнее встраивание не сохранено локально: '+str(node.get('src','')))
+            add(
+                node,
+                'unsupported',
+                None,
+                'bin',
+                'application/octet-stream',
+                'Внешнее встраивание не сохранено локально: ' + str(node.get('src', '')),
+            )
         elif 'tgme_widget_message_video_player' in classes or node.name == 'video':
             video = node if node.name == 'video' else node.select_one('video')
             source = video.get('src') if video else None
             if video and not source:
                 child = video.select_one('source[src]')
                 source = child.get('src') if child else None
-            add(node,'video',str(source) if source else None,'mp4','video/mp4','Видео не предоставлено публичным предпросмотром' if not source else '')
+            add(
+                node,
+                'video',
+                str(source) if source else None,
+                'mp4',
+                'video/mp4',
+                'Видео не предоставлено публичным предпросмотром' if not source else '',
+            )
             poster = node.select_one('.tgme_widget_message_video_thumb')
-            cover = background(poster) if poster else str(video.get('poster','')) if video else ''
+            cover = background(poster) if poster else str(video.get('poster', '')) if video else ''
             if cover:
-                add(node,'photo',cover,'jpg','image/jpeg')
+                add(node, 'photo', cover, 'jpg', 'image/jpeg')
                 if result[-2].external:
                     from dataclasses import replace
-                    result[-2] = replace(result[-2], external=result[-2].external.model_copy(update={'poster_key':result[-1].id}))
+
+                    result[-2] = replace(
+                        result[-2], external=result[-2].external.model_copy(update={'poster_key': result[-1].id})
+                    )
         elif node.name == 'audio':
             source = node.get('src')
             if not source:
                 child = node.select_one('source[src]')
                 source = child.get('src') if child else None
-            add(node,'audio',str(source) if source else None,'ogg','audio/ogg','Аудио не предоставлено публичным предпросмотром' if not source else '')
+            add(
+                node,
+                'audio',
+                str(source) if source else None,
+                'ogg',
+                'audio/ogg',
+                'Аудио не предоставлено публичным предпросмотром' if not source else '',
+            )
         elif 'tgme_widget_message_document_wrap' in classes:
             if node.select_one('audio[src]'):
                 continue
             link = node if node.has_attr('download') and node.has_attr('href') else node.select_one('a[download][href]')
             href = str(link.get('href')) if link else None
-            add(node,'audio' if node.select_one('.tgme_widget_message_document_icon.audio') else 'document',href,'bin','application/octet-stream','Файл документа не предоставлен публичным предпросмотром' if not href else '')
-        elif any(kind in classes for kind in ('tgme_widget_message_photo_wrap','link_preview_image','link_preview_right_image')):
+            add(
+                node,
+                'audio' if node.select_one('.tgme_widget_message_document_icon.audio') else 'document',
+                href,
+                'bin',
+                'application/octet-stream',
+                'Файл документа не предоставлен публичным предпросмотром' if not href else '',
+            )
+        elif any(
+            kind in classes
+            for kind in ('tgme_widget_message_photo_wrap', 'link_preview_image', 'link_preview_right_image')
+        ):
             url = background(node)
-            add(node,'photo',url,'jpg','image/jpeg','Фото не предоставлено публичным предпросмотром' if not url else '')
+            add(
+                node,
+                'photo',
+                url,
+                'jpg',
+                'image/jpeg',
+                'Фото не предоставлено публичным предпросмотром' if not url else '',
+            )
         else:
             child = node.select_one('img[src]')
             picture = node.select_one('source[srcset]')
-            picture_url = str(picture.get('srcset','')).split(',')[0].split()[0] if picture else ''
+            picture_url = str(picture.get('srcset', '')).split(',')[0].split()[0] if picture else ''
             url = str(node.get('data-webp') or picture_url or (child.get('src') if child else '') or '')
-            add(node,'photo',url or None,'webp','image/webp','Стикер не предоставлен публичным предпросмотром' if not url else '')
+            add(
+                node,
+                'photo',
+                url or None,
+                'webp',
+                'image/webp',
+                'Стикер не предоставлен публичным предпросмотром' if not url else '',
+            )
     # Telegram embeds a CSS-hidden fallback beside supported text/custom emoji.
     # Its presence alone is not an unavailable attachment. An active fallback
     # (media_not_supported ancestor), or a standalone placeholder, still is.
-    unsupported = any(node.find_parent(class_='media_not_supported_cont') is None
-                      or node.find_parent(class_='media_not_supported') is not None
-                      for node in wrapper.select('.message_media_not_supported'))
+    unsupported = any(
+        node.find_parent(class_='media_not_supported_cont') is None
+        or node.find_parent(class_='media_not_supported') is not None
+        for node in wrapper.select('.message_media_not_supported')
+    )
     if unsupported and not result:
-        add(wrapper,'unsupported',None,'bin','application/octet-stream','Пост не поддерживается публичным предпросмотром')
+        add(
+            wrapper,
+            'unsupported',
+            None,
+            'bin',
+            'application/octet-stream',
+            'Пост не поддерживается публичным предпросмотром',
+        )
     return tuple(result)
 
 
@@ -179,14 +281,15 @@ def parse_page(data: bytes, username: str, *, partial: bool = False) -> WebPage:
             anchors = []
             for anchor in wrapper.select('a.grouped_media_wrap[href]'):
                 address = urlsplit(str(anchor['href']))
-                match = re.fullmatch('/'+re.escape(username)+r'/([1-9][0-9]*)', address.path, re.I)
-                if address.hostname not in ('t.me','telegram.me') or not match:
+                match = re.fullmatch('/' + re.escape(username) + r'/([1-9][0-9]*)', address.path, re.I)
+                if address.hostname not in ('t.me', 'telegram.me') or not match:
                     raise SourceError('Неподтверждённый состав альбома Telegram')
                 anchors.append(int(match[1]))
             members = tuple(sorted(set(anchors or [message])))
             reply_preview = None
             reply = wrapper.select_one('.tgme_widget_message_reply')
             if reply is not None:
+
                 def plain(node: Tag | NavigableString) -> str:
                     if isinstance(node, NavigableString):
                         return str(node)
@@ -196,17 +299,32 @@ def parse_page(data: bytes, username: str, *, partial: bool = False) -> WebPage:
                         return str(node.get('alt', ''))
                     if node.name == 'br':
                         return ' '
-                    content = ''.join(plain(child) for child in node.children if isinstance(child, (Tag, NavigableString)))
-                    return ' '+content+' ' if node.name in ('div', 'p', 'li') else content
+                    content = ''.join(
+                        plain(child) for child in node.children if isinstance(child, (Tag, NavigableString))
+                    )
+                    return ' ' + content + ' ' if node.name in ('div', 'p', 'li') else content
+
                 def clean(node: Tag | None) -> str:
                     return ' '.join(plain(node).split()) if node is not None else ''
+
                 author = clean(reply.select_one('.tgme_widget_message_author_name'))
                 fragment = clean(reply.select_one('.js-message_reply_text, .tgme_widget_message_text'))
                 safe = None
                 try:
-                    reply_address = urljoin(f'https://t.me/{username}/{message}', str(reply.get('href', ''))) if reply.get('href') else None
+                    reply_address = (
+                        urljoin(f'https://t.me/{username}/{message}', str(reply.get('href', '')))
+                        if reply.get('href')
+                        else None
+                    )
                     parsed = urlsplit(reply_address) if reply_address else None
-                    if parsed and parsed.scheme in ('http', 'https') and parsed.hostname and not parsed.username and not parsed.password and re.fullmatch(r'https?://[^\s]+', reply_address or ''):
+                    if (
+                        parsed
+                        and parsed.scheme in ('http', 'https')
+                        and parsed.hostname
+                        and not parsed.username
+                        and not parsed.password
+                        and re.fullmatch(r'https?://[^\s]+', reply_address or '')
+                    ):
                         safe = reply_address
                 except ValueError:
                     pass  # Malformed source addresses do not discard the saved excerpt.
@@ -217,7 +335,7 @@ def parse_page(data: bytes, username: str, *, partial: bool = False) -> WebPage:
             own_title = next((line.strip() for part in own_text for line in part.splitlines() if line.strip()), '')
             paragraphs = []
             for quote in wrapper.select('.tgme_widget_message_forwarded_from'):
-                paragraphs.append('> '+readable(quote))
+                paragraphs.append('> ' + readable(quote))
             forwarded_count = len(paragraphs)
             for paragraph in wrapper.select('.tgme_widget_message_text'):
                 if paragraph.find_parent(class_='tgme_widget_message_reply') is None:
@@ -230,85 +348,161 @@ def parse_page(data: bytes, username: str, *, partial: bool = False) -> WebPage:
             body = '\n\n'.join(part for part in paragraphs if part)
             stamp = wrapper.select_one('time[datetime]')
             try:
-                published = datetime.fromisoformat(str(stamp['datetime']).replace('Z','+00:00')).timestamp() if stamp else None
+                published = (
+                    datetime.fromisoformat(str(stamp['datetime']).replace('Z', '+00:00')).timestamp() if stamp else None
+                )
             except ValueError:
                 published = None
             if published is None and not partial:
                 raise SourceError('Telegram не предоставил дату публикации')
-            post_web_unavailable = bool('text_not_supported_wrap' in wrapper.get_attribute_list('class')
+            post_web_unavailable = bool(
+                'text_not_supported_wrap' in wrapper.get_attribute_list('class')
                 and wrapper.select_one('.message_media_not_supported .message_media_view_in_telegram')
-                and not any(part.strip() for part in paragraphs[forwarded_count:]) and reply_preview is None
-                and not wrapper.select_one(MEDIA_WIDGETS))
-            media = () if post_web_unavailable else media_blocks(wrapper,username,message)
-            if not post_web_unavailable and not media and not any(part.strip() for part in paragraphs[forwarded_count:]) and reply_preview is None:
-                media = (ExpectedMedia('telegram-web:'+str(message)+':unknown','unsupported',None,'media-'+str(message)+'.bin',reason='Предпросмотр не предоставил содержимое публикации'),)
+                and not any(part.strip() for part in paragraphs[forwarded_count:])
+                and reply_preview is None
+                and not wrapper.select_one(MEDIA_WIDGETS)
+            )
+            media = () if post_web_unavailable else media_blocks(wrapper, username, message)
+            if (
+                not post_web_unavailable
+                and not media
+                and not any(part.strip() for part in paragraphs[forwarded_count:])
+                and reply_preview is None
+            ):
+                media = (
+                    ExpectedMedia(
+                        'telegram-web:' + str(message) + ':unknown',
+                        'unsupported',
+                        None,
+                        'media-' + str(message) + '.bin',
+                        reason='Предпросмотр не предоставил содержимое публикации',
+                    ),
+                )
             preview = wrapper.select_one('.tgme_widget_message_link_preview')
             preview_text = readable(preview) if preview else ''
-            file_title = next((node.get_text(' ',strip=True) for node in wrapper.select('.tgme_widget_message_document_title') if node.get_text(' ',strip=True)), '')
-            file_fallback = file_title or ('Файл доступен в Telegram' if any(m.kind=='document' for m in media) else '')
-            post_title=('Пост доступен только в Telegram' if post_web_unavailable else own_title) or (body.split('\n')[0] or file_fallback or ('Ответ на сообщение' if reply_preview else 'Telegram · медиа'))
-            posts.append(TelegramPost(str(message),f'https://t.me/{username}/{message}',published,members,post_title,body,
-                                      description=preview_text,reply_preview=reply_preview,restricted=post_web_unavailable,media=media))
+            file_title = next(
+                (
+                    node.get_text(' ', strip=True)
+                    for node in wrapper.select('.tgme_widget_message_document_title')
+                    if node.get_text(' ', strip=True)
+                ),
+                '',
+            )
+            file_fallback = file_title or (
+                'Файл доступен в Telegram' if any(m.kind == 'document' for m in media) else ''
+            )
+            post_title = ('Пост доступен только в Telegram' if post_web_unavailable else own_title) or (
+                body.split('\n')[0] or file_fallback or ('Ответ на сообщение' if reply_preview else 'Telegram · медиа')
+            )
+            posts.append(
+                TelegramPost(
+                    str(message),
+                    f'https://t.me/{username}/{message}',
+                    published,
+                    members,
+                    post_title,
+                    body,
+                    description=preview_text,
+                    reply_preview=reply_preview,
+                    restricted=post_web_unavailable,
+                    media=media,
+                )
+            )
         except (SourceError, ValueError) as error:
             if not partial:
                 raise
-            identity = re.fullmatch(re.escape(username)+r'/([1-9][0-9]*)', str(wrapper.get('data-post')), re.I)
+            identity = re.fullmatch(re.escape(username) + r'/([1-9][0-9]*)', str(wrapper.get('data-post')), re.I)
             ref = None
             if identity:
                 message = int(identity[1])
                 url = f'https://t.me/{username}/{message}'
                 ref = ExternalReference(ExternalKey(Platform.telegram, url), url)
-                posts.append(TelegramPost(str(message),url,None,(message,),'','',malformed=True))
-            issues.append(AdapterIssue('malformed_publication', error.label if isinstance(error, SourceError) else 'Некорректные данные публикации Telegram', AdapterErrorKind.permanent, ref))
+                posts.append(TelegramPost(str(message), url, None, (message,), '', '', malformed=True))
+            issues.append(
+                AdapterIssue(
+                    'malformed_publication',
+                    error.label if isinstance(error, SourceError) else 'Некорректные данные публикации Telegram',
+                    AdapterErrorKind.permanent,
+                    ref,
+                )
+            )
     more = history.select_one('a.js-messages_more[href*="before="]')
     next_before = None
     if more:
-        address = urlsplit(urljoin('https://t.me',str(more['href'])))
-        values = parse_qs(address.query).get('before',[])
-        if address.hostname not in ('t.me','telegram.me') or address.path.lower() != '/s/'+username.lower() or len(values)!=1 or not values[0].isdigit() or int(values[0])<=0:
+        address = urlsplit(urljoin('https://t.me', str(more['href'])))
+        values = parse_qs(address.query).get('before', [])
+        if (
+            address.hostname not in ('t.me', 'telegram.me')
+            or address.path.lower() != '/s/' + username.lower()
+            or len(values) != 1
+            or not values[0].isdigit()
+            or int(values[0]) <= 0
+        ):
             raise SourceError('Неверная позиция веб-истории Telegram')
         next_before = int(values[0])
         if not posts:
             raise SourceError('Пустая страница с неподтверждённым продолжением Telegram')
-    return WebPage(title.get_text(' ',strip=True) if title else username,
-                   readable(description) if description else '',tuple(posts),next_before,
-                   str(avatar.get('src')) if (avatar := document.select_one('.tgme_channel_info_photo img, .tgme_page_photo_image img, img.tgme_page_photo_image')) and avatar.get('src') else None, tuple(issues))
+    return WebPage(
+        title.get_text(' ', strip=True) if title else username,
+        readable(description) if description else '',
+        tuple(posts),
+        next_before,
+        str(avatar.get('src'))
+        if (
+            avatar := document.select_one(
+                '.tgme_channel_info_photo img, .tgme_page_photo_image img, img.tgme_page_photo_image'
+            )
+        )
+        and avatar.get('src')
+        else None,
+        tuple(issues),
+    )
 
 
-async def load(username: str, before: int, transport: httpx.AsyncBaseTransport | None, *, partial: bool = False) -> tuple[WebPage,str]:
-    url = 'https://t.me/s/'+username+('?before='+str(before) if before else '')
+async def load(
+    username: str, before: int, transport: httpx.AsyncBaseTransport | None, *, partial: bool = False
+) -> tuple[WebPage, str]:
+    url = 'https://t.me/s/' + username + ('?before=' + str(before) if before else '')
     original_url = url
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=20, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            transport=transport, timeout=20, follow_redirects=False, trust_env=False
+        ) as client:
             for _ in range(5):
                 parsed = urlsplit(url)
-                if parsed.scheme != 'https' or parsed.hostname not in ('t.me','telegram.me') or parsed.username or parsed.port or parsed.path.lower() != '/s/'+username.lower():
+                if (
+                    parsed.scheme != 'https'
+                    or parsed.hostname not in ('t.me', 'telegram.me')
+                    or parsed.username
+                    or parsed.port
+                    or parsed.path.lower() != '/s/' + username.lower()
+                ):
                     raise ValueError('redirect outside public source')
                 with observation.request(url, purpose='feed', original_url=original_url):
-                    async with client.stream('GET',url) as response:
+                    async with client.stream('GET', url) as response:
                         observation.response_received(response)
                         if response.is_redirect:
-                            url = urljoin(url,response.headers['location'])
+                            url = urljoin(url, response.headers['location'])
                             continue
                         response.raise_for_status()
                         data = bytearray()
                         async for part in response.aiter_bytes():
                             data.extend(part)
-                            if len(data)>2*1024*1024:
+                            if len(data) > 2 * 1024 * 1024:
                                 raise ValueError('preview too large')
-                page = await asyncio.to_thread(parse_page,bytes(data),username,partial=partial)
-                if before and any(int(post.id)>=before for post in page.posts):
+                page = await asyncio.to_thread(parse_page, bytes(data), username, partial=partial)
+                if before and any(int(post.id) >= before for post in page.posts):
                     raise SourceError('Telegram вернул страницу вне запрошенной границы')
-                if before and page.next_before is not None and page.next_before>=before:
+                if before and page.next_before is not None and page.next_before >= before:
                     raise SourceError('Telegram не продвинул позицию веб-истории')
-                return page,url
+                return page, url
             raise ValueError('too many redirects')
-    except (httpx.HTTPError,ValueError,KeyError) as error:
+    except (httpx.HTTPError, ValueError, KeyError) as error:
         delay = 60
-        if isinstance(error,httpx.HTTPStatusError) and error.response.status_code == 429:
-            header = error.response.headers.get('retry-after','60')
-            delay = min(86400,max(1,int(header))) if header.isdecimal() else 60
-        raise SourceError('Публичный предпросмотр Telegram недоступен',delay,code='source_unavailable') from error
+        if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429:
+            header = error.response.headers.get('retry-after', '60')
+            delay = min(86400, max(1, int(header))) if header.isdecimal() else 60
+        raise SourceError('Публичный предпросмотр Telegram недоступен', delay, code='source_unavailable') from error
 
 
 async def avatar_metadata(page: WebPage, transport: httpx.AsyncBaseTransport | None) -> dict[str, Any]:
@@ -319,7 +513,7 @@ async def avatar_metadata(page: WebPage, transport: httpx.AsyncBaseTransport | N
             data = bytearray()
             async for part in response.aiter_bytes():
                 data.extend(part)
-                if len(data) > 128*1024:
+                if len(data) > 128 * 1024:
                     return {}
         return {'avatar': base64.b64encode(data).decode('ascii')}
     except SourceError:
@@ -327,5 +521,11 @@ async def avatar_metadata(page: WebPage, transport: httpx.AsyncBaseTransport | N
 
 
 async def preview(username: str, transport: httpx.AsyncBaseTransport | None = None) -> dict[str, Any]:
-    page,url = await load(username,0,transport,partial=True)
-    return dict(username=username,title=page.title,description=page.description,preview_url=url,**await avatar_metadata(page,transport))
+    page, url = await load(username, 0, transport, partial=True)
+    return dict(
+        username=username,
+        title=page.title,
+        description=page.description,
+        preview_url=url,
+        **await avatar_metadata(page, transport),
+    )

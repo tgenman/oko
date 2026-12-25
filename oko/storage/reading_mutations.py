@@ -1,4 +1,5 @@
 """Persist reader completion inside the application action's transaction."""
+
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

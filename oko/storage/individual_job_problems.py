@@ -1,4 +1,5 @@
 """Synchronize individual Job problems around an attempt transition."""
+
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -36,9 +37,19 @@ _SOURCE_KINDS = ('fetch', 'download_media', 'filter', 'theses')
 
 def _sync_source(store: 'Store', kind: str, job_id: int, old_code: str | None, before: set[str]) -> None:
     from oko.storage import source_groups
-    complete = source_groups.sync(store, kind, before | source_groups.job_keys(store, job_id),
-        store.wall_clock(), evidence=source_groups.job_evidence_many(store, [(job_id, old_code)]))
-    job_write(store.db, "UPDATE jobs SET source_event_owned=(%s=1) AND (reason_code LIKE 'source-%%') IS TRUE WHERE id=%s", (complete, job_id))
+
+    complete = source_groups.sync(
+        store,
+        kind,
+        before | source_groups.job_keys(store, job_id),
+        store.wall_clock(),
+        evidence=source_groups.job_evidence_many(store, [(job_id, old_code)]),
+    )
+    job_write(
+        store.db,
+        "UPDATE jobs SET source_event_owned=(%s=1) AND (reason_code LIKE 'source-%%') IS TRUE WHERE id=%s",
+        (complete, job_id),
+    )
 
 
 @dataclass
@@ -59,6 +70,7 @@ def failure(store: 'Store', job: 'Job', issue: Any, *, cancelled: bool) -> Itera
     old_code = result.changed['previous_code'] if result.changed else None
     if result.changed and job.kind in _SOURCE_KINDS and ((old_code or '').startswith('source-') or source_lock):
         from oko.storage import source_groups
+
         before = source_groups.job_keys(store, job.id, old_code) if (old_code or '').startswith('source-') else set()
         _sync_source(store, job.kind, job.id, old_code, before)
     store.problems.finish_processor_change([job.id], processor_previous, store.wall_clock())
@@ -74,8 +86,11 @@ def claim(store: 'Store', row: Any) -> Iterator[None]:
     source_before: set[str] = set()
     if kind in _SOURCE_KINDS and (row['reason_code'] or '').startswith('source-'):
         from oko.storage import source_groups
+
         source_before = source_groups.job_keys(store, job_id)
-    previous = _previous(store, kind, job_id) if row['reason_message'] is not None or row['reason_code'] is not None else []
+    previous = (
+        _previous(store, kind, job_id) if row['reason_message'] is not None or row['reason_code'] is not None else []
+    )
     yield
     if source_before:
         _sync_source(store, kind, job_id, row['reason_code'], source_before)

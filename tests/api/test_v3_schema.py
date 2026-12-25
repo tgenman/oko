@@ -1,4 +1,5 @@
 """Public JSON Schema examples for the independent API candidate."""
+
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -11,19 +12,31 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @lru_cache(maxsize=1)
 def contract():
-    return yaml.load(Path(os.environ.get('OKO_V3_SCHEMA', ROOT / 'api/openapi.yaml')).read_text(), Loader=getattr(yaml, 'CSafeLoader', yaml.SafeLoader))
+    return yaml.load(
+        Path(os.environ.get('OKO_V3_SCHEMA', ROOT / 'api/openapi.yaml')).read_text(),
+        Loader=getattr(yaml, 'CSafeLoader', yaml.SafeLoader),
+    )
 
 
 def accepts(name, value):
     spec = contract()
-    validator = Draft202012Validator({'$ref': f'#/components/schemas/{name}', 'components': spec['components']}, format_checker=FormatChecker())
+    validator = Draft202012Validator(
+        {'$ref': f'#/components/schemas/{name}', 'components': spec['components']}, format_checker=FormatChecker()
+    )
     return validator.is_valid(value)
 
 
 def test_v3_exact_history_and_absence_are_distinct():
     assert accepts('HistorySelection', {'mode': 'count', 'count': '9007199254740993'})
     assert not accepts('HistorySelection', {'mode': 'date', 'date': '2026-10-14', 'timezone': 'Europe/Moscow'})
-    for invalid in [{}, None, {'mode': 'count'}, {'mode': 'count', 'count': 20}, {'mode': 'count', 'count': '020'}, {'mode': 'count', 'count': '20', 'date': None}]:
+    for invalid in [
+        {},
+        None,
+        {'mode': 'count'},
+        {'mode': 'count', 'count': 20},
+        {'mode': 'count', 'count': '020'},
+        {'mode': 'count', 'count': '20', 'date': None},
+    ]:
         assert not accepts('HistorySelection', invalid)
     assert accepts('HistoryState', {'state': 'absent'})
     assert not accepts('HistoryState', {'state': 'absent', 'selection': {'mode': 'count', 'count': '20'}})
@@ -41,13 +54,20 @@ def test_settings_reset_is_not_feed_patch_null():
 def test_explicit_lifetime_cannot_contain_client_presence_timers():
     assert accepts('LifetimePolicy', {'kind': 'explicit'})
     assert not accepts('LifetimePolicy', {'kind': 'explicit', 'lease_seconds': 6})
-    assert accepts('LifetimePolicy', {'kind': 'client_presence', 'lease_seconds': 6, 'grace_seconds': 15, 'renew_after_seconds': 2})
+    assert accepts(
+        'LifetimePolicy', {'kind': 'client_presence', 'lease_seconds': 6, 'grace_seconds': 15, 'renew_after_seconds': 2}
+    )
     assert not accepts('Timestamp', '2026-10-15T10:00:00')
 
 
 def test_target_registry_is_well_formed():
     spec = contract()
-    operations = [(path, method, op) for path, methods in spec['paths'].items() for method, op in methods.items() if method in {'get', 'post', 'put', 'patch', 'delete'}]
+    operations = [
+        (path, method, op)
+        for path, methods in spec['paths'].items()
+        for method, op in methods.items()
+        if method in {'get', 'post', 'put', 'patch', 'delete'}
+    ]
     assert spec['info']['version'] == '3.0.0'
     assert operations
     assert all(path.startswith('/api/v3/') for path, _, _ in operations)
@@ -66,7 +86,20 @@ def test_ready_processing_requires_a_result_and_legacy_problems_keep_raw_code():
 def test_persisted_not_started_history_has_explicit_progress():
     selection = {'mode': 'count', 'count': '20'}
     assert not accepts('HistoryState', {'state': 'not_started', 'selection': selection})
-    progress = dict(loaded=0, viewed=0, incomplete=0, available=0, retrying=0, unavailable=0, requests=0, errors=[], scan_complete=False, warnings=[], manifest_complete=False, discovery_problem=None)
+    progress = dict(
+        loaded=0,
+        viewed=0,
+        incomplete=0,
+        available=0,
+        retrying=0,
+        unavailable=0,
+        requests=0,
+        errors=[],
+        scan_complete=False,
+        warnings=[],
+        manifest_complete=False,
+        discovery_problem=None,
+    )
     assert accepts('HistoryState', {'state': 'not_started', 'selection': selection, 'progress': progress})
 
 
@@ -101,7 +134,9 @@ def test_existing_reading_fields_and_demo_position_are_preserved():
 
 def test_saved_subscription_transport_and_unresolved_connection_are_preserved():
     feed = contract()['components']['schemas']['UnresolvedSubscriptionFeed']['examples'][0]
-    assert accepts('SubscriptionFeed', dict(feed, transport=None, connection='ambiguous', original_urls=['@saved_name', '-100123']))
+    assert accepts(
+        'SubscriptionFeed', dict(feed, transport=None, connection='ambiguous', original_urls=['@saved_name', '-100123'])
+    )
     assert accepts('SubscriptionFeed', dict(feed, transport='rss', connection='needs_connection'))
     assert 'TelegramLegacyClientSubscriptionFeed' not in contract()['components']['schemas']
 
@@ -111,18 +146,34 @@ def test_command_context_covers_checks_and_empty_patches():
     assert accepts('CommandContext', {'operation': 'processor_check'})
     assert accepts('CommandContext', {'operation': 'verify_feed'})
     assert accepts('CommandContext', {'operation': 'preview_completion', 'folder_id': 'fixture'})
-    assert accepts('CommandContext', {'operation': 'settings_patch', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': []})
+    assert accepts(
+        'CommandContext', {'operation': 'settings_patch', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': []}
+    )
     assert accepts('CommandContext', {'operation': 'feed_patch', 'feed_id': 'fixture', 'fields': []})
 
 
 def test_current_problem_snapshot_does_not_accept_finished_problems():
     spec = contract()
-    snapshot = {'current': [spec['components']['schemas']['FinishedProblem']['examples'][0]], 'recent': [], 'count': 1, 'updated_at': '2026-10-15T10:00:00Z'}
+    snapshot = {
+        'current': [spec['components']['schemas']['FinishedProblem']['examples'][0]],
+        'recent': [],
+        'count': 1,
+        'updated_at': '2026-10-15T10:00:00Z',
+    }
     assert not accepts('ProblemSnapshot', snapshot)
 
 
 def test_command_problem_correlation_is_explicit():
-    unavailable = {'state': 'unavailable', 'local': None, 'auth': 'unknown', 'version': None, 'limits_checked': False, 'quota_windows': [], 'reason': 'unavailable', 'message': 'Availability has not been checked'}
+    unavailable = {
+        'state': 'unavailable',
+        'local': None,
+        'auth': 'unknown',
+        'version': None,
+        'limits_checked': False,
+        'quota_windows': [],
+        'reason': 'unavailable',
+        'message': 'Availability has not been checked',
+    }
     assert accepts('CodexAvailability', unavailable)
     problem = dict(contract()['components']['schemas']['CurrentProblem']['examples'][0], command_id='lost-request-1')
     assert accepts('CurrentProblem', problem)
@@ -135,7 +186,19 @@ def test_saved_model_bound_processor_and_unknown_historical_choice_are_explicit(
     assert not accepts('SettingsPatch', {'processor': 'unknown-processor'})
     assert not accepts('StoredOverrides', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
     assert not accepts('SettingsPatch', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
-    assert accepts('CodexAvailability', {'state': 'unavailable', 'local': None, 'auth': 'unchecked', 'version': None, 'limits_checked': False, 'quota_windows': [], 'reason': 'unavailable', 'message': 'Not checked'})
+    assert accepts(
+        'CodexAvailability',
+        {
+            'state': 'unavailable',
+            'local': None,
+            'auth': 'unchecked',
+            'version': None,
+            'limits_checked': False,
+            'quota_windows': [],
+            'reason': 'unavailable',
+            'message': 'Not checked',
+        },
+    )
 
 
 def test_discriminator_mappings_use_wire_literals_for_every_variant():
@@ -157,11 +220,11 @@ def test_discriminator_mappings_use_wire_literals_for_every_variant():
 
 def test_recovery_variants_require_their_domain_targets_and_reject_reconnect():
     for invalid in [
-        {'kind':'reconnect_feed','feed_id':'old'},
-        {'kind':'retry_material'},
-        {'kind':'retry_material','material_ids':[]},
-        {'kind':'change_setting','target':{'scope':'oko','owner':'global'}},
-        {'kind':'retry_collection','target':{'scope':'feed'}},
+        {'kind': 'reconnect_feed', 'feed_id': 'old'},
+        {'kind': 'retry_material'},
+        {'kind': 'retry_material', 'material_ids': []},
+        {'kind': 'change_setting', 'target': {'scope': 'oko', 'owner': 'global'}},
+        {'kind': 'retry_collection', 'target': {'scope': 'feed'}},
     ]:
-        assert not accepts('RecoveryIntent',invalid)
-    assert accepts('RecoveryIntent',{'kind':'retry_collection','target':{'scope':'feed','feed_id':'saved'}})
+        assert not accepts('RecoveryIntent', invalid)
+    assert accepts('RecoveryIntent', {'kind': 'retry_collection', 'target': {'scope': 'feed', 'feed_id': 'saved'}})

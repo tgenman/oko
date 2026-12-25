@@ -1,4 +1,5 @@
 """Templates must retain real Store output without sharing mutable scenario data."""
+
 from tests.support.cards import read_all_cards
 from pathlib import Path
 import pytest
@@ -29,9 +30,18 @@ def test_library_copies_remain_independent_through_http(tmp_path, kind):
     assert len(metadata['feeds'] if isinstance(metadata, dict) else metadata[0]) == 4
     if kind == 'saved':
         from tests.support.storage import database
+
         with database(second) as db:
-            assert db.execute("SELECT count(*) FROM publications WHERE processing_metadata::jsonb ?| ARRAY['_revision','_revision_input']").fetchone()[0] == 0
-    with TestClient(create_app(first, api_only=True, token='test'), headers=HEADERS) as a, TestClient(create_app(second, api_only=True, token='test'), headers=HEADERS) as b:
+            assert (
+                db.execute(
+                    "SELECT count(*) FROM publications WHERE processing_metadata::jsonb ?| ARRAY['_revision','_revision_input']"
+                ).fetchone()[0]
+                == 0
+            )
+    with (
+        TestClient(create_app(first, api_only=True, token='test'), headers=HEADERS) as a,
+        TestClient(create_app(second, api_only=True, token='test'), headers=HEADERS) as b,
+    ):
         cards = read_all_cards(a, '/api/v3/cards')
         assert len(cards) == 104
         assert cards == read_all_cards(b, '/api/v3/cards')
@@ -53,12 +63,14 @@ def test_failed_template_build_is_not_reused_and_cleanup_removes_sources(tmp_pat
     templates = LibraryTemplates()
     directory = Path(templates.directory.name)
     attempts = []
+
     def build(root):
         attempts.append(root)
         (root / 'fixture').write_text(str(len(attempts)))
         if len(attempts) == 1:
             raise RuntimeError('incomplete fixture')
         return {'items': ['original']}
+
     try:
         with pytest.raises(RuntimeError, match='incomplete fixture'):
             templates.copy(tmp_path / 'failed', 'same', build)

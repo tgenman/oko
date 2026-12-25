@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run checkout checks without installing dependencies or contacting real sources."""
+
 import argparse
 import codecs
 import hashlib
@@ -29,10 +30,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class TimingHistory:
     """Advisory file costs. Invalid/missing data falls back to file sizes."""
+
     def __init__(self, path, browser_workers):
         self.path = path
-        self.context = dict(platform=sys.platform, machine=platform.machine(),
-                            cpus=os.cpu_count(), browser_workers=browser_workers)
+        self.context = dict(
+            platform=sys.platform, machine=platform.machine(), cpus=os.cpu_count(), browser_workers=browser_workers
+        )
         self.samples = self.read()
 
     def read(self):
@@ -42,35 +45,51 @@ class TimingHistory:
             data = json.loads(self.path.read_text())
             if data.get('version') != 1 or data.get('context') != self.context:
                 return {}
-            return {group: {name: [float(x) for x in values if type(x) in (int,float) and 0 < x <= 86400 and math.isfinite(x)][-3:]
-                            for name,values in files.items() if isinstance(name,str) and name.startswith('tests/')
-                            and '..' not in Path(name).parts and isinstance(values,list)}
-                    for group,files in data.get('suites',{}).items() if group in ('python-tests','tool-tests','browser') and isinstance(files,dict)}
+            return {
+                group: {
+                    name: [float(x) for x in values if type(x) in (int, float) and 0 < x <= 86400 and math.isfinite(x)][
+                        -3:
+                    ]
+                    for name, values in files.items()
+                    if isinstance(name, str)
+                    and name.startswith('tests/')
+                    and '..' not in Path(name).parts
+                    and isinstance(values, list)
+                }
+                for group, files in data.get('suites', {}).items()
+                if group in ('python-tests', 'tool-tests', 'browser') and isinstance(files, dict)
+            }
         except (OSError, ValueError, TypeError, AttributeError):
             return {}
 
     def estimates(self):
-        return {group: {name: statistics.median(values) for name,values in files.items() if values}
-                for group,files in self.samples.items()}
+        return {
+            group: {name: statistics.median(values) for name, values in files.items() if values}
+            for group, files in self.samples.items()
+        }
 
     def learn(self, report):
-        if report.get('exit_code') != 0 or report.get('checkout',{}).get('status') != 'PASS':
+        if report.get('exit_code') != 0 or report.get('checkout', {}).get('status') != 'PASS':
             return False
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.with_suffix('.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             data = self.read()
-            for group in ('python-tests','tool-tests','browser'):
-                suite = report.get('suites',{}).get(group,{})
-                if not suite.get('status','').startswith('PASS'):continue
-                for name,seconds in suite.get('file_durations',{}).items():
-                    if not isinstance(name,str) or not name.startswith('tests/') or '..' in Path(name).parts:continue
-                    if type(seconds) not in (int,float) or not 0 < seconds <= 86400 or not math.isfinite(seconds):continue
-                    samples = data.setdefault(group,{}).setdefault(name,[])
-                    samples.append(float(seconds));data[group][name] = samples[-3:]
+            for group in ('python-tests', 'tool-tests', 'browser'):
+                suite = report.get('suites', {}).get(group, {})
+                if not suite.get('status', '').startswith('PASS'):
+                    continue
+                for name, seconds in suite.get('file_durations', {}).items():
+                    if not isinstance(name, str) or not name.startswith('tests/') or '..' in Path(name).parts:
+                        continue
+                    if type(seconds) not in (int, float) or not 0 < seconds <= 86400 or not math.isfinite(seconds):
+                        continue
+                    samples = data.setdefault(group, {}).setdefault(name, [])
+                    samples.append(float(seconds))
+                    data[group][name] = samples[-3:]
             pending = self.path.with_name(self.path.name + '.' + uuid4().hex + '.tmp')
             try:
-                pending.write_text(json.dumps(dict(version=1,context=self.context,suites=data))+'\n')
+                pending.write_text(json.dumps(dict(version=1, context=self.context, suites=data)) + '\n')
                 pending.replace(self.path)
             finally:
                 pending.unlink(missing_ok=True)
@@ -79,25 +98,35 @@ class TimingHistory:
 
 
 def timing_history_path(root, names):
-    groups=[name for name in ('browser','node-tests','python-tests','tool-tests') if name in names]
-    return root/'.scratch/check-cache/test-timings'/('-'.join(groups or ['static'])+'.json')
+    groups = [name for name in ('browser', 'node-tests', 'python-tests', 'tool-tests') if name in names]
+    return root / '.scratch/check-cache/test-timings' / ('-'.join(groups or ['static']) + '.json')
 
 
 def timed_buckets(files, count, root, hints):
-    sizes = {name:max(1,(root / name.split('::')[0]).stat().st_size) for name in files}
-    known = {name:hints.get(str((root / name.split('::')[0]).relative_to(root))) for name in files}
-    known = {name:value for name,value in known.items() if type(value) in (int,float) and 0 < value <= 86400 and math.isfinite(value)}
+    sizes = {name: max(1, (root / name.split('::')[0]).stat().st_size) for name in files}
+    known = {name: hints.get(str((root / name.split('::')[0]).relative_to(root))) for name in files}
+    known = {
+        name: value
+        for name, value in known.items()
+        if type(value) in (int, float) and 0 < value <= 86400 and math.isfinite(value)
+    }
     scale = statistics.median(known[name] / sizes[name] for name in known) if known else 1
-    costs = {name:max(.001,known.get(name,sizes[name]*scale)) for name in files}
-    buckets,loads = [[] for _ in range(count)],[0.0]*count
-    for name in sorted(files,key=lambda name:(-costs[name],name)):
-        index = min(range(count),key=lambda i:loads[i])
-        buckets[index].append(name);loads[index] += costs[name]
+    costs = {name: max(0.001, known.get(name, sizes[name] * scale)) for name in files}
+    buckets, loads = [[] for _ in range(count)], [0.0] * count
+    for name in sorted(files, key=lambda name: (-costs[name], name)):
+        index = min(range(count), key=lambda i: loads[i])
+        buckets[index].append(name)
+        loads[index] += costs[name]
     # Keep the established execution order inside balanced groups; avoid
     # synchronizing all process-heavy files at the start of a full run.
-    for bucket in buckets:bucket.sort(key=lambda name:(-sizes[name],name))
-    return buckets,dict(source='durations' if known else 'file_sizes',known_files=len(known),
-                        total_files=len(files),predicted_loads=loads)
+    for bucket in buckets:
+        bucket.sort(key=lambda name: (-sizes[name], name))
+    return buckets, dict(
+        source='durations' if known else 'file_sizes',
+        known_files=len(known),
+        total_files=len(files),
+        predicted_loads=loads,
+    )
 
 
 class Report:
@@ -107,8 +136,12 @@ class Report:
         self.directory.mkdir(parents=True)
         self.log = (self.directory / 'output.log').open('w', encoding='utf-8')
         self.compact = False
-        self.data = dict(started_at=stamp, selected_files=selected_files, checkout=dict(status='PASS', changed_files=[]),
-                         suites={name: dict(status='NOT RUN', commands=[], failures=[]) for name in names})
+        self.data = dict(
+            started_at=stamp,
+            selected_files=selected_files,
+            checkout=dict(status='PASS', changed_files=[]),
+            suites={name: dict(status='NOT RUN', commands=[], failures=[]) for name in names},
+        )
         self.current = None
         self.pending_line = ''
         self.timing_weights = {}
@@ -144,25 +177,35 @@ class Report:
         except (ValueError, KeyError, TypeError, AttributeError):
             pass  # An inherited snapshot for a different checkout must not redirect retries.
         if self.current == 'http' or self.current.startswith(('python-tests', 'tool-tests')):
-            retry = [str(source/'scripts/check'), 'python', '--files', test]
+            retry = [str(source / 'scripts/check'), 'python', '--files', test]
         else:
-            retry = [str(source/'scripts/check'), 'node' if self.current == 'node-tests' else 'browser']
+            retry = [str(source / 'scripts/check'), 'node' if self.current == 'node-tests' else 'browser']
             if file:
                 path = Path(file)
                 if path.is_absolute() and path.is_relative_to(ROOT):
                     file = str(path.relative_to(ROOT))
                 retry.extend(['--files', file])
-            retry.extend(['--match', '^'+re.escape(test)+'$'])
-        event = dict(test=test, reason=reason[:600], log=str(self.directory/'output.log'), retry=shlex.join(retry))
+            retry.extend(['--match', '^' + re.escape(test) + '$'])
+        event = dict(test=test, reason=reason[:600], log=str(self.directory / 'output.log'), retry=shlex.join(retry))
         details.append(event)
         if self.events_file:
             with self.events_file.open('a', encoding='utf-8') as output:
-                output.write(json.dumps(event, ensure_ascii=False)+'\n')
+                output.write(json.dumps(event, ensure_ascii=False) + '\n')
         else:
             self.announce_failure(event)
 
     def announce_failure(self, event):
-        message = 'FAIL NOW '+event['test']+': '+event['reason']+'\nLog: '+event['log']+'\nRetry: '+event['retry']+'\n'
+        message = (
+            'FAIL NOW '
+            + event['test']
+            + ': '
+            + event['reason']
+            + '\nLog: '
+            + event['log']
+            + '\nRetry: '
+            + event['retry']
+            + '\n'
+        )
         self.write(message)
         print(message, end='', flush=True)
 
@@ -178,15 +221,15 @@ class Report:
             except (ValueError, KeyError, TypeError):
                 pass  # The original output stays in the log even for malformed records.
         passed = re.match(r'^# pass (\d+)$', line)
-        if self.current in ('browser','node-tests'):
+        if self.current in ('browser', 'node-tests'):
             if passed:
-                suite=self.data['suites'][self.current]
-                suite['passed_scenarios']=suite.get('passed_scenarios',0)+int(passed.group(1))
-            count=re.match(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',line)
+                suite = self.data['suites'][self.current]
+                suite['passed_scenarios'] = suite.get('passed_scenarios', 0) + int(passed.group(1))
+            count = re.match(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', line)
             if count:
-                key={'tests':'total','pass':'passed','fail':'failed'}.get(count[1],count[1])
-                counts=self.data['suites'][self.current].setdefault('counts',{})
-                counts[key]=counts.get(key,0)+int(count[2])
+                key = {'tests': 'total', 'pass': 'passed', 'fail': 'failed'}.get(count[1], count[1])
+                counts = self.data['suites'][self.current].setdefault('counts', {})
+                counts[key] = counts.get(key, 0) + int(count[2])
         match = re.match(r'^(?:FAILED|ERROR) (.+?)(?: - (.*)|$)', line)
         if match:
             self.failure_event(match.group(1), match.group(2) or 'pytest failed; see full log')
@@ -206,13 +249,15 @@ class Report:
                 if value.startswith('|'):
                     self.tap_failure['multiline'] = True
                 else:
-                    self.failure_event(self.tap_failure['test'], value.strip("'\""), self.tap_failure['file'])
+                    self.failure_event(self.tap_failure['test'], value.strip('\'"'), self.tap_failure['file'])
                     self.tap_failure = None
             elif self.tap_failure['multiline'] and line.strip():
                 self.failure_event(self.tap_failure['test'], line.strip(), self.tap_failure['file'])
                 self.tap_failure = None
             elif line.strip() == '...':
-                self.failure_event(self.tap_failure['test'], 'Browser test failed; see full log', self.tap_failure['file'])
+                self.failure_event(
+                    self.tap_failure['test'], 'Browser test failed; see full log', self.tap_failure['file']
+                )
                 self.tap_failure = None
 
     def checkout_changed(self, changed):
@@ -227,33 +272,51 @@ class Report:
         self.pending_line = ''
 
     def test_groups(self, results):
-        groups={}
-        for label, names in [('Python',('python-tests','http')),('tools',('tool-tests',)),
-                             ('Node',('node-tests',)),('Playwright',('browser',))]:
-            selected=[name for name in names if name in results]
+        groups = {}
+        for label, names in [
+            ('Python', ('python-tests', 'http')),
+            ('tools', ('tool-tests',)),
+            ('Node', ('node-tests',)),
+            ('Playwright', ('browser',)),
+        ]:
+            selected = [name for name in names if name in results]
             if not selected:
                 continue
-            counts={}
-            seconds=0.0
+            counts = {}
+            seconds = 0.0
             for name in selected:
-                suite=self.data['suites'][name]
-                seconds+=suite.get('duration_seconds',sum(c.get('duration_seconds',0) for c in suite['commands']))
-                for key,value in suite.get('counts',{}).items():
-                    counts[key]=counts.get(key,0)+value
-            groups[label]=dict(status='PASS' if all(results[n].startswith('PASS') for n in selected) else 'FAIL' if any(results[n].startswith('FAIL') for n in selected) else 'INTERRUPTED' if any(results[n]=='INTERRUPTED' for n in selected) else 'NOT RUN',
-                counts=counts,duration_seconds=round(seconds,4))
-        self.data['test_groups']=groups
+                suite = self.data['suites'][name]
+                seconds += suite.get('duration_seconds', sum(c.get('duration_seconds', 0) for c in suite['commands']))
+                for key, value in suite.get('counts', {}).items():
+                    counts[key] = counts.get(key, 0) + value
+            groups[label] = dict(
+                status='PASS'
+                if all(results[n].startswith('PASS') for n in selected)
+                else 'FAIL'
+                if any(results[n].startswith('FAIL') for n in selected)
+                else 'INTERRUPTED'
+                if any(results[n] == 'INTERRUPTED' for n in selected)
+                else 'NOT RUN',
+                counts=counts,
+                duration_seconds=round(seconds, 4),
+            )
+        self.data['test_groups'] = groups
         return groups
 
     def finish(self, results, exit_code, started):
         for name, status in results.items():
             self.data['suites'][name]['status'] = status
         self.test_groups(results)
-        self.data.update(exit_code=exit_code, duration_seconds=round(time.monotonic() - started, 2),
-                         log=str(self.directory / 'output.log'))
+        self.data.update(
+            exit_code=exit_code,
+            duration_seconds=round(time.monotonic() - started, 2),
+            log=str(self.directory / 'output.log'),
+        )
         if self.history is not None:
-            try:self.data['timing_history']['updated'] = self.history.learn(self.data)
-            except (OSError,ValueError,TypeError) as error:self.data['timing_history']['error'] = str(error)
+            try:
+                self.data['timing_history']['updated'] = self.history.learn(self.data)
+            except (OSError, ValueError, TypeError) as error:
+                self.data['timing_history']['error'] = str(error)
         (self.directory / 'report.json').write_text(json.dumps(self.data, ensure_ascii=False, indent=2) + '\n')
         self.log.close()
 
@@ -278,13 +341,25 @@ def execute(command, env, report=None, **output):
     if report and report.current == 'browser' and any('run-browser-tests.cts' in part for part in command):
         timing_path = report.directory / ('browser-' + uuid4().hex + '.json')
         position = command.index('--test-reporter=tap') + 1
-        command = [*command[:position], '--test-reporter=' + str(ROOT/'scripts/test-timing-reporter.mts'),
-                   '--test-reporter-destination=stdout', '--test-reporter-destination=' + str(timing_path), *command[position:]]
-        env = dict(env, OKO_TEST_FILE_TIMINGS=json.dumps(report.timing_weights.get('browser',{})))
+        command = [
+            *command[:position],
+            '--test-reporter=' + str(ROOT / 'scripts/test-timing-reporter.mts'),
+            '--test-reporter-destination=stdout',
+            '--test-reporter-destination=' + str(timing_path),
+            *command[position:],
+        ]
+        env = dict(env, OKO_TEST_FILE_TIMINGS=json.dumps(report.timing_weights.get('browser', {})))
     if report and report.current and command[1:4] == ['-m', 'pytest', '-q']:
         timing_path = report.directory / ('pytest-' + uuid4().hex + '.xml')
-        command = [*command[:4], '--rootdir=' + str(ROOT), '--junitxml=' + str(timing_path), '-o', 'junit_family=xunit1', *command[4:]]
-    if report and command[1:4] == ['-m', 'pytest', '-q'] and (ROOT/'scripts/pytest_events.py').is_file():
+        command = [
+            *command[:4],
+            '--rootdir=' + str(ROOT),
+            '--junitxml=' + str(timing_path),
+            '-o',
+            'junit_family=xunit1',
+            *command[4:],
+        ]
+    if report and command[1:4] == ['-m', 'pytest', '-q'] and (ROOT / 'scripts/pytest_events.py').is_file():
         command = [*command[:4], '-p', 'scripts.pytest_events', *command[4:]]
     if report and report.current:
         record = dict(command=[str(part) for part in command], exit_code=None)
@@ -295,6 +370,7 @@ def execute(command, env, report=None, **output):
     process = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True, **output)
     decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
     eof = False
+
     def read_output(timeout):
         nonlocal eof
         ready, _, _ = select.select([process.stdout], [], [], timeout)
@@ -306,6 +382,7 @@ def execute(command, env, report=None, **output):
             return False
         report.output(decoder.decode(chunk))
         return True
+
     def finish_output():
         if report and process.stdout is not None:
             while read_output(0):
@@ -315,6 +392,7 @@ def execute(command, env, report=None, **output):
                 report.output('\n')
             report.flush_line()
             process.stdout.close()
+
     try:
         if report and process.stdout is not None:
             while process.poll() is None and not eof:
@@ -335,6 +413,7 @@ def execute(command, env, report=None, **output):
                     pass
                 process.wait()
                 raise
+
             def stop(sig):
                 try:
                     os.killpg(process.pid, sig)
@@ -345,6 +424,7 @@ def execute(command, env, report=None, **output):
                         os.kill(pid, sig)
                     except ProcessLookupError:
                         pass
+
             stop(signal.SIGTERM)
             deadline = time.monotonic() + 1
             while time.monotonic() < deadline:
@@ -366,28 +446,49 @@ def execute(command, env, report=None, **output):
             if record is not None:
                 record['duration_seconds'] = round(time.monotonic() - started, 4)
             if timing_path and timing_path.suffix == '.json' and timing_path.is_file():
-                suite=report.data['suites'][report.current]
+                suite = report.data['suites'][report.current]
                 try:
-                    data=json.loads(timing_path.read_text())
-                    if data.get('version')!=1:raise ValueError('Unknown browser timing format')
-                    for name,seconds in data['files'].items():
-                        try:relative=Path(name).resolve().relative_to(ROOT).as_posix()
-                        except ValueError:continue
-                        if relative.startswith('tests/') and type(seconds) in (int,float) and math.isfinite(seconds) and seconds>=0:
-                            files=suite.setdefault('file_durations',{});files[relative]=files.get(relative,0)+seconds
-                except (OSError,ValueError,TypeError,KeyError,AttributeError) as error:suite['timing_error']=str(error)
+                    data = json.loads(timing_path.read_text())
+                    if data.get('version') != 1:
+                        raise ValueError('Unknown browser timing format')
+                    for name, seconds in data['files'].items():
+                        try:
+                            relative = Path(name).resolve().relative_to(ROOT).as_posix()
+                        except ValueError:
+                            continue
+                        if (
+                            relative.startswith('tests/')
+                            and type(seconds) in (int, float)
+                            and math.isfinite(seconds)
+                            and seconds >= 0
+                        ):
+                            files = suite.setdefault('file_durations', {})
+                            files[relative] = files.get(relative, 0) + seconds
+                except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+                    suite['timing_error'] = str(error)
             if timing_path and timing_path.suffix == '.xml' and timing_path.is_file():
                 suite = report.data['suites'][report.current]
                 try:
-                    cases=list(ET.parse(timing_path).iter('testcase'))
-                    durations = [dict(file=case.get('file', ''), name=case.get('name', ''),
-                                      classname=case.get('classname', ''), seconds=float(case.get('time', '0')))
-                                 for case in cases]
-                    counts=suite.setdefault('counts',{})
-                    totals=dict(total=len(cases),failed=sum(c.find('failure') is not None for c in cases),
-                        errors=sum(c.find('error') is not None for c in cases),skipped=sum(c.find('skipped') is not None for c in cases))
-                    totals['passed']=totals['total']-totals['failed']-totals['errors']-totals['skipped']
-                    for key,value in totals.items(): counts[key]=counts.get(key,0)+value
+                    cases = list(ET.parse(timing_path).iter('testcase'))
+                    durations = [
+                        dict(
+                            file=case.get('file', ''),
+                            name=case.get('name', ''),
+                            classname=case.get('classname', ''),
+                            seconds=float(case.get('time', '0')),
+                        )
+                        for case in cases
+                    ]
+                    counts = suite.setdefault('counts', {})
+                    totals = dict(
+                        total=len(cases),
+                        failed=sum(c.find('failure') is not None for c in cases),
+                        errors=sum(c.find('error') is not None for c in cases),
+                        skipped=sum(c.find('skipped') is not None for c in cases),
+                    )
+                    totals['passed'] = totals['total'] - totals['failed'] - totals['errors'] - totals['skipped']
+                    for key, value in totals.items():
+                        counts[key] = counts.get(key, 0) + value
                     suite.setdefault('test_durations', []).extend(durations)
                     files = suite.setdefault('file_durations', {})
                     for case in durations:
@@ -410,7 +511,9 @@ def executable(value, name):
 
 
 def checkout_state(excluded):
-    inventory = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=ROOT)
+    inventory = subprocess.check_output(
+        ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=ROOT
+    )
     result = {}
     for raw in inventory.split(b'\0'):
         if not raw:
@@ -424,31 +527,124 @@ def checkout_state(excluded):
         except FileNotFoundError:
             result[name] = None
             continue
-        payload = os.fsencode(os.readlink(path)) if stat.S_ISLNK(metadata.st_mode) else path.read_bytes() if stat.S_ISREG(metadata.st_mode) else b''
+        payload = (
+            os.fsencode(os.readlink(path))
+            if stat.S_ISLNK(metadata.st_mode)
+            else path.read_bytes()
+            if stat.S_ISREG(metadata.st_mode)
+            else b''
+        )
         result[name] = (metadata.st_mode, hashlib.sha256(payload).hexdigest())
     return result
 
 
-TOOL_TESTS = ('tests/development/test_cloud_backup.py', 'tests/development/test_cloud_deploy.py', 'tests/development/test_cloud_observability.py', 'tests/development/test_cloud_operator.py', 'tests/development/test_linux_release.py', 'tests/development/test_ci_shards.py', 'tests/development/test_prepare_worktree.py', 'tests/development/test_check_feedback.py', 'tests/development/test_oko_access.py', 'tests/development/test_test_timings.py', 'tests/development/test_fixture_contracts.py', 'tests/development/test_test_environment.py', 'tests/development/test_update_working_oko.py', 'tests/development/test_agent_tools.py', 'tests/development/test_docker_release.py', 'tests/development/test_library_templates.py', 'tests/development/test_update_checkout.py', 'tests/development/test_check_snapshot.py', 'tests/development/test_check_report.py', 'tests/development/test_api_generation.py', 'tests/development/test_browser_host.py', 'tests/development/test_build_speed.py', 'tests/development/test_check_runner.py', 'tests/development/test_frontend_builder.py', 'tests/development/test_github_issues.py', 'tests/development/test_hooks.py', 'tests/development/test_process_logs.py', 'tests/development/test_task_changes.py', 'tests/api/test_governance.py', 'tests/api/test_strict_generation.py')
-TOOL_INPUTS = ('deployment/', 'Dockerfile', '.dockerignore', 'oko/processing/codex_runtime.json', 'scripts/', '.githooks/', '.github/', 'api/', 'tests/development/',
-               'tests/support/', 'frontend/src/api/generated/',
-               'oko/reader/generated/',
-               'tests/api/test_governance.py', 'tests/api/test_strict_generation.py',
-               'package.json', 'package-lock.json', 'pyproject.toml', 'uv.lock',
-               'tsconfig.json', 'tsconfig.browser-tests.json', 'tsconfig.tooling.json',
-               'vite.config.mts', 'eslint.config.ts', '.gitignore', 'tests/process_server.py')
+TOOL_TESTS = (
+    'tests/development/test_cloud_backup.py',
+    'tests/development/test_cloud_deploy.py',
+    'tests/development/test_cloud_observability.py',
+    'tests/development/test_cloud_operator.py',
+    'tests/development/test_linux_release.py',
+    'tests/development/test_ci_shards.py',
+    'tests/development/test_prepare_worktree.py',
+    'tests/development/test_check_feedback.py',
+    'tests/development/test_oko_access.py',
+    'tests/development/test_test_timings.py',
+    'tests/development/test_fixture_contracts.py',
+    'tests/development/test_test_environment.py',
+    'tests/development/test_update_working_oko.py',
+    'tests/development/test_agent_tools.py',
+    'tests/development/test_docker_release.py',
+    'tests/development/test_library_templates.py',
+    'tests/development/test_update_checkout.py',
+    'tests/development/test_check_snapshot.py',
+    'tests/development/test_check_report.py',
+    'tests/development/test_api_generation.py',
+    'tests/development/test_browser_host.py',
+    'tests/development/test_build_speed.py',
+    'tests/development/test_check_runner.py',
+    'tests/development/test_frontend_builder.py',
+    'tests/development/test_github_issues.py',
+    'tests/development/test_hooks.py',
+    'tests/development/test_process_logs.py',
+    'tests/development/test_task_changes.py',
+    'tests/api/test_governance.py',
+    'tests/api/test_strict_generation.py',
+)
+TOOL_INPUTS = (
+    'deployment/',
+    'Dockerfile',
+    '.dockerignore',
+    'oko/processing/codex_runtime.json',
+    'scripts/',
+    '.githooks/',
+    '.github/',
+    'api/',
+    'tests/development/',
+    'tests/support/',
+    'frontend/src/api/generated/',
+    'oko/reader/generated/',
+    'tests/api/test_governance.py',
+    'tests/api/test_strict_generation.py',
+    'package.json',
+    'package-lock.json',
+    'pyproject.toml',
+    'uv.lock',
+    'tsconfig.json',
+    'tsconfig.browser-tests.json',
+    'tsconfig.tooling.json',
+    'vite.config.mts',
+    'eslint.config.ts',
+    '.gitignore',
+    'tests/process_server.py',
+)
 
 
-API_TOOL_TESTS = ('tests/development/test_ci_shards.py', 'tests/development/test_api_generation.py', 'tests/development/test_frontend_builder.py',
-                  'tests/development/test_build_speed.py', 'tests/development/test_hooks.py',
-                  'tests/api/test_governance.py', 'tests/api/test_strict_generation.py')
+API_TOOL_TESTS = (
+    'tests/development/test_ci_shards.py',
+    'tests/development/test_api_generation.py',
+    'tests/development/test_frontend_builder.py',
+    'tests/development/test_build_speed.py',
+    'tests/development/test_hooks.py',
+    'tests/api/test_governance.py',
+    'tests/api/test_strict_generation.py',
+)
 TOOL_FAMILIES = (
-    (('deployment/', 'Dockerfile', '.dockerignore', '.github/workflows/publish.yml', '.github/workflows/deploy.yml', 'oko/processing/codex_runtime.json'), ('tests/development/test_cloud_backup.py', 'tests/development/test_cloud_deploy.py', 'tests/development/test_cloud_observability.py', 'tests/development/test_cloud_operator.py', 'tests/development/test_linux_release.py', 'tests/development/test_docker_release.py')),
-    (('scripts/prepare-integration', 'scripts/ci-status', 'tests/development/test_agent_tools.py'), ('tests/development/test_agent_tools.py',)),
+    (
+        (
+            'deployment/',
+            'Dockerfile',
+            '.dockerignore',
+            '.github/workflows/publish.yml',
+            '.github/workflows/deploy.yml',
+            'oko/processing/codex_runtime.json',
+        ),
+        (
+            'tests/development/test_cloud_backup.py',
+            'tests/development/test_cloud_deploy.py',
+            'tests/development/test_cloud_observability.py',
+            'tests/development/test_cloud_operator.py',
+            'tests/development/test_linux_release.py',
+            'tests/development/test_docker_release.py',
+        ),
+    ),
+    (
+        ('scripts/prepare-integration', 'scripts/ci-status', 'tests/development/test_agent_tools.py'),
+        ('tests/development/test_agent_tools.py',),
+    ),
     (('api/', 'frontend/src/api/generated/', 'oko/reader/generated/'), API_TOOL_TESTS),
     (('scripts/check-report',), ('tests/development/test_check_report.py',)),
-    (('tests/support/telegram_web.py', 'tests/support/telegram.py', 'tests/support/browser_server.py'), ('tests/development/test_browser_host.py',)),
-    (('tests/support/build_tools.py',), ('tests/development/test_frontend_builder.py', 'tests/development/test_build_speed.py', 'tests/api/test_governance.py')),
+    (
+        ('tests/support/telegram_web.py', 'tests/support/telegram.py', 'tests/support/browser_server.py'),
+        ('tests/development/test_browser_host.py',),
+    ),
+    (
+        ('tests/support/build_tools.py',),
+        (
+            'tests/development/test_frontend_builder.py',
+            'tests/development/test_build_speed.py',
+            'tests/api/test_governance.py',
+        ),
+    ),
     (('tests/support/processes.py',), ('tests/development/test_process_logs.py',)),
 )
 
@@ -471,11 +667,13 @@ def tool_test_selection(paths):
 
 def tool_changes(root, base=None):
     """Compare branch + index + worktree, including new files; uncertainty runs tests."""
+
     def git(*args):
         try:
             return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True)
         except OSError:
             return subprocess.CompletedProcess(['git', *args], 1, '', '')
+
     if base is None:
         reference = git('merge-base', 'HEAD', 'origin/main')
         if reference.returncode or not reference.stdout.strip():
@@ -487,7 +685,11 @@ def tool_changes(root, base=None):
     if changed.returncode or staged.returncode or untracked.returncode:
         return True, ['<comparison unavailable>']
     paths = sorted(set((changed.stdout + staged.stdout + untracked.stdout).split('\0')) - {''})
-    relevant = [name for name in paths if any(name.startswith(prefix) if prefix.endswith('/') else name == prefix for prefix in TOOL_INPUTS)]
+    relevant = [
+        name
+        for name in paths
+        if any(name.startswith(prefix) if prefix.endswith('/') else name == prefix for prefix in TOOL_INPUTS)
+    ]
     return bool(relevant), relevant
 
 
@@ -501,19 +703,24 @@ def parallel_tests(names, commands, environment, report, results, match=None):
         command = commands[name][0]
         if name in ('python-tests', 'tool-tests'):
             specified = command[4:]
-            ignored = {str((ROOT / value.split('=', 1)[1]).resolve()) for value in specified if value.startswith('--ignore=')}
+            ignored = {
+                str((ROOT / value.split('=', 1)[1]).resolve()) for value in specified if value.startswith('--ignore=')
+            }
             files = [value for value in specified if not value.startswith('--ignore=')]
             if not files:
-                files = sorted(str(file) for file in (ROOT / 'tests').rglob('*.py')
-                               if (file.name.startswith('test_') or file.name.endswith('_test.py'))
-                               and str(file.resolve()) not in ignored)
+                files = sorted(
+                    str(file)
+                    for file in (ROOT / 'tests').rglob('*.py')
+                    if (file.name.startswith('test_') or file.name.endswith('_test.py'))
+                    and str(file.resolve()) not in ignored
+                )
             files = list(dict.fromkeys(files))
             if len(files) > 1 and all((ROOT / value.split('::')[0]).is_file() for value in files):
                 # Reader tests spend much of their time awaiting isolated I/O and
                 # workers. Keep the same bounded Python capacity in a full run.
                 count = min(len(files), 4 if name == 'python-tests' else 2)
-                buckets,plan = timed_buckets(files,count,ROOT,report.timing_weights.get(name,{}))
-                report.data.setdefault('timing_plan',{})[name]=plan
+                buckets, plan = timed_buckets(files, count, ROOT, report.timing_weights.get(name, {}))
+                report.data.setdefault('timing_plan', {})[name] = plan
                 for index, bucket in enumerate(buckets, 1):
                     job = name + '-' + str(index)
                     commands[job] = [[*command[:4], *bucket]]
@@ -530,9 +737,10 @@ def parallel_tests(names, commands, environment, report, results, match=None):
     interrupted = False
     event_offsets = {}
     event_pending = {}
+
     def relay_failures():
         for name in names:
-            path = report.directory/(name+'-events.jsonl')
+            path = report.directory / (name + '-events.jsonl')
             if not path.exists():
                 continue
             offset = event_offsets.get(name, 0)
@@ -540,11 +748,12 @@ def parallel_tests(names, commands, environment, report, results, match=None):
                 continue
             with path.open('rb') as events:
                 events.seek(offset)
-                lines = (event_pending.get(name, b'')+events.read()).split(b'\n')
+                lines = (event_pending.get(name, b'') + events.read()).split(b'\n')
                 event_offsets[name] = events.tell()
             event_pending[name] = lines.pop()
             for line in lines:
                 report.announce_failure(json.loads(line))
+
     try:
         for name in names:
             report.output(f'\nRUN {name} (parallel)\n')
@@ -556,7 +765,7 @@ def parallel_tests(names, commands, environment, report, results, match=None):
                 child_report = Report(report.directory / 'parallel' / name, [name], {})
                 child_report.current = name
                 child_report.timing_weights = report.timing_weights
-                child_report.events_file = report.directory/(name+'-events.jsonl')
+                child_report.events_file = report.directory / (name + '-events.jsonl')
                 child_env = dict(environment, OKO_TEST_ARTIFACT_DIR=str(report.directory / 'artifacts' / name))
                 Path(child_env['OKO_TEST_ARTIFACT_DIR']).mkdir(parents=True, exist_ok=True)
                 tick = time.monotonic()
@@ -570,7 +779,11 @@ def parallel_tests(names, commands, environment, report, results, match=None):
                             code = execute(command, child_env, report=child_report)
                             if code:
                                 break
-                        if name in ('browser','node-tests') and match is not None and not child_report.data['suites'][name].get('passed_scenarios'):
+                        if (
+                            name in ('browser', 'node-tests')
+                            and match is not None
+                            and not child_report.data['suites'][name].get('passed_scenarios')
+                        ):
                             child_report.output('No browser scenarios matched the requested filter.\n')
                             code = 1
                         status = f'{"FAIL" if code else "PASS"} ({time.monotonic() - tick:.2f}s)'
@@ -593,7 +806,7 @@ def parallel_tests(names, commands, environment, report, results, match=None):
                     completed[pid] = status
                     worker_ended[pid] = time.monotonic()
             if len(completed) < len(children):
-                time.sleep(.02)
+                time.sleep(0.02)
     except KeyboardInterrupt:
         interrupted = True
         raise
@@ -620,7 +833,7 @@ def parallel_tests(names, commands, environment, report, results, match=None):
                     worker_ended[pid] = time.monotonic()
                     pending.remove(pid)
             if pending:
-                time.sleep(.02)
+                time.sleep(0.02)
         for pid in pending:
             try:
                 os.killpg(pid, signal.SIGKILL)
@@ -657,9 +870,9 @@ def parallel_tests(names, commands, environment, report, results, match=None):
                     aggregate['failures'] = list(dict.fromkeys([*aggregate['failures'], *data['failures']]))
                     aggregate.setdefault('failure_details', []).extend(data.get('failure_details', []))
                     aggregate.setdefault('workers', {})[name] = data
-                    for key,value in data.get('counts',{}).items():
-                        counts=aggregate.setdefault('counts',{})
-                        counts[key]=counts.get(key,0)+value
+                    for key, value in data.get('counts', {}).items():
+                        counts = aggregate.setdefault('counts', {})
+                        counts[key] = counts.get(key, 0) + value
                     aggregate.setdefault('test_durations', []).extend(data.get('test_durations', []))
                     files = aggregate.setdefault('file_durations', {})
                     for filename, seconds in data.get('file_durations', {}).items():
@@ -672,11 +885,20 @@ def parallel_tests(names, commands, environment, report, results, match=None):
         for owner in original_names:
             report.data['suites'][owner]['failures'] = list(dict.fromkeys(report.data['suites'][owner]['failures']))
             statuses = [status for name, status in job_results.items() if owners[name] == owner]
-            durations = {name:seconds for name, seconds in job_seconds.items() if owners[name] == owner}
+            durations = {name: seconds for name, seconds in job_seconds.items() if owners[name] == owner}
             elapsed = max(durations.values(), default=0)
-            report.data['suites'][owner].update(duration_seconds=elapsed, worker_durations=durations,
-                worker_results={name:status for name,status in job_results.items() if owners[name] == owner})
-            outcome = 'PASS' if all(value.startswith('PASS') for value in statuses) else 'INTERRUPTED' if interrupted else 'FAIL'
+            report.data['suites'][owner].update(
+                duration_seconds=elapsed,
+                worker_durations=durations,
+                worker_results={name: status for name, status in job_results.items() if owners[name] == owner},
+            )
+            outcome = (
+                'PASS'
+                if all(value.startswith('PASS') for value in statuses)
+                else 'INTERRUPTED'
+                if interrupted
+                else 'FAIL'
+            )
             results[owner] = 'INTERRUPTED' if interrupted else f'{outcome} ({elapsed:.2f}s)'
         after = checkout_state(report.directory)
         changed = sorted(name for name in baseline.keys() | after.keys() if baseline.get(name) != after.get(name))
@@ -685,44 +907,103 @@ def parallel_tests(names, commands, environment, report, results, match=None):
         report.checkout_changed(changed)
 
 
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    groups = {'ui': ['build', 'syntax', 'lint', 'http', 'node-tests', 'browser', 'diff'],
-              'all': ['contracts', 'build', 'syntax', 'lint', 'types', 'http', 'node-tests', 'browser', 'diff', 'python-tests', 'entrypoint'],
-              'python': ['contracts', 'python-tests'],
-              'node': ['node-tests'],
-              'tools': ['contracts', 'tool-tests'],
-              'lifecycle': ['build', 'syntax', 'lint', 'browser', 'diff']}
-    suites = ('contracts', 'build', 'syntax', 'lint', 'http', 'browser', 'browser-types', 'tooling-types', 'diff', 'types', 'entrypoint', 'staged')
+    groups = {
+        'ui': ['build', 'syntax', 'lint', 'http', 'node-tests', 'browser', 'diff'],
+        'all': [
+            'contracts',
+            'build',
+            'syntax',
+            'lint',
+            'types',
+            'http',
+            'node-tests',
+            'browser',
+            'diff',
+            'python-tests',
+            'entrypoint',
+        ],
+        'python': ['contracts', 'python-tests'],
+        'node': ['node-tests'],
+        'tools': ['contracts', 'tool-tests'],
+        'lifecycle': ['build', 'syntax', 'lint', 'browser', 'diff'],
+    }
+    suites = (
+        'contracts',
+        'build',
+        'syntax',
+        'lint',
+        'http',
+        'browser',
+        'browser-types',
+        'tooling-types',
+        'diff',
+        'types',
+        'entrypoint',
+        'staged',
+    )
     parser.add_argument('sets', nargs='+', choices=(*groups, *suites))
     parser.add_argument('--ci-plan', type=Path, help='Shared CI file allocation, bound to this revision')
     parser.add_argument('--ci-job', help='Job from the shared CI allocation')
     parser.add_argument('--match', help='Regex selecting browser scenarios by name (requires browser checks)')
-    parser.add_argument('--files', nargs='+', help='Explicit browser/Python test files or JavaScript files for lint/syntax; put check sets before this option')
-    parser.add_argument('--report-dir', type=Path, default=ROOT / '.scratch/check-runs', help='Parent directory for separate full logs and JSON reports for each run')
-    parser.add_argument('--browser-workers', type=int, choices=(2, 4, 8), default=8 if (os.cpu_count() or 1) >= 12 else 4, help='Concurrent browser files (bounded to 2, 4 or 8)')
-    parser.add_argument('--tools-needed', action='store_true', help='Print tool-change selection and exit before setting up runtimes')
+    parser.add_argument(
+        '--files',
+        nargs='+',
+        help='Explicit browser/Python test files or JavaScript files for lint/syntax; put check sets before this option',
+    )
+    parser.add_argument(
+        '--report-dir',
+        type=Path,
+        default=ROOT / '.scratch/check-runs',
+        help='Parent directory for separate full logs and JSON reports for each run',
+    )
+    parser.add_argument(
+        '--browser-workers',
+        type=int,
+        choices=(2, 4, 8),
+        default=8 if (os.cpu_count() or 1) >= 12 else 4,
+        help='Concurrent browser files (bounded to 2, 4 or 8)',
+    )
+    parser.add_argument(
+        '--tools-needed', action='store_true', help='Print tool-change selection and exit before setting up runtimes'
+    )
     parser.add_argument('--base', help='Git revision for tool-change selection; default: merge-base with origin/main')
-    parser.add_argument('--if-changed', action='store_true', help='Run the explicit tools suite only when its inputs changed')
-    parser.add_argument('--in-place', action='store_true', help='Check this checkout directly; local all otherwise uses a captured tree')
-    parser.add_argument('--compact', action='store_true', help='Print the summary only; preserve full output in the report log')
+    parser.add_argument(
+        '--if-changed', action='store_true', help='Run the explicit tools suite only when its inputs changed'
+    )
+    parser.add_argument(
+        '--in-place', action='store_true', help='Check this checkout directly; local all otherwise uses a captured tree'
+    )
+    parser.add_argument(
+        '--compact', action='store_true', help='Print the summary only; preserve full output in the report log'
+    )
     args = parser.parse_args()
     ci_shard = None
     if args.ci_plan is not None or args.ci_job is not None:
-        if args.ci_plan is None or args.ci_job is None or args.sets not in (['python'],['browser']) or args.files or args.match is not None:
+        if (
+            args.ci_plan is None
+            or args.ci_job is None
+            or args.sets not in (['python'], ['browser'])
+            or args.files
+            or args.match is not None
+        ):
             parser.error('--ci-plan and --ci-job require one Python/browser group without case/file selectors')
         if os.environ.get('PYTEST_ADDOPTS'):
             parser.error('CI shards require unfiltered PYTEST_ADDOPTS')
         try:
             from ci_shards import load_plan
+
             plan = load_plan(args.ci_plan, ROOT, TOOL_TESTS)
             job = plan['jobs'][args.ci_job]
-            if job['group'] != ('python-tests' if args.sets == ['python'] else 'browser') or args.browser_workers != plan['browser_workers']:
+            if (
+                job['group'] != ('python-tests' if args.sets == ['python'] else 'browser')
+                or args.browser_workers != plan['browser_workers']
+            ):
                 raise ValueError('CI group or worker capacity differs from plan')
             args.files = job['files']
             ci_shard = dict(plan_id=plan['id'], job=args.ci_job)
-        except (OSError,ValueError,TypeError,KeyError,AttributeError) as error:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
             parser.error(str(error))
     if args.if_changed and args.sets != ['tools']:
         parser.error('--if-changed requires the tools group alone')
@@ -738,14 +1019,18 @@ def main():
             names.append('tool-tests')
     if args.if_changed and not tools_required:
         names.remove('tool-tests')
-    if {'build','syntax','lint','browser','node-tests'} & set(names) and 'tooling-types' not in names:
+    if {'build', 'syntax', 'lint', 'browser', 'node-tests'} & set(names) and 'tooling-types' not in names:
         names.insert(0, 'tooling-types')
-    if {'browser','node-tests'} & set(names) and 'browser-types' not in names:
-        names.insert(min(names.index(n) for n in ('browser','node-tests') if n in names), 'browser-types')
+    if {'browser', 'node-tests'} & set(names) and 'browser-types' not in names:
+        names.insert(min(names.index(n) for n in ('browser', 'node-tests') if n in names), 'browser-types')
     if {'browser', 'node-tests', 'python-tests', 'tool-tests'} & set(names):
-        early = [name for name in ['contracts','tooling-types','syntax','lint','types','browser-types','build','http'] if name in names]
+        early = [
+            name
+            for name in ['contracts', 'tooling-types', 'syntax', 'lint', 'types', 'browser-types', 'build', 'http']
+            if name in names
+        ]
         names = early + [name for name in names if name not in early]
-    if args.match is not None and not {'browser','node-tests'} & set(names):
+    if args.match is not None and not {'browser', 'node-tests'} & set(names):
         parser.error('--match requires browser or Node checks')
     selected_files = {'browser': [], 'node-tests': [], 'python-tests': [], 'tool-tests': [], 'syntax': [], 'lint': []}
     for value in args.files or []:
@@ -756,20 +1041,41 @@ def main():
         relative = candidate.relative_to(ROOT)
         matched = False
         for name in names:
-            browser = name == 'browser' and relative.parts[:2] == ('tests', 'browser') and candidate.name.startswith('test_') and candidate.suffix == '.ts' and not node_id
-            node_test = name == 'node-tests' and relative.parts[:2] == ('tests','node') and candidate.name.startswith('test_') and candidate.suffix == '.ts' and not node_id
-            python_test = name in ('python-tests', 'tool-tests') and relative.parts[0] == 'tests' and candidate.suffix == '.py'
-            javascript = ((name in ('syntax', 'lint') and candidate.suffix in ('.js', '.cjs', '.mjs', '.ts', '.tsx', '.cts', '.mts')) or (name == 'syntax' and candidate.suffix in ('.ts', '.tsx'))) and not node_id
+            browser = (
+                name == 'browser'
+                and relative.parts[:2] == ('tests', 'browser')
+                and candidate.name.startswith('test_')
+                and candidate.suffix == '.ts'
+                and not node_id
+            )
+            node_test = (
+                name == 'node-tests'
+                and relative.parts[:2] == ('tests', 'node')
+                and candidate.name.startswith('test_')
+                and candidate.suffix == '.ts'
+                and not node_id
+            )
+            python_test = (
+                name in ('python-tests', 'tool-tests') and relative.parts[0] == 'tests' and candidate.suffix == '.py'
+            )
+            javascript = (
+                (
+                    name in ('syntax', 'lint')
+                    and candidate.suffix in ('.js', '.cjs', '.mjs', '.ts', '.tsx', '.cts', '.mts')
+                )
+                or (name == 'syntax' and candidate.suffix in ('.ts', '.tsx'))
+            ) and not node_id
             if browser or node_test or python_test or javascript:
                 selected_files[name].append(str(candidate) + ('::' + node_id[0] if node_id else ''))
                 matched = True
         if not matched:
             parser.error(f'File does not match selected checks: {value}')
-    if 'lifecycle' in args.sets and not {'ui','all','browser'} & set(args.sets) and not selected_files['browser']:
+    if 'lifecycle' in args.sets and not {'ui', 'all', 'browser'} & set(args.sets) and not selected_files['browser']:
         selected_files['browser'] = [str(ROOT / 'tests/browser/test_ui_lifecycle.ts')]
     if 'all' in args.sets and not args.in_place and not os.environ.get('CI'):
         from check_snapshot import run
         from task_changes import TaskError
+
         # Rebuild paths relative to the source; absolute --files must refer to
         # their captured counterparts rather than the editable checkout.
         arguments = [*args.sets]
@@ -794,25 +1100,37 @@ def main():
         selected_files['tool-tests'] = tool_test_selection(tool_inputs)
     report = Report(args.report_dir.resolve(), names, selected_files)
     report.compact = args.compact
-    if ci_shard is not None:report.data['ci_shard'] = ci_shard
+    if ci_shard is not None:
+        report.data['ci_shard'] = ci_shard
     timing_root = ROOT
     try:
-        snapshot = json.loads(os.environ.get('OKO_CHECK_SNAPSHOT','{}'))
+        snapshot = json.loads(os.environ.get('OKO_CHECK_SNAPSHOT', '{}'))
         if snapshot.get('checkout') and Path(snapshot['checkout']).resolve() == ROOT.resolve():
             timing_root = Path(snapshot['source'])
-    except (ValueError,KeyError,TypeError):pass
-    history = TimingHistory(timing_history_path(timing_root,names),args.browser_workers)
+    except (ValueError, KeyError, TypeError):
+        pass
+    history = TimingHistory(timing_history_path(timing_root, names), args.browser_workers)
     if ci_shard is not None and plan['history']['context'] == history.context:
         history.samples = plan['history']['suites']
     report.timing_weights = history.estimates()
-    report.data['timing_history'] = dict(path=str(history.path),context=history.context)
-    selectors = shlex.split(env.get('PYTEST_ADDOPTS',''))
-    partial = args.match is not None or bool(args.files) or any(value.startswith(('-k','-m','--lf','--last-failed','--deselect')) for value in selectors)
-    if not partial:report.history = history
+    report.data['timing_history'] = dict(path=str(history.path), context=history.context)
+    selectors = shlex.split(env.get('PYTEST_ADDOPTS', ''))
+    partial = (
+        args.match is not None
+        or bool(args.files)
+        or any(value.startswith(('-k', '-m', '--lf', '--last-failed', '--deselect')) for value in selectors)
+    )
+    if not partial:
+        report.history = history
     if os.environ.get('OKO_CHECK_SNAPSHOT'):
         report.data['snapshot'] = json.loads(os.environ['OKO_CHECK_SNAPSHOT'])
     report.data['browser_name_pattern'] = args.match
-    report.data['tool_selection'] = dict(required=tools_required, inputs=tool_inputs, base=args.base, tests=selected_files['tool-tests'] or (list(TOOL_TESTS) if 'tool-tests' in names else []))
+    report.data['tool_selection'] = dict(
+        required=tools_required,
+        inputs=tool_inputs,
+        base=args.base,
+        tests=selected_files['tool-tests'] or (list(TOOL_TESTS) if 'tool-tests' in names else []),
+    )
     if ('all' in args.sets and not args.files) or args.if_changed:
         report.output('Tool tests: ' + ('selected' if tools_required else 'unchanged; not selected') + '\n')
     results = dict.fromkeys(names, 'NOT RUN')
@@ -821,13 +1139,21 @@ def main():
     try:
         if os.name != 'posix':
             raise RuntimeError('This check runner requires a POSIX host (macOS or Linux).')
-        node = executable(env.get('OKO_NODE', 'node'), 'Node') if {'build', 'syntax', 'lint', 'browser', 'browser-types', 'tooling-types', 'node-tests'} & set(names) else None
+        node = (
+            executable(env.get('OKO_NODE', 'node'), 'Node')
+            if {'build', 'syntax', 'lint', 'browser', 'browser-types', 'tooling-types', 'node-tests'} & set(names)
+            else None
+        )
         executable('git', 'Git')
         executable('ps', 'POSIX ps')
         descendants(os.getpid())  # Require process inspection before launching checks.
         if 'browser' in names:
             with tempfile.TemporaryFile(mode='w+') as output:
-                probe_code = execute([node, '-e', '''
+                probe_code = execute(
+                    [
+                        node,
+                        '-e',
+                        """
     const [major, minor] = process.versions.node.split('.').map(Number);
     if (major !== 26 || minor < 12) throw new Error('Node 26.12.0+ (26.x) required');
     const fs = require('node:fs');
@@ -839,55 +1165,147 @@ def main():
     const browser = candidates.find(p => {try {fs.accessSync(p, fs.constants.X_OK); return true;} catch {return false;}});
     if (!browser) throw new Error('Chrome/Chromium missing; set OKO_BROWSER_EXECUTABLE');
     console.log(browser);
-    '''], env, stdout=output, stderr=output)
+    """,
+                    ],
+                    env,
+                    stdout=output,
+                    stderr=output,
+                )
                 output.seek(0)
                 probe_text = output.read()
                 report.write(probe_text)
             if probe_code:
                 raise RuntimeError('Browser dependencies unavailable. See tests/browser/README.md.\n' + probe_text)
             env['OKO_BROWSER_EXECUTABLE'] = probe_text.strip()
-        node_files=list(dict.fromkeys(selected_files['node-tests'] or map(str,sorted((ROOT/'tests/node').glob('test_*.ts')))))
+        node_files = list(
+            dict.fromkeys(selected_files['node-tests'] or map(str, sorted((ROOT / 'tests/node').glob('test_*.ts'))))
+        )
         if 'node-tests' in names and not node_files:
             raise RuntimeError('Node test files missing. See tests/browser/README.md.')
-        browser_files=list(dict.fromkeys(selected_files['browser'] or map(str, sorted((ROOT / 'tests/browser').glob('test_*.ts')))))
+        browser_files = list(
+            dict.fromkeys(selected_files['browser'] or map(str, sorted((ROOT / 'tests/browser').glob('test_*.ts'))))
+        )
         # Latency acceptance needs a free browser worker, after functional cases.
         # It remains mandatory in browser/ui/all and retains its 200ms budget.
-        performance_files=[p for p in browser_files if Path(p).name=='test_reading_performance_http.ts']
-        browser_batches=[batch for batch in [[p for p in browser_files if p not in performance_files],performance_files] if batch]
+        performance_files = [p for p in browser_files if Path(p).name == 'test_reading_performance_http.ts']
+        browser_batches = [
+            batch for batch in [[p for p in browser_files if p not in performance_files], performance_files] if batch
+        ]
         commands = {
-            'build': [[node, '--import', 'tsx', str(ROOT / 'scripts/build-frontend.mts')], [node, '--import', 'tsx', str(ROOT / 'scripts/build-frontend.mts'), '--check']],
-            'syntax': syntax_commands(node, selected_files['syntax'] or sorted(path for path in (ROOT / 'frontend').rglob('*') if path.suffix in ('.js', '.mjs', '.ts', '.tsx'))),
-            'lint': [[node, '--require', 'tsx/cjs', str(ROOT / 'scripts/lint-js.cts'), *dict.fromkeys(selected_files['lint'])]],
-            'tooling-types': [[node, '--import', 'tsx', str(ROOT / 'scripts/check-types.mts'), 'tsconfig.tooling.json']],
-            'browser-types': [[node, '--import', 'tsx', str(ROOT / 'scripts/check-types.mts'), 'tsconfig.browser-tests.json']],
-            'node-tests': [[node,'--require','tsx/cjs','--require',str(ROOT/'scripts/register-browser-typescript.cts'),'--test','--test-reporter=tap',*(['--test-name-pattern='+args.match] if args.match is not None else []),*node_files]],
-            'browser': [[node, '--require', 'tsx/cjs', str(ROOT / 'scripts/run-browser-tests.cts'), '--require', 'tsx/cjs', '--require', str(ROOT / 'scripts/register-browser-typescript.cts'), '--enable-source-maps', '--test', '--test-reporter=tap', '--test-concurrency=' + str(args.browser_workers), *(['--test-name-pattern=' + args.match] if args.match is not None else []), *batch] for batch in browser_batches],
+            'build': [
+                [node, '--import', 'tsx', str(ROOT / 'scripts/build-frontend.mts')],
+                [node, '--import', 'tsx', str(ROOT / 'scripts/build-frontend.mts'), '--check'],
+            ],
+            'syntax': syntax_commands(
+                node,
+                selected_files['syntax']
+                or sorted(
+                    path for path in (ROOT / 'frontend').rglob('*') if path.suffix in ('.js', '.mjs', '.ts', '.tsx')
+                ),
+            ),
+            'lint': [
+                [
+                    node,
+                    '--require',
+                    'tsx/cjs',
+                    str(ROOT / 'scripts/lint-js.cts'),
+                    *dict.fromkeys(selected_files['lint']),
+                ]
+            ],
+            'tooling-types': [
+                [node, '--import', 'tsx', str(ROOT / 'scripts/check-types.mts'), 'tsconfig.tooling.json']
+            ],
+            'browser-types': [
+                [node, '--import', 'tsx', str(ROOT / 'scripts/check-types.mts'), 'tsconfig.browser-tests.json']
+            ],
+            'node-tests': [
+                [
+                    node,
+                    '--require',
+                    'tsx/cjs',
+                    '--require',
+                    str(ROOT / 'scripts/register-browser-typescript.cts'),
+                    '--test',
+                    '--test-reporter=tap',
+                    *(['--test-name-pattern=' + args.match] if args.match is not None else []),
+                    *node_files,
+                ]
+            ],
+            'browser': [
+                [
+                    node,
+                    '--require',
+                    'tsx/cjs',
+                    str(ROOT / 'scripts/run-browser-tests.cts'),
+                    '--require',
+                    'tsx/cjs',
+                    '--require',
+                    str(ROOT / 'scripts/register-browser-typescript.cts'),
+                    '--enable-source-maps',
+                    '--test',
+                    '--test-reporter=tap',
+                    '--test-concurrency=' + str(args.browser_workers),
+                    *(['--test-name-pattern=' + args.match] if args.match is not None else []),
+                    *batch,
+                ]
+                for batch in browser_batches
+            ],
             'diff': [['git', 'diff', '--check'], ['git', 'diff', '--cached', '--check']],
         }
         if {'contracts', 'http', 'python-tests', 'tool-tests', 'types', 'entrypoint', 'staged', 'browser'} & set(names):
             default_python = str(ROOT / '.venv/bin/python') if (ROOT / '.venv/bin/python').exists() else 'python3'
             python = executable(env.get('OKO_PYTHON', default_python), 'Python')
             env['OKO_PYTHON'] = python
-            commands.update({'contracts': [[python, str(ROOT / 'scripts/check_test_contracts.py')]], 'http': [[python, '-m', 'pytest', '-q', 'tests/reader/test_web_assets.py', 'tests/reader/test_frontend_delivery.py', 'tests/reader/test_frontend_build.py', 'tests/api/test_contract.py']],
-                             'staged': [[python, str(ROOT / 'scripts/check-staged')]],
-                             'python-tests': [[python, '-m', 'pytest', '-q', *dict.fromkeys(selected_files['python-tests'])]],
-                             'tool-tests': [[python, '-m', 'pytest', '-q', *dict.fromkeys(selected_files['tool-tests'] or TOOL_TESTS)]],
-                             'types': [[python, '-m', 'mypy', 'oko', 'tests/support/codex.py', 'tests/support/app.py']],
-                             'entrypoint': [[python, '-m', 'oko', '--help']]})
-        if ('syntax' in names and not commands['syntax']) or ('browser' in names and not list((ROOT / 'tests/browser').glob('test_*.ts'))):
+            commands.update(
+                {
+                    'contracts': [[python, str(ROOT / 'scripts/check_test_contracts.py')]],
+                    'http': [
+                        [
+                            python,
+                            '-m',
+                            'pytest',
+                            '-q',
+                            'tests/reader/test_web_assets.py',
+                            'tests/reader/test_frontend_delivery.py',
+                            'tests/reader/test_frontend_build.py',
+                            'tests/api/test_contract.py',
+                        ]
+                    ],
+                    'staged': [[python, str(ROOT / 'scripts/check-staged')]],
+                    'python-tests': [[python, '-m', 'pytest', '-q', *dict.fromkeys(selected_files['python-tests'])]],
+                    'tool-tests': [
+                        [python, '-m', 'pytest', '-q', *dict.fromkeys(selected_files['tool-tests'] or TOOL_TESTS)]
+                    ],
+                    'types': [[python, '-m', 'mypy', 'oko', 'tests/support/codex.py', 'tests/support/app.py']],
+                    'entrypoint': [[python, '-m', 'oko', '--help']],
+                }
+            )
+        if ('syntax' in names and not commands['syntax']) or (
+            'browser' in names and not list((ROOT / 'tests/browser').glob('test_*.ts'))
+        ):
             raise RuntimeError('Required UI modules or browser tests are missing.')
         if 'python-tests' in commands and not selected_files['python-tests']:
             commands['python-tests'][0].extend('--ignore=' + name for name in TOOL_TESTS)
             if 'http' in names:
                 commands['python-tests'][0].extend('--ignore=' + name for name in commands['http'][0][4:])
+
         def blocked(name):
-            return (any(results.get(gate, '').startswith('FAIL') for gate in ('tooling-types', 'build', 'types'))
-                    or (name in ('browser','node-tests') and any(results.get(gate, '').startswith('FAIL') for gate in ('syntax', 'lint', 'browser-types'))))
+            return any(results.get(gate, '').startswith('FAIL') for gate in ('tooling-types', 'build', 'types')) or (
+                name in ('browser', 'node-tests')
+                and any(results.get(gate, '').startswith('FAIL') for gate in ('syntax', 'lint', 'browser-types'))
+            )
+
         for current in names:
             if results[current] != 'NOT RUN':
                 continue
             if current in ('browser', 'node-tests', 'python-tests', 'tool-tests'):
-                runnable = [name for name in names if name in ('browser', 'node-tests', 'python-tests', 'tool-tests') and results[name] == 'NOT RUN' and not blocked(name)]
+                runnable = [
+                    name
+                    for name in names
+                    if name in ('browser', 'node-tests', 'python-tests', 'tool-tests')
+                    and results[name] == 'NOT RUN'
+                    and not blocked(name)
+                ]
                 if len(runnable) > 1 or current in ('python-tests', 'tool-tests'):
                     parallel_tests(runnable, commands, env, report, results, args.match)
                     if results[current] != 'NOT RUN':
@@ -895,7 +1313,9 @@ def main():
                 if blocked(current):
                     report.output(f'{current} skipped because a prerequisite failed.\n')
                     continue
-            if current in ('build','syntax','lint','http','browser','python-tests') and results.get('tooling-types', '').startswith('FAIL'):
+            if current in ('build', 'syntax', 'lint', 'http', 'browser', 'python-tests') and results.get(
+                'tooling-types', ''
+            ).startswith('FAIL'):
                 report.output(f'{current} skipped because tooling types failed.\n')
                 continue
             if current in ('browser', 'http', 'python-tests') and results.get('build', '').startswith('FAIL'):
@@ -904,14 +1324,16 @@ def main():
             if current in ('browser', 'python-tests') and results.get('types', '').startswith('FAIL'):
                 report.output(f'{current} skipped because types failed.\n')
                 continue
-            if current == 'browser' and any(results.get(name, '').startswith('FAIL') for name in ['syntax','lint','browser-types']):
+            if current == 'browser' and any(
+                results.get(name, '').startswith('FAIL') for name in ['syntax', 'lint', 'browser-types']
+            ):
                 report.output('Browser skipped because syntax, lint or browser types failed.\n')
                 continue
             report.current = current
             report.output(f'\nRUN {current}\n')
             tick = time.monotonic()
             baseline = None
-            if current in ['browser','node-tests','python-tests','tool-tests']:
+            if current in ['browser', 'node-tests', 'python-tests', 'tool-tests']:
                 artifact_dir = report.directory / 'artifacts' / current
                 artifact_dir.mkdir(parents=True, exist_ok=True)
                 env['OKO_TEST_ARTIFACT_DIR'] = str(artifact_dir)
@@ -921,18 +1343,27 @@ def main():
                     results[current] = f'FAIL ({time.monotonic() - tick:.2f}s)'
                     break
             else:
-                if current in ('browser','node-tests') and args.match is not None and not report.data['suites'][current].get('passed_scenarios'):
+                if (
+                    current in ('browser', 'node-tests')
+                    and args.match is not None
+                    and not report.data['suites'][current].get('passed_scenarios')
+                ):
                     report.output('No browser scenarios matched the requested filter.\n')
                     results[current] = f'FAIL ({time.monotonic() - tick:.2f}s)'
                 else:
                     results[current] = f'PASS ({time.monotonic() - tick:.2f}s)'
-            report.data['suites'][current]['duration_seconds']=round(time.monotonic()-tick,4)
+            report.data['suites'][current]['duration_seconds'] = round(time.monotonic() - tick, 4)
             if baseline is not None:
                 after = checkout_state(report.directory)
-                changed = sorted(name for name in baseline.keys() | after.keys() if baseline.get(name) != after.get(name))
+                changed = sorted(
+                    name for name in baseline.keys() | after.keys() if baseline.get(name) != after.get(name)
+                )
                 report.data['suites'][current]['checkout_changes'] = changed
                 report.checkout_changed(changed)
-        exit_code = int(report.data['checkout']['status'] != 'PASS' or any(not value.startswith('PASS') for value in results.values()))
+        exit_code = int(
+            report.data['checkout']['status'] != 'PASS'
+            or any(not value.startswith('PASS') for value in results.values())
+        )
     except KeyboardInterrupt:
         if current and results[current] == 'NOT RUN':
             results[current] = 'INTERRUPTED'
@@ -957,9 +1388,11 @@ def main():
         for name, suite in report.data['suites'].items():
             for failure in suite['failures']:
                 report.output(f'  {name}: {failure}\n')
-        for label,group in report.test_groups(results).items():
-            counts=group['counts']
-            report.output(f"Tests {label}: {group['status']}, {counts.get('passed','?')} passed, {counts.get('skipped',0)} skipped, {group['duration_seconds']:.2f}s\n")
+        for label, group in report.test_groups(results).items():
+            counts = group['counts']
+            report.output(
+                f'Tests {label}: {group["status"]}, {counts.get("passed", "?")} passed, {counts.get("skipped", 0)} skipped, {group["duration_seconds"]:.2f}s\n'
+            )
         report.output(f'Total {time.monotonic() - started:.2f}s\n')
         report.output(f'Report: {report.directory / "report.json"}\n')
         report.finish(results, exit_code, started)

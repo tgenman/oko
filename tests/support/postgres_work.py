@@ -1,4 +1,5 @@
 """Real PostgreSQL read plans; never re-execute a mutation to measure its cost."""
+
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -13,7 +14,16 @@ class ReadWork:
 
 
 def scan_rows(plan):
-    own = (plan.get('Actual Rows', 0) + plan.get('Rows Removed by Filter', 0) + plan.get('Rows Removed by Index Recheck', 0)) * plan.get('Actual Loops', 1) if 'Relation Name' in plan else 0
+    own = (
+        (
+            plan.get('Actual Rows', 0)
+            + plan.get('Rows Removed by Filter', 0)
+            + plan.get('Rows Removed by Index Recheck', 0)
+        )
+        * plan.get('Actual Loops', 1)
+        if 'Relation Name' in plan
+        else 0
+    )
     return own + sum(scan_rows(child) for child in plan.get('Plans', []))
 
 
@@ -27,15 +37,19 @@ def measure_reads(db, *, enabled: Callable[[], bool] = lambda: True):
     """
     original = db.execute
     work = ReadWork()
+
     def execute(query, parameters=()):
         cursor = original(query, parameters)
         if enabled():
             command = query.lstrip().split(None, 1)[0].upper()
             if command in ('SELECT', 'WITH'):
                 from tests.support.reading_cost import request_sql
+
                 token = request_sql.set(None)
                 try:
-                    plan = db._db.execute('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+query, parameters or None).fetchone()[0][0]['Plan']
+                    plan = db._db.execute(
+                        'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + query, parameters or None
+                    ).fetchone()[0][0]['Plan']
                 finally:
                     request_sql.reset(token)
                 work.reads += 1
@@ -44,6 +58,7 @@ def measure_reads(db, *, enabled: Callable[[], bool] = lambda: True):
             else:
                 work.writes += 1
         return cursor
+
     db.execute = execute
     try:
         yield work

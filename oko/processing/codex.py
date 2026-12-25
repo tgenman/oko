@@ -16,7 +16,14 @@ import tempfile
 from typing import Any, Protocol
 from collections.abc import Iterator
 
-from oko.processing.contracts import ProcessingError, ProcessingRequest, Theses, FilterResult, result_type, processing_instruction
+from oko.processing.contracts import (
+    ProcessingError,
+    ProcessingRequest,
+    Theses,
+    FilterResult,
+    result_type,
+    processing_instruction,
+)
 
 from oko.processing.execution import CodexChoice
 
@@ -24,6 +31,7 @@ UNAVAILABLE = (
     'Codex недоступен: изоляция файлов и инструментов и отсутствие копий '
     'в логах не подтверждены. Материалы не отправлены.'
 )
+
 
 def status() -> dict[str, Any]:
     # Until explicitly checked, do not advertise a verified connection.
@@ -35,6 +43,7 @@ def invocation_auth() -> Iterator[Path]:
     original = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex'))).resolve()
     if sys.platform == 'linux':
         from oko.processing.codex_linux import credentials
+
         with credentials(original) as view:
             yield view
     else:
@@ -43,13 +52,20 @@ def invocation_auth() -> Iterator[Path]:
 
 async def _probe(binary: str, directory: str, *args: str) -> tuple[int, str]:
     with invocation_auth() as auth:
-        environment = {key:value for key,value in os.environ.items() if key in ('HOME','CODEX_HOME','PATH','LANG','LC_ALL')}
+        environment = {
+            key: value for key, value in os.environ.items() if key in ('HOME', 'CODEX_HOME', 'PATH', 'LANG', 'LC_ALL')
+        }
         environment['CODEX_HOME'] = str(auth)
         process = await asyncio.create_subprocess_exec(
-            binary, *args, cwd=directory, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            binary,
+            *args,
+            cwd=directory,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
             env=environment,
-            start_new_session=True)
+            start_new_session=True,
+        )
         assert process.stdout is not None
 
         async def read() -> tuple[int, str]:
@@ -87,12 +103,18 @@ async def diagnose() -> dict[str, Any]:
         # No content, prompt, credentials copy or raw diagnostics are persisted.
         with tempfile.TemporaryDirectory(prefix='oko-codex-check-') as directory:
             code, version = await _probe(binary, directory, '--version')
-            match = re.fullmatch(r'codex-cli (\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)', version.strip().splitlines()[-1] if version.strip() else '')
+            match = re.fullmatch(
+                r'codex-cli (\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)',
+                version.strip().splitlines()[-1] if version.strip() else '',
+            )
             if code or not match:
                 return dict(result, reason='Не удалось проверить версию Codex. ' + UNAVAILABLE)
             result['version'] = match[1]
             code, help_text = await _probe(binary, directory, 'exec', '--help')
-            if code or not all(flag in help_text for flag in ('--ephemeral', '--ignore-user-config', '--ignore-rules', '--output-schema')):
+            if code or not all(
+                flag in help_text
+                for flag in ('--ephemeral', '--ignore-user-config', '--ignore-rules', '--output-schema')
+            ):
                 return dict(result, reason='CLI не поддерживает необходимые одноразовые задания. ' + UNAVAILABLE)
             code, auth = await _probe(binary, directory, 'login', 'status')
             if code:
@@ -108,20 +130,50 @@ async def diagnose() -> dict[str, Any]:
         record_caught('codex.diagnose')
         return dict(result, reason='Проверка Codex не завершена; проверьте CLI. ' + UNAVAILABLE)
 
+
 # External CLI boundary. Tests replace the service; the real connection always
 # applies the OS profile and owns its child process and scratch directory.
 
 APPROVED_SHA256 = '1afb28c01d7d49e892bd75f11076b10f1451e34e0ee308a95e5ab7f69f9c84fe'
-FEATURES = ('shell_tool', 'unified_exec', 'plugins', 'apps', 'memories', 'hooks',
-            'multi_agent', 'computer_use', 'browser_use', 'in_app_browser',
-            'browser_use_external', 'code_mode', 'code_mode_only',
-            'workspace_dependencies', 'image_generation', 'goals', 'shell_snapshot',
-            'code_mode_host', 'code_mode_tool_search', 'remote_plugin', 'plugin_sharing',
-            'in_app_local_automation', 'in_app_chat', 'realtime_conversation',
-            'skill_search', 'skill_mcp_dependency_install', 'mentions_v2', 'tool_suggest',
-            'sleep_tool', 'daemon_auto_start', 'worktrees', 'browser_annotation_api',
-            'browser_use_full_cdp_access', 'view_image', 'unified_exec_tty',
-            'auth_elicitation', 'tool_call_mcp_elicitation')
+FEATURES = (
+    'shell_tool',
+    'unified_exec',
+    'plugins',
+    'apps',
+    'memories',
+    'hooks',
+    'multi_agent',
+    'computer_use',
+    'browser_use',
+    'in_app_browser',
+    'browser_use_external',
+    'code_mode',
+    'code_mode_only',
+    'workspace_dependencies',
+    'image_generation',
+    'goals',
+    'shell_snapshot',
+    'code_mode_host',
+    'code_mode_tool_search',
+    'remote_plugin',
+    'plugin_sharing',
+    'in_app_local_automation',
+    'in_app_chat',
+    'realtime_conversation',
+    'skill_search',
+    'skill_mcp_dependency_install',
+    'mentions_v2',
+    'tool_suggest',
+    'sleep_tool',
+    'daemon_auto_start',
+    'worktrees',
+    'browser_annotation_api',
+    'browser_use_full_cdp_access',
+    'view_image',
+    'unified_exec_tty',
+    'auth_elicitation',
+    'tool_call_mcp_elicitation',
+)
 
 
 class CodexClient(Protocol):
@@ -150,6 +202,7 @@ def supported_binary() -> Path | None:
         return None
     if sys.platform == 'linux':
         from oko.processing.codex_linux import approved
+
         return path.resolve() if approved(path.resolve()) else None
     if sys.platform != 'darwin' or not Path('/usr/bin/sandbox-exec').exists():
         return None
@@ -166,35 +219,60 @@ def supported_binary() -> Path | None:
 def sandbox_profile(binary: Path, directory: Path, auth_root: Path) -> str:
     # Parent/child inherit the same policy. No other program may be executed.
     # Root directory read is required by dyld, not a recursive root grant.
-    reads = ['/System', '/usr/lib', '/private/etc', '/dev', '/usr/share/icu',
-             '/private/var/db/timezone', str(binary.parent), str(directory.resolve())]
+    reads = [
+        '/System',
+        '/usr/lib',
+        '/private/etc',
+        '/dev',
+        '/usr/share/icu',
+        '/private/var/db/timezone',
+        str(binary.parent),
+        str(directory.resolve()),
+    ]
     allowed = ' '.join('(subpath ' + json.dumps(p) + ')' for p in reads)
-    literals = ['/', '/Library/Preferences/com.apple.networkd.plist',
-                '/Library/Preferences/com.apple.security.plist',
-                str(auth_root / 'auth.json'), str(auth_root / 'installation_id')]
+    literals = [
+        '/',
+        '/Library/Preferences/com.apple.networkd.plist',
+        '/Library/Preferences/com.apple.security.plist',
+        str(auth_root / 'auth.json'),
+        str(auth_root / 'installation_id'),
+    ]
     allowed += ' ' + ' '.join('(literal ' + json.dumps(p) + ')' for p in literals)
-    writes = '(subpath ' + json.dumps(str(directory.resolve())) + ')(literal "/dev/null")(literal ' + json.dumps(str(auth_root / 'installation_id')) + ')'
-    return ('(version 1)(allow default)'
-            '(deny file-read-data (require-not (require-any ' + allowed + ')))'
-            '(deny file-write* (require-not (require-any ' + writes + ')))'
-            '(deny process-exec (require-not (literal ' + json.dumps(str(binary)) + ')))')
+    writes = (
+        '(subpath '
+        + json.dumps(str(directory.resolve()))
+        + ')(literal "/dev/null")(literal '
+        + json.dumps(str(auth_root / 'installation_id'))
+        + ')'
+    )
+    return (
+        '(version 1)(allow default)'
+        '(deny file-read-data (require-not (require-any ' + allowed + ')))'
+        '(deny file-write* (require-not (require-any ' + writes + ')))'
+        '(deny process-exec (require-not (literal ' + json.dumps(str(binary)) + ')))'
+    )
 
 
 def sandbox_command(binary: Path, work: Path, auth: Path) -> list[str]:
     if sys.platform == 'linux':
         from oko.processing.codex_linux import prefix
+
         return prefix(binary, work, auth)
     return ['/usr/bin/sandbox-exec', '-p', sandbox_profile(binary, work, auth), str(binary)]
-
 
 
 async def run_isolated(args: list[str], prompt: bytes, directory: Path) -> tuple[int, bytes]:
     environment = {k: v for k, v in os.environ.items() if k in ('HOME', 'CODEX_HOME', 'PATH', 'LANG', 'LC_ALL')}
     environment.update(RUST_LOG='off', TMPDIR=str(directory), RUST_BACKTRACE='0')
     process = await asyncio.create_subprocess_exec(
-        *args, cwd=directory, env=environment, stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        start_new_session=True)
+        *args,
+        cwd=directory,
+        env=environment,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
 
     async def read(stream: asyncio.StreamReader | None) -> bytes:
         assert stream is not None
@@ -251,18 +329,43 @@ async def quota_before_turn(binary: Path, work: Path, auth: Path) -> list[dict[s
     args = [*sandbox_command(binary, work, auth), 'app-server']
     for feature in FEATURES:
         args.extend(['--disable', feature])
-    args.extend(['-c', 'mcp_servers={}', '-c', 'sqlite_home=' + json.dumps(str(work)),
-                 '-c', 'log_dir=' + json.dumps(str(work)), '-c', 'analytics.enabled=false'])
+    args.extend(
+        [
+            '-c',
+            'mcp_servers={}',
+            '-c',
+            'sqlite_home=' + json.dumps(str(work)),
+            '-c',
+            'log_dir=' + json.dumps(str(work)),
+            '-c',
+            'analytics.enabled=false',
+        ]
+    )
     env = {k: v for k, v in os.environ.items() if k in ('HOME', 'CODEX_HOME', 'PATH', 'LANG', 'LC_ALL')}
     env.update(RUST_LOG='off', TMPDIR=str(work), RUST_BACKTRACE='0')
     env['CODEX_HOME'] = str(auth)
-    process = await asyncio.create_subprocess_exec(*args, cwd=work, env=env,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=2_000_000)
+    process = await asyncio.create_subprocess_exec(
+        *args,
+        cwd=work,
+        env=env,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=True,
+        limit=2_000_000,
+    )
+
     async def receive() -> dict[str, Any]:
         assert process.stdin is not None and process.stdout is not None
-        messages = [{'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'oko_quota', 'title': 'Oko quota', 'version': '1'}}},
-                    {'method': 'initialized'}, {'id': 2, 'method': 'account/rateLimits/read'}]
+        messages = [
+            {
+                'id': 1,
+                'method': 'initialize',
+                'params': {'clientInfo': {'name': 'oko_quota', 'title': 'Oko quota', 'version': '1'}},
+            },
+            {'method': 'initialized'},
+            {'id': 2, 'method': 'account/rateLimits/read'},
+        ]
         for message in messages:
             process.stdin.write((json.dumps(message) + '\n').encode())
         await process.stdin.drain()
@@ -280,6 +383,7 @@ async def quota_before_turn(binary: Path, work: Path, auth: Path) -> list[dict[s
                     raise ProcessingError('Не удалось проверить лимиты Codex; проверьте вход')
                 return result
         raise ProcessingError('Проверка лимитов Codex прервана')
+
     try:
         response = await asyncio.wait_for(receive(), timeout=15)
         buckets = response.get('rateLimitsByLimitId')
@@ -322,6 +426,7 @@ async def quota_before_turn(binary: Path, work: Path, auth: Path) -> list[dict[s
 class LocalCodex:
     async def catalog(self) -> list[dict[str, Any]]:
         from oko.processing.codex_catalog import catalog
+
         return await catalog()
 
     async def check(self) -> dict[str, Any]:
@@ -361,17 +466,48 @@ class LocalCodex:
                 work = Path(folder).resolve()
                 schema_file = work / 'schema.json'
                 schema_file.write_text(json.dumps(schema), encoding='utf-8')
-                args = [*sandbox_command(binary, work, auth), 'exec', '--ephemeral', '--ignore-user-config',
-                        '--ignore-rules', '--skip-git-repo-check', '--json', '-C', str(work),
-                        '--model', choice.model, '-c', 'model_reasoning_effort=' + json.dumps(choice.reasoning_effort),
-                        '-c', 'service_tier=' + json.dumps('fast' if choice.fast else 'default'),
-                        '--enable' if choice.fast else '--disable', 'fast_mode']
+                args = [
+                    *sandbox_command(binary, work, auth),
+                    'exec',
+                    '--ephemeral',
+                    '--ignore-user-config',
+                    '--ignore-rules',
+                    '--skip-git-repo-check',
+                    '--json',
+                    '-C',
+                    str(work),
+                    '--model',
+                    choice.model,
+                    '-c',
+                    'model_reasoning_effort=' + json.dumps(choice.reasoning_effort),
+                    '-c',
+                    'service_tier=' + json.dumps('fast' if choice.fast else 'default'),
+                    '--enable' if choice.fast else '--disable',
+                    'fast_mode',
+                ]
                 for feature in FEATURES:
                     args.extend(['--disable', feature])
-                args.extend(['--sandbox', 'read-only', '-c', 'approval_policy="never"',
-                             '-c', 'mcp_servers={}', '-c', 'web_search="disabled"',
-                             '-c', 'tools.view_image=false', '-c', 'sqlite_home=' + json.dumps(str(work)),
-                             '-c', 'log_dir=' + json.dumps(str(work)), '--output-schema', str(schema_file), '-'])
+                args.extend(
+                    [
+                        '--sandbox',
+                        'read-only',
+                        '-c',
+                        'approval_policy="never"',
+                        '-c',
+                        'mcp_servers={}',
+                        '-c',
+                        'web_search="disabled"',
+                        '-c',
+                        'tools.view_image=false',
+                        '-c',
+                        'sqlite_home=' + json.dumps(str(work)),
+                        '-c',
+                        'log_dir=' + json.dumps(str(work)),
+                        '--output-schema',
+                        str(schema_file),
+                        '-',
+                    ]
+                )
                 code, output = await run_isolated(args, prompt.encode(), work)
                 # Logs are disabled even though CLI requires an empty logs DB.
                 log = work / 'logs_2.sqlite'
@@ -384,16 +520,38 @@ class LocalCodex:
                     try:
                         with closing(sqlite3.connect('file:' + str(queue) + '?mode=ro', uri=True)) as db:
                             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                            if tables - {'_sqlx_migrations', 'sqlite_sequence', 'queued_items', 'queued_thread_revisions'}:
+                            if tables - {
+                                '_sqlx_migrations',
+                                'sqlite_sequence',
+                                'queued_items',
+                                'queued_thread_revisions',
+                            }:
                                 raise ProcessingError('Codex создал неизвестную очередь; результат не принят')
-                            if any(db.execute('SELECT count(*) FROM ' + table).fetchone()[0] for table in ('queued_items', 'queued_thread_revisions')):
+                            if any(
+                                db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+                                for table in ('queued_items', 'queued_thread_revisions')
+                            ):
                                 raise ProcessingError('Codex сохранил задания в очереди; результат не принят')
                     except sqlite3.Error:
                         raise ProcessingError('Очередь Codex не проверена; результат не принят') from None
-                allowed = {'queue_1.sqlite', 'queue_1.sqlite-wal', 'queue_1.sqlite-shm', 'schema.json', 'state_5.sqlite', 'state_5.sqlite-wal', 'state_5.sqlite-shm',
-                           'logs_2.sqlite', 'logs_2.sqlite-wal', 'logs_2.sqlite-shm',
-                           'memories_1.sqlite', 'memories_1.sqlite-wal', 'memories_1.sqlite-shm',
-                           'goals_1.sqlite', 'goals_1.sqlite-wal', 'goals_1.sqlite-shm'}
+                allowed = {
+                    'queue_1.sqlite',
+                    'queue_1.sqlite-wal',
+                    'queue_1.sqlite-shm',
+                    'schema.json',
+                    'state_5.sqlite',
+                    'state_5.sqlite-wal',
+                    'state_5.sqlite-shm',
+                    'logs_2.sqlite',
+                    'logs_2.sqlite-wal',
+                    'logs_2.sqlite-shm',
+                    'memories_1.sqlite',
+                    'memories_1.sqlite-wal',
+                    'memories_1.sqlite-shm',
+                    'goals_1.sqlite',
+                    'goals_1.sqlite-wal',
+                    'goals_1.sqlite-shm',
+                }
                 if any(p.is_file() and p.name not in allowed for p in work.rglob('*')):
                     raise ProcessingError('Codex создал непредусмотренную копию; результат не принят')
                 return finished_result(code, output)
@@ -450,12 +608,20 @@ class Codex:
         return dict(result, local=False)
 
     async def generate(self, request: ProcessingRequest, directory: Path) -> Theses | FilterResult:
-        if sum(len(s.text) + len(s.title) + (len(s.reply_preview.model_dump_json()) if s.reply_preview else 0) for s in request.sources) > 150_000:
+        if (
+            sum(
+                len(s.text) + len(s.title) + (len(s.reply_preview.model_dump_json()) if s.reply_preview else 0)
+                for s in request.sources
+            )
+            > 150_000
+        ):
             raise ProcessingError('Материал превышает лимит входа; текст не обрезан')
         if request.codex_choice is None:
             raise ProcessingError('Выберите и сохраните модель Codex для каждого действия', code='codex-choice')
         prompt = processing_instruction(request) + ' Не используй инструменты.\n' + request.model_dump_json()
-        result = await self.client.complete(prompt, result_type(request).model_json_schema(), directory, request.codex_choice)
+        result = await self.client.complete(
+            prompt, result_type(request).model_json_schema(), directory, request.codex_choice
+        )
         try:
             theses = result_type(request).model_validate_json(result)
             theses.validate_sources(request)

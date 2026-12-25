@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read one saved check report as a compact text or JSON summary."""
+
 import argparse
 import json
 import math
@@ -24,37 +25,70 @@ def summary(path):
             raise ValueError('Invalid suite: ' + name)
         details = value.get('failure_details', [])
         fields = ('test', 'reason', 'log', 'retry')
-        if not isinstance(details, list) or any(not isinstance(item, dict) or not all(isinstance(item.get(key), str) for key in fields) for item in details):
+        if not isinstance(details, list) or any(
+            not isinstance(item, dict) or not all(isinstance(item.get(key), str) for key in fields) for item in details
+        ):
             raise ValueError('Invalid failure details: ' + name)
-        suites[name] = dict(status=status, failures=failures, failure_details=[{key:item[key] for key in fields} for item in details])
+        suites[name] = dict(
+            status=status, failures=failures, failure_details=[{key: item[key] for key in fields} for item in details]
+        )
         if 'worker_durations' in value:
             workers = value['worker_durations']
-            if not isinstance(workers, dict) or not all(isinstance(key, str) and valid_seconds(seconds) for key,seconds in workers.items()):
+            if not isinstance(workers, dict) or not all(
+                isinstance(key, str) and valid_seconds(seconds) for key, seconds in workers.items()
+            ):
                 raise ValueError('Invalid worker timings')
             suites[name]['worker_durations'] = workers
         if 'file_durations' in value:
             files = value['file_durations']
-            if not isinstance(files, dict) or not all(isinstance(key, str) and valid_seconds(seconds) for key,seconds in files.items()):
+            if not isinstance(files, dict) or not all(
+                isinstance(key, str) and valid_seconds(seconds) for key, seconds in files.items()
+            ):
                 raise ValueError('Invalid file timings')
-            suites[name]['slow_files'] = [dict(file=key,seconds=seconds) for key,seconds in sorted(files.items(),key=lambda item:(-item[1],item[0]))[:5]]
+            suites[name]['slow_files'] = [
+                dict(file=key, seconds=seconds)
+                for key, seconds in sorted(files.items(), key=lambda item: (-item[1], item[0]))[:5]
+            ]
         if 'test_durations' in value:
             tests = value['test_durations']
-            if not isinstance(tests, list) or not all(isinstance(test, dict) and isinstance(test.get('file'), str) and isinstance(test.get('name'), str) and valid_seconds(test.get('seconds')) for test in tests):
+            if not isinstance(tests, list) or not all(
+                isinstance(test, dict)
+                and isinstance(test.get('file'), str)
+                and isinstance(test.get('name'), str)
+                and valid_seconds(test.get('seconds'))
+                for test in tests
+            ):
                 raise ValueError('Invalid test timings')
-            suites[name]['slow_tests'] = [dict(file=test['file'],name=test['name'],seconds=test['seconds']) for test in sorted(tests,key=lambda test:-test['seconds'])[:5]]
+            suites[name]['slow_tests'] = [
+                dict(file=test['file'], name=test['name'], seconds=test['seconds'])
+                for test in sorted(tests, key=lambda test: -test['seconds'])[:5]
+            ]
     guard = data.get('checkout', dict(status='NOT RECORDED', changed_files=[]))
     if guard['status'] not in ('PASS', 'FAIL', 'NOT RECORDED') or not text_list(guard['changed_files']):
         raise ValueError('Invalid checkout result')
-    result = dict(exit_code=code, duration_seconds=duration, suites=suites,
-                  checkout=guard, log=data['log'], report=str(path.resolve()))
+    result = dict(
+        exit_code=code,
+        duration_seconds=duration,
+        suites=suites,
+        checkout=guard,
+        log=data['log'],
+        report=str(path.resolve()),
+    )
     if 'test_groups' in data:
-        groups=data['test_groups']
-        if not isinstance(groups,dict) or not all(isinstance(name,str) and isinstance(group,dict)
-            and isinstance(group.get('status'),str) and valid_seconds(group.get('duration_seconds'))
-            and isinstance(group.get('counts'),dict) and all(isinstance(key,str) and type(value) is int and value>=0
-                for key,value in group['counts'].items()) for name,group in groups.items()):
+        groups = data['test_groups']
+        if not isinstance(groups, dict) or not all(
+            isinstance(name, str)
+            and isinstance(group, dict)
+            and isinstance(group.get('status'), str)
+            and valid_seconds(group.get('duration_seconds'))
+            and isinstance(group.get('counts'), dict)
+            and all(
+                isinstance(key, str) and type(value) is int and value >= 0 for key, value in group['counts'].items()
+            )
+            for name, group in groups.items()
+        ):
             raise ValueError('Invalid test groups')
-        result['test_groups']=groups
+        result['test_groups'] = groups
     if 'snapshot' in data:
         snapshot = data['snapshot']
         if not all(isinstance(snapshot[key], str) and snapshot[key] for key in ('source', 'checkout', 'head', 'tree')):
@@ -91,9 +125,11 @@ def main():
                             print('    Log: ' + detail['log'])
                             print('    Retry: ' + detail['retry'])
                 for file in suite.get('slow_files', [])[:3]:
-                    print(f"  slow: {file['seconds']:.3f}s {file['file']}")
-            for name,group in value.get('test_groups',{}).items():
-                print(f"Tests {name}: {group['status']}, {group['counts'].get('passed','?')} passed, {group['duration_seconds']:.2f}s")
+                    print(f'  slow: {file["seconds"]:.3f}s {file["file"]}')
+            for name, group in value.get('test_groups', {}).items():
+                print(
+                    f'Tests {name}: {group["status"]}, {group["counts"].get("passed", "?")} passed, {group["duration_seconds"]:.2f}s'
+                )
             guard = value['checkout']
             print('checkout: ' + guard['status'])
             for name in guard['changed_files']:

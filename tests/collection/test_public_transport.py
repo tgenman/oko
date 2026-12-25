@@ -1,4 +1,5 @@
 """The public HTTP transport preserves HTTPX failures at network and stream seams."""
+
 import asyncio
 from io import BytesIO
 import socket
@@ -29,11 +30,14 @@ def fail_core(monkeypatch, error, phase):
     monkeypatch.setattr(httpcore.AsyncConnectionPool, 'handle_async_request', request)
 
 
-@pytest.mark.parametrize('core_error,public_error', [
-    (httpcore.ReadTimeout, httpx.ReadTimeout),
-    (httpcore.ConnectError, httpx.ConnectError),
-    (httpcore.RemoteProtocolError, httpx.RemoteProtocolError),
-])
+@pytest.mark.parametrize(
+    'core_error,public_error',
+    [
+        (httpcore.ReadTimeout, httpx.ReadTimeout),
+        (httpcore.ConnectError, httpx.ConnectError),
+        (httpcore.RemoteProtocolError, httpx.RemoteProtocolError),
+    ],
+)
 @pytest.mark.parametrize('phase', ['headers', 'body'])
 def test_network_and_body_failures_follow_httpx_contract(monkeypatch, core_error, public_error, phase):
     fail_core(monkeypatch, core_error, phase)
@@ -56,22 +60,29 @@ def test_telegram_media_preview_timeout_remains_retryable(monkeypatch, phase):
         adapter = TelegramWebAdapter(PublicTransport())
         output = BytesIO()
         with pytest.raises(AdapterException) as caught:
-            await adapter.download_media(publication_reference('https://t.me/fixture/1'),
-                MediaReference('telegram-web:1:0:photo', 'https://cdn.example/image', 'image.jpg'), output)
+            await adapter.download_media(
+                publication_reference('https://t.me/fixture/1'),
+                MediaReference('telegram-web:1:0:photo', 'https://cdn.example/image', 'image.jpg'),
+                output,
+            )
         assert caught.value.issue.kind == AdapterErrorKind.temporary
         assert output.getvalue() == b'' and not output.closed
 
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('failure,public_error', [
-    (TimeoutError('synthetic DNS timeout'), httpx.ConnectTimeout),
-    (socket.gaierror(-3, 'synthetic DNS failure'), httpx.ConnectError),
-])
+@pytest.mark.parametrize(
+    'failure,public_error',
+    [
+        (TimeoutError('synthetic DNS timeout'), httpx.ConnectTimeout),
+        (socket.gaierror(-3, 'synthetic DNS failure'), httpx.ConnectError),
+    ],
+)
 def test_dns_failures_follow_httpx_connection_contract(monkeypatch, failure, public_error):
     async def scenario():
         async def dns(*args, **kwargs):
             raise failure
+
         monkeypatch.setattr(asyncio.get_running_loop(), 'getaddrinfo', dns)
         async with httpx.AsyncClient(transport=PublicTransport(), trust_env=False) as client:
             with pytest.raises(public_error):
@@ -120,6 +131,7 @@ def test_dns_resolution_to_private_address_remains_a_permanent_source_error(monk
     async def scenario():
         async def dns(*args, **kwargs):
             return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('127.0.0.1', 443))]
+
         monkeypatch.setattr(asyncio.get_running_loop(), 'getaddrinfo', dns)
         async with httpx.AsyncClient(transport=PublicTransport(), trust_env=False) as client:
             with pytest.raises(SourceError) as caught:

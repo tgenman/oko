@@ -1,4 +1,5 @@
 """Settings reads and writes retain database transaction boundaries."""
+
 import pytest
 
 from fastapi.testclient import TestClient
@@ -20,8 +21,7 @@ def test_settings_edit_rollback_and_restart_keep_one_effective_value(tmp_path, s
             raise RuntimeError('synthetic interrupted settings action')
 
     def app():
-        return create_app(tmp_path, token='test', api_only=True,
-                          database_url=settings_database, fault=fault)
+        return create_app(tmp_path, token='test', api_only=True, database_url=settings_database, fault=fault)
 
     path = '/api/v3/settings/oko/global'
     with TestClient(app(), headers=HEADERS) as client:
@@ -60,17 +60,24 @@ def test_http_inherited_settings_use_one_consistent_database_snapshot(tmp_path, 
         path = '/api/v3/settings/folder/' + folder
         assert client.patch(path, json={'prompt_filters': 'before'}).status_code == 200
         entered, release = threading.Event(), threading.Event()
+
         def trace(query):
             if 'SELECT field, value FROM settings' in query and not entered.is_set():
                 entered.set()
                 assert release.wait(5)
+
         client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(trace))
         try:
             with ThreadPoolExecutor() as pool:
                 pending = pool.submit(client.get, path)
                 assert entered.wait(5)
-                writer.execute("UPDATE settings SET value='true' WHERE folder_id IS NULL AND feed_id IS NULL AND field='theses'")
-                writer.execute("UPDATE settings SET value=%s WHERE folder_id=%s AND feed_id IS NULL AND field='prompt_filters'", ('\"after\"', folder))
+                writer.execute(
+                    "UPDATE settings SET value='true' WHERE folder_id IS NULL AND feed_id IS NULL AND field='theses'"
+                )
+                writer.execute(
+                    "UPDATE settings SET value=%s WHERE folder_id=%s AND feed_id IS NULL AND field='prompt_filters'",
+                    ('"after"', folder),
+                )
                 writer.commit()
                 release.set()
                 result = pending.result(5)
@@ -87,24 +94,39 @@ def test_codex_configuration_problem_rolls_back_with_settings(tmp_path, settings
     from oko.subscriptions.subscriptions import Overrides
     from oko.application.subscription_service import subscription_service
     from tests.support.storage import Store
-    store=Store(tmp_path,lambda _:None,database_url=settings_database)
+
+    store = Store(tmp_path, lambda _: None, database_url=settings_database)
     try:
-        service=subscription_service(lambda:store)
-        with pytest.raises(ValueError,match='rollback'):
+        service = subscription_service(lambda: store)
+        with pytest.raises(ValueError, match='rollback'):
             with transaction(store.db):
-                service.update_settings('oko','global',Overrides(processor='codex',theses=True))
-                assert store.db.execute("SELECT 1 FROM reader_problems WHERE identity='processor:codex-choice' AND finished IS NULL").fetchone()
+                service.update_settings('oko', 'global', Overrides(processor='codex', theses=True))
+                assert store.db.execute(
+                    "SELECT 1 FROM reader_problems WHERE identity='processor:codex-choice' AND finished IS NULL"
+                ).fetchone()
                 raise ValueError('rollback')
-        assert store.db.execute("SELECT 1 FROM reader_problems WHERE identity='processor:codex-choice'").fetchone() is None
+        assert (
+            store.db.execute("SELECT 1 FROM reader_problems WHERE identity='processor:codex-choice'").fetchone() is None
+        )
         with transaction(store.db):
-            service.update_settings('oko','global',Overrides(processor='codex',theses=True))
-        identity=store.db.execute("SELECT id FROM reader_problems WHERE identity='processor:codex-choice' AND finished IS NULL").fetchone()[0]
+            service.update_settings('oko', 'global', Overrides(processor='codex', theses=True))
+        identity = store.db.execute(
+            "SELECT id FROM reader_problems WHERE identity='processor:codex-choice' AND finished IS NULL"
+        ).fetchone()[0]
         store.db.close()
-        store=Store(tmp_path,lambda _:None,database_url=settings_database)
-        assert store.db.execute("SELECT id FROM reader_problems WHERE identity='processor:codex-choice' AND finished IS NULL").fetchone()[0]==identity
+        store = Store(tmp_path, lambda _: None, database_url=settings_database)
+        assert (
+            store.db.execute(
+                "SELECT id FROM reader_problems WHERE identity='processor:codex-choice' AND finished IS NULL"
+            ).fetchone()[0]
+            == identity
+        )
         with transaction(store.db):
-            service=subscription_service(lambda:store)
-            service.update_settings('oko','global',Overrides(theses=False))
-        assert store.db.execute("SELECT outcome FROM reader_problems WHERE id=%s",(identity,)).fetchone()[0]=='irrelevant'
+            service = subscription_service(lambda: store)
+            service.update_settings('oko', 'global', Overrides(theses=False))
+        assert (
+            store.db.execute('SELECT outcome FROM reader_problems WHERE id=%s', (identity,)).fetchone()[0]
+            == 'irrelevant'
+        )
     finally:
         store.db.close()

@@ -1,4 +1,5 @@
 """Build/watch acceptance uses tiny fixtures, never rebuilds the whole reader."""
+
 from pathlib import Path
 import json
 import subprocess
@@ -56,7 +57,13 @@ def test_watch_publishes_complete_generations_and_retains_open_tab_assets(tmp_pa
     # Tiny fixture; a dead child must fail immediately, not consume the timeout.
     build_timeout = 15
     with log.open('w') as output:
-        process = subprocess.Popen(['node', '--import', 'tsx', str(checkout / 'scripts/build-frontend.mts'), '--watch'], cwd=checkout, env=dict(os.environ, OKO_PYTHON=sys.executable), stdout=output, stderr=output)
+        process = subprocess.Popen(
+            ['node', '--import', 'tsx', str(checkout / 'scripts/build-frontend.mts'), '--watch'],
+            cwd=checkout,
+            env=dict(os.environ, OKO_PYTHON=sys.executable),
+            stdout=output,
+            stderr=output,
+        )
         try:
             deadline = time.monotonic() + build_timeout
             while 'Watching frontend' not in log.read_text() and process.poll() is None and time.monotonic() < deadline:

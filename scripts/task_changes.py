@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Git-bounded snapshots and explicit, task-only commit preparation."""
+
 import argparse
 import hashlib
 import json
@@ -64,7 +65,9 @@ def index_entries(root):
     entries = {}
     if any(line and line[:1] != b'H' for line in git(root, 'ls-files', '-v', '-z').split(b'\0')):
         raise TaskError('Index flags such as skip-worktree/assume-unchanged are not supported')
-    if git(root, 'diff', '--cached', '--name-only', '--ita-visible-in-index', '-z') != git(root, 'diff', '--cached', '--name-only', '--ita-invisible-in-index', '-z'):
+    if git(root, 'diff', '--cached', '--name-only', '--ita-visible-in-index', '-z') != git(
+        root, 'diff', '--cached', '--name-only', '--ita-invisible-in-index', '-z'
+    ):
         raise TaskError('Index intent-to-add entries are not supported')
     for line in git(root, 'ls-files', '--stage', '-z').split(b'\0'):
         if not line:
@@ -137,7 +140,9 @@ def content(directory, entry):
     data = stored[2]
     if hashlib.sha256(data).hexdigest() != digest:
         raise TaskError('Snapshot file was changed')
-    if entry['mode'] not in ('100644', '100755', '120000') or entry['kind'] != ('symlink' if entry['mode'] == '120000' else 'file'):
+    if entry['mode'] not in ('100644', '100755', '120000') or entry['kind'] != (
+        'symlink' if entry['mode'] == '120000' else 'file'
+    ):
         raise TaskError('Invalid snapshot file mode')
     return entry['mode'], data
 
@@ -157,6 +162,7 @@ def write_file(directory, name, value):
 
 def task_diff(root, source):
     import tempfile
+
     baseline = load_snapshot(root, source)
     with tempfile.TemporaryDirectory(prefix='oko-task-diff-') as folder:
         directory = Path(folder)
@@ -167,17 +173,25 @@ def task_diff(root, source):
             write_file(directory / 'after', name, (value[1], value[2]) if value else None)
         (directory / 'before').mkdir(exist_ok=True)
         (directory / 'after').mkdir(exist_ok=True)
-        result = subprocess.run(['git', '-c', 'core.quotePath=false', 'diff', '--no-index', '--binary', 'before', 'after'], cwd=directory, capture_output=True)
+        result = subprocess.run(
+            ['git', '-c', 'core.quotePath=false', 'diff', '--no-index', '--binary', 'before', 'after'],
+            cwd=directory,
+            capture_output=True,
+        )
         if result.returncode not in (0, 1):
             raise TaskError(result.stderr.decode(errors='replace'))
         for line in result.stdout.splitlines(keepends=True):
             if line.startswith((b'diff --git ', b'--- ', b'+++ ', b'Binary files ', b'rename from ', b'rename to ')):
-                line = line.replace(b'a/before/', b'a/').replace(b'b/before/', b'b/').replace(b'a/after/', b'a/').replace(b'b/after/', b'b/')
+                line = (
+                    line.replace(b'a/before/', b'a/')
+                    .replace(b'b/before/', b'b/')
+                    .replace(b'a/after/', b'a/')
+                    .replace(b'b/after/', b'b/')
+                )
                 for prefix in (b'rename from ', b'rename to '):
                     for tree in (b'before/', b'after/'):
                         line = line.replace(prefix + tree, prefix).replace(prefix + b'"' + tree, prefix + b'"')
             sys.stdout.buffer.write(line)
-
 
 
 def head_entries(root, revision):
@@ -202,7 +216,9 @@ def merge(directory, name, current, base, other):
         return current
     if current == base:
         return other
-    if not all(value and value[0] in ('100644', '100755') and b'\0' not in value[1] for value in (current, base, other)):
+    if not all(
+        value and value[0] in ('100644', '100755') and b'\0' not in value[1] for value in (current, base, other)
+    ):
         raise TaskError('Conflict (binary, symlink or deletion): ' + name)
     modes = [value[0] for value in (current, base, other)]
     if modes[0] != modes[1] and modes[2] != modes[1] and modes[0] != modes[2]:
@@ -212,7 +228,9 @@ def merge(directory, name, current, base, other):
         path = directory / label
         path.write_bytes(value[1])
         paths.append(str(path))
-    result = subprocess.run(['git', 'merge-file', '-p', '-L', 'task', '-L', 'snapshot', '-L', 'HEAD/index', *paths], capture_output=True)
+    result = subprocess.run(
+        ['git', 'merge-file', '-p', '-L', 'task', '-L', 'snapshot', '-L', 'HEAD/index', *paths], capture_output=True
+    )
     if result.returncode:
         write_file(directory / 'conflicts', name, ('100644', result.stdout))
         raise TaskError('Conflict: ' + name + '; inspect ' + str(directory / 'conflicts' / name))
@@ -222,7 +240,9 @@ def merge(directory, name, current, base, other):
 def make_index(root, path, entries):
     env = dict(os.environ, GIT_INDEX_FILE=str(path))
     git(root, 'read-tree', '--empty', env=env)
-    records = b''.join((entry[0] + ' ' + entry[1] + '\t').encode() + os.fsencode(name) + b'\0' for name, entry in entries.items())
+    records = b''.join(
+        (entry[0] + ' ' + entry[1] + '\t').encode() + os.fsencode(name) + b'\0' for name, entry in entries.items()
+    )
     git(root, 'update-index', '-z', '--index-info', env=env, data=records)
     return git(root, 'write-tree', env=env).decode().strip()
 
@@ -249,8 +269,13 @@ def prepare(root, source, output, names):
         relative(name)
         current = read_file(root, name) if name in current_names else None
         initial[name] = (current[1], current[2]) if current else None
-        selected = merge(directory, name, initial[name],
-                         content(source, baseline['files'].get(name)), git_content(root, heads.get(name)))
+        selected = merge(
+            directory,
+            name,
+            initial[name],
+            content(source, baseline['files'].get(name)),
+            git_content(root, heads.get(name)),
+        )
         write_file(directory / 'tree', name, selected)
         entry = blob_entry(root, selected)
         if entry is None:
@@ -264,8 +289,13 @@ def prepare(root, source, output, names):
         original = baseline['index'].get(name)
         if original == heads.get(name):
             continue
-        selected = merge(directory, name, git_content(root, entries.get(name)),
-                         git_content(root, heads.get(name)), git_content(root, original))
+        selected = merge(
+            directory,
+            name,
+            git_content(root, entries.get(name)),
+            git_content(root, heads.get(name)),
+            git_content(root, original),
+        )
         entry = blob_entry(root, selected)
         if entry is None:
             rebased.pop(name, None)
@@ -280,8 +310,20 @@ def prepare(root, source, output, names):
         raise TaskError('HEAD or index changed during preparation')
     env = dict(os.environ, GIT_INDEX_FILE=str(directory / 'index'))
     git(root, 'diff', '--cached', '--check', env=env)
-    save_manifest(directory, dict(version=1, root=str(root), head=baseline['head'], original_index=baseline['index'],
-                                 task_tree=tree, rebased_tree=rebased_tree, rebased_index_digest=hashlib.sha256((directory / 'rebased-index').read_bytes()).hexdigest(), files=working, selected=names))
+    save_manifest(
+        directory,
+        dict(
+            version=1,
+            root=str(root),
+            head=baseline['head'],
+            original_index=baseline['index'],
+            task_tree=tree,
+            rebased_tree=rebased_tree,
+            rebased_index_digest=hashlib.sha256((directory / 'rebased-index').read_bytes()).hexdigest(),
+            files=working,
+            selected=names,
+        ),
+    )
     sys.stdout.buffer.write(git(root, 'diff', '--cached', '--stat', env=env))
     print('Prepared:', directory)
 
@@ -314,6 +356,7 @@ def reuse_dependencies(root, target):
         if dependency.is_dir() and not os.path.lexists(destination):
             destination.symlink_to(dependency.resolve(), target_is_directory=True)
 
+
 def checkout_tree(root, head, tree, output):
     """Materialize a captured tree without sharing an index or remotes."""
     directory = external_directory(root, output)
@@ -339,7 +382,11 @@ def commit(root, directory, message):
         if ((current[1], current[2]) if current else None) != expected:
             raise TaskError('Working file changed after preparation: ' + name)
     restored = read_file(directory, 'rebased-index')
-    if restored is None or restored[0] != 'file' or hashlib.sha256(restored[2]).hexdigest() != plan['rebased_index_digest']:
+    if (
+        restored is None
+        or restored[0] != 'file'
+        or hashlib.sha256(restored[2]).hexdigest() != plan['rebased_index_digest']
+    ):
         raise TaskError('Prepared restoration index changed')
     env = dict(os.environ, GIT_INDEX_FILE=str(directory / 'index'))
     prepared_entries(root, directory, plan)

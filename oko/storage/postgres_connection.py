@@ -3,6 +3,7 @@
 Repositories supply native PostgreSQL statements; values remain bound. Schema installation belongs to
 release migrations, never to reader startup or repository construction.
 """
+
 from _thread import RLock
 from collections.abc import Callable, Sequence, Mapping
 from typing import Any, Literal
@@ -43,7 +44,9 @@ def _records(cursor: psycopg.Cursor[Any]) -> Callable[[Sequence[Any]], Record]:
 
 
 class PostgresConnection:
-    def __init__(self, dsn: str, *, clock: Callable[[], float] = time.monotonic, wall_clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self, dsn: str, *, clock: Callable[[], float] = time.monotonic, wall_clock: Callable[[], float] = time.time
+    ) -> None:
         self._clock, self._wall_clock = clock, wall_clock
         self._db = psycopg.connect(dsn, autocommit=True, row_factory=_records)
         try:
@@ -86,8 +89,9 @@ class PostgresConnection:
         # Recheck after acquiring the lease: migration may have committed after
         # the initial connection verification and before this lock acquisition.
         verify(self._db, MIGRATIONS)
-        locked = self._db.execute('SELECT pg_try_advisory_lock(hashtextextended(current_schema(),%s))',
-                                  (0x4F4B4F53544F5245,)).fetchone()
+        locked = self._db.execute(
+            'SELECT pg_try_advisory_lock(hashtextextended(current_schema(),%s))', (0x4F4B4F53544F5245,)
+        ).fetchone()
         if not locked or not locked[0]:
             raise ValueError('Another Oko reader owns this database schema')
 
@@ -102,53 +106,82 @@ class PostgresConnection:
     def incomplete_row_pages(self, sql: str, parameters: Sequence[Any] = ()) -> Any:
         """Stream a bounded batch of event inputs through a server cursor."""
         from uuid import uuid4
+
         if not self.in_transaction or self._read_only or _command(sql) != 'SELECT':
             raise RuntimeError('Incomplete cursor requires a write transaction and SELECT')
-        if self._trace:self._trace(sql)
-        with self._db.cursor(name='incomplete_'+uuid4().hex) as cursor:
-            cursor.execute(sql,parameters or None)
+        if self._trace:
+            self._trace(sql)
+        with self._db.cursor(name='incomplete_' + uuid4().hex) as cursor:
+            cursor.execute(sql, parameters or None)
             while True:
-                if self._trace:self._trace('FETCH 100 FROM incomplete cursor')
-                batch=cursor.fetchmany(100)
-                if not batch:break
+                if self._trace:
+                    self._trace('FETCH 100 FROM incomplete cursor')
+                batch = cursor.fetchmany(100)
+                if not batch:
+                    break
                 yield batch
-            if self._trace:self._trace('CLOSE incomplete cursor')
+            if self._trace:
+                self._trace('CLOSE incomplete cursor')
 
     def ensure_incomplete_workset(self) -> bool:
         """Create transaction-local scratch state; rollback and commit discard it."""
         if not self.in_transaction or self._read_only:
             raise RuntimeError('Incomplete workset requires a write transaction')
-        probe="""SELECT to_regclass('pg_temp.oko_incomplete_work'),
+        probe = """SELECT to_regclass('pg_temp.oko_incomplete_work'),
             EXISTS(SELECT 1 FROM feeds WHERE kind='youtube' LIMIT 1) OR EXISTS(SELECT 1 FROM jobs WHERE youtube_admission_candidate LIMIT 1)"""
-        if self._trace:self._trace(probe)
-        result=self._db.execute(probe).fetchone()
+        if self._trace:
+            self._trace(probe)
+        result = self._db.execute(probe).fetchone()
         assert result is not None
         if result[0] is None:
-            if self._trace:self._trace('CREATE TEMP TABLE oko_incomplete_work')
-            self._db.execute('CREATE TEMP TABLE oko_incomplete_work (item text COLLATE "C" PRIMARY KEY, old_key text COLLATE "C", new_key text COLLATE "C", sticky boolean NOT NULL DEFAULT false, forgotten boolean NOT NULL DEFAULT false) ON COMMIT DROP')
-            if self._trace:self._trace('CREATE INDEX oko_incomplete_work_old_key')
+            if self._trace:
+                self._trace('CREATE TEMP TABLE oko_incomplete_work')
+            self._db.execute(
+                'CREATE TEMP TABLE oko_incomplete_work (item text COLLATE "C" PRIMARY KEY, old_key text COLLATE "C", new_key text COLLATE "C", sticky boolean NOT NULL DEFAULT false, forgotten boolean NOT NULL DEFAULT false) ON COMMIT DROP'
+            )
+            if self._trace:
+                self._trace('CREATE INDEX oko_incomplete_work_old_key')
             self._db.execute('CREATE INDEX ON oko_incomplete_work(old_key)')
-            if self._trace:self._trace('CREATE INDEX oko_incomplete_work_new_key')
+            if self._trace:
+                self._trace('CREATE INDEX oko_incomplete_work_new_key')
             self._db.execute('CREATE INDEX ON oko_incomplete_work(new_key)')
-            if self._trace:self._trace('CREATE TEMP TABLE oko_incomplete_materialized')
-            self._db.execute('CREATE TEMP TABLE oko_incomplete_materialized (id text COLLATE "C" PRIMARY KEY) ON COMMIT DROP')
-            if self._trace:self._trace('CREATE TEMP TABLE oko_incomplete_groups')
-            self._db.execute('CREATE TEMP TABLE oko_incomplete_groups (key text COLLATE "C" PRIMARY KEY, is_old boolean NOT NULL DEFAULT false, weight bigint NOT NULL DEFAULT 0) ON COMMIT DROP')
+            if self._trace:
+                self._trace('CREATE TEMP TABLE oko_incomplete_materialized')
+            self._db.execute(
+                'CREATE TEMP TABLE oko_incomplete_materialized (id text COLLATE "C" PRIMARY KEY) ON COMMIT DROP'
+            )
+            if self._trace:
+                self._trace('CREATE TEMP TABLE oko_incomplete_groups')
+            self._db.execute(
+                'CREATE TEMP TABLE oko_incomplete_groups (key text COLLATE "C" PRIMARY KEY, is_old boolean NOT NULL DEFAULT false, weight bigint NOT NULL DEFAULT 0) ON COMMIT DROP'
+            )
         return bool(result[1])
 
     def ensure_youtube_admission_workset(self) -> None:
-        if not self.in_transaction or self._read_only:raise RuntimeError('Admission workset requires a write transaction')
-        probe="SELECT to_regclass('pg_temp.oko_youtube_admission_work')"
-        if self._trace:self._trace(probe)
-        result=self._db.execute(probe).fetchone()
+        if not self.in_transaction or self._read_only:
+            raise RuntimeError('Admission workset requires a write transaction')
+        probe = "SELECT to_regclass('pg_temp.oko_youtube_admission_work')"
+        if self._trace:
+            self._trace(probe)
+        result = self._db.execute(probe).fetchone()
         assert result is not None
         if result[0] is None:
-            if self._trace:self._trace('CREATE TEMP TABLE oko_youtube_admission_work')
-            self._db.execute('CREATE TEMP TABLE oko_youtube_admission_work (job_id bigint PRIMARY KEY, had_candidate boolean NOT NULL, old_objects jsonb NOT NULL) ON COMMIT DROP')
-            if self._trace:self._trace('CREATE TEMP TABLE oko_youtube_admission_control')
-            self._db.execute('CREATE TEMP TABLE oko_youtube_admission_control (refresh boolean PRIMARY KEY) ON COMMIT DROP')
-            if self._trace:self._trace('CREATE TEMP TABLE oko_youtube_admission_delta')
-            self._db.execute('CREATE TEMP TABLE oko_youtube_admission_delta (item text COLLATE "C" PRIMARY KEY) ON COMMIT DROP')
+            if self._trace:
+                self._trace('CREATE TEMP TABLE oko_youtube_admission_work')
+            self._db.execute(
+                'CREATE TEMP TABLE oko_youtube_admission_work (job_id bigint PRIMARY KEY, had_candidate boolean NOT NULL, old_objects jsonb NOT NULL) ON COMMIT DROP'
+            )
+            if self._trace:
+                self._trace('CREATE TEMP TABLE oko_youtube_admission_control')
+            self._db.execute(
+                'CREATE TEMP TABLE oko_youtube_admission_control (refresh boolean PRIMARY KEY) ON COMMIT DROP'
+            )
+            if self._trace:
+                self._trace('CREATE TEMP TABLE oko_youtube_admission_delta')
+            self._db.execute(
+                'CREATE TEMP TABLE oko_youtube_admission_delta (item text COLLATE "C" PRIMARY KEY) ON COMMIT DROP'
+            )
+
     def set_trace_callback(self, callback: Callable[[str], None] | None) -> None:
         """Observe native statement text without expanding bound values."""
         self._trace = callback
@@ -158,8 +191,10 @@ class PostgresConnection:
             if self._trace:
                 self._trace('BEGIN')
             self._db.execute('BEGIN')
-            self._db.execute("SELECT set_config('oko.clock',%s,false),set_config('oko.wall',%s,false)",
-                             (str(self._clock()), str(self._wall_clock())))
+            self._db.execute(
+                "SELECT set_config('oko.clock',%s,false),set_config('oko.wall',%s,false)",
+                (str(self._clock()), str(self._wall_clock())),
+            )
 
     def begin_read(self) -> None:
         if self.in_transaction:
@@ -186,21 +221,27 @@ class PostgresConnection:
         command = _command(query)
         if command in ('INSERT', 'UPDATE', 'DELETE'):
             self.begin()
-        bound = {key: int(value) if isinstance(value, bool) else value for key, value in parameters.items()} if isinstance(parameters, Mapping) else tuple(int(value) if isinstance(value, bool) else value for value in parameters)
+        bound = (
+            {key: int(value) if isinstance(value, bool) else value for key, value in parameters.items()}
+            if isinstance(parameters, Mapping)
+            else tuple(int(value) if isinstance(value, bool) else value for value in parameters)
+        )
         if self._trace:
             self._trace(compiled)
         return self._db.execute(compiled, bound or None)
 
     def executemany(self, query: str, parameters: Sequence[Sequence[Any]]) -> None:
         compiled = query
-        if _command(query) not in ('INSERT','UPDATE','DELETE'):
+        if _command(query) not in ('INSERT', 'UPDATE', 'DELETE'):
             raise ValueError('Batch execution requires a repository write')
         self.begin()
         if self._trace:
             self._trace(compiled)
         with self._db.cursor() as cursor:
-            cursor.executemany(compiled,
-                               (tuple(int(value) if isinstance(value, bool) else value for value in row) for row in parameters))
+            cursor.executemany(
+                compiled,
+                (tuple(int(value) if isinstance(value, bool) else value for value in row) for row in parameters),
+            )
 
     def __enter__(self) -> 'PostgresConnection':
         self.access_lock.acquire()

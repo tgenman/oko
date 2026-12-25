@@ -1,4 +1,5 @@
 """Job mutations and status freshness share the caller's transaction."""
+
 from collections.abc import Mapping, Sequence
 from typing import Any
 

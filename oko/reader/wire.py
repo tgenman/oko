@@ -1,4 +1,5 @@
 """Wire model configuration, separate from domain validation and execution."""
+
 from datetime import date, datetime, timezone
 import re
 from typing import Annotated
@@ -13,14 +14,18 @@ class WireModel(BaseModel):
 
 
 def timestamp_text(value: str) -> str:
-    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})', value):
+    if not re.fullmatch(
+        r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})', value
+    ):
         raise ValueError('Expected RFC3339 timestamp with timezone')
     datetime.fromisoformat(value.replace('Z', '+00:00'))
     return value
 
 
 def timestamp_utc(value: str) -> str:
-    return datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return (
+        datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+    )
 
 
 def date_text(value: str) -> str:
@@ -53,6 +58,8 @@ def integer_constant(value: object) -> object:
 # Formatted JSON values stay strings. These annotations compose inside nullable
 # unions and arrays and apply constraints to the wire text, before any domain
 # conversion. They are shared generator primitives, not a second API schema.
-TimestampValue = Annotated[str, Strict(), AfterValidator(timestamp_text), PlainSerializer(timestamp_utc, return_type=str, when_used='json')]
+TimestampValue = Annotated[
+    str, Strict(), AfterValidator(timestamp_text), PlainSerializer(timestamp_utc, return_type=str, when_used='json')
+]
 DateValue = Annotated[str, Strict(), AfterValidator(date_text)]
 UriValue = Annotated[str, Strict(), AfterValidator(uri_text)]

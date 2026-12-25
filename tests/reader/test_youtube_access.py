@@ -44,16 +44,29 @@ def external(request):
     if request.url.host == 'i.ytimg.com':
         return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
     if request.url.host == 'rss.test':
-        return httpx.Response(200, text='<rss><channel><title>Другой источник</title><item><guid>one</guid><title>Статья</title><link>https://rss.test/article</link><description>Текст</description></item></channel></rss>' if request.url.path == '/feed' else '<article>Независимый текст</article>')
+        return httpx.Response(
+            200,
+            text='<rss><channel><title>Другой источник</title><item><guid>one</guid><title>Статья</title><link>https://rss.test/article</link><description>Текст</description></item></channel></rss>'
+            if request.url.path == '/feed'
+            else '<article>Независимый текст</article>',
+        )
     channel = request.url.params.get('channel_id') or 'UC' + request.url.params.get('playlist_id', '')[4:]
     video = VIDEO if channel == CHANNEL else 'lmnopqrstuv'
     return httpx.Response(200, text=feed_xml().replace(VIDEO, video))
 
 
 def app(root, clock, captions):
-    return create_app(root, token='test', clock=lambda: clock.tick, wall_clock=lambda: clock.wall,
-                      lease=1_000_000, grace=1_000_000, rss_enabled=True,
-                      rss_transport=httpx.MockTransport(external), youtube_captions=captions)
+    return create_app(
+        root,
+        token='test',
+        clock=lambda: clock.tick,
+        wall_clock=lambda: clock.wall,
+        lease=1_000_000,
+        grace=1_000_000,
+        rss_enabled=True,
+        rss_transport=httpx.MockTransport(external),
+        youtube_captions=captions,
+    )
 
 
 def add(client, channel=CHANNEL):
@@ -71,11 +84,11 @@ def eventually(predicate):
         result = predicate()
         if result:
             return result
-        time.sleep(.01)
+        time.sleep(0.01)
     raise AssertionError('Condition did not become true')
 
 
-from tests.support.publications import body_text,loading
+from tests.support.publications import body_text, loading
 
 
 def materials(client):
@@ -83,40 +96,58 @@ def materials(client):
 
 
 def captions_pending(publication):
-    ids={b['media_id'] for b in publication['content'].get('blocks',[]) if b.get('type')=='media' and b.get('role')=='subtitles'}
-    return any(j['operation']=='download_media' and j['object_id'] in ids and j['status'] in ('pending','running','blocked') for j in publication['jobs'])
+    ids = {
+        b['media_id']
+        for b in publication['content'].get('blocks', [])
+        if b.get('type') == 'media' and b.get('role') == 'subtitles'
+    }
+    return any(
+        j['operation'] == 'download_media'
+        and j['object_id'] in ids
+        and j['status'] in ('pending', 'running', 'blocked')
+        for j in publication['jobs']
+    )
 
 
 def heartbeat(client):
-    assert presence(client, 'reader').status_code in (200,201)
+    assert presence(client, 'reader').status_code in (200, 201)
 
 
 def test_block_is_shared_persistent_and_retry_cannot_bypass_it(tmp_path):
     from tests.support.publication_pipeline import publication_root
-    tmp_path=publication_root(tmp_path)
+
+    tmp_path = publication_root(tmp_path)
     clock = Clock()
     captions = Captions(clock, [CaptionsBlocked(), 'После паузы', 'Следующий'])
     with TestClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
         add(client)
         add(client, 'UC' + 'b' * 22)
         heartbeat(client)
+
         def paused():
-            if client.get('/api/v3/youtube').json()['admission']=='paused':
+            if client.get('/api/v3/youtube').json()['admission'] == 'paused':
                 return True
             clock.advance(1)  # Common discovery commits its initial cursor before the next portion.
             return False
+
         eventually(paused)
         item = eventually(lambda: next((m for m in materials(client) if captions_pending(m)), None))
-        retry_at = datetime.fromisoformat(client.get('/api/v3/youtube').json()['retry_at'].replace('Z','+00:00')).timestamp()
+        retry_at = datetime.fromisoformat(
+            client.get('/api/v3/youtube').json()['retry_at'].replace('Z', '+00:00')
+        ).timestamp()
         assert retry_at == captions.calls[0][1] + 900
         client.post('/api/v3/materials/' + item['id'] + '/retry')
-        client.patch('/api/v3/youtube', json={'mode': 'proxy', 'address': 'http://proxy.test:8000', 'password': 'secret'})
+        client.patch(
+            '/api/v3/youtube', json={'mode': 'proxy', 'address': 'http://proxy.test:8000', 'password': 'secret'}
+        )
         add(client, 'https://rss.test/feed')
+
         def independent():
             if any('Независимый текст' in body_text(m) for m in materials(client)):
                 return True
-            clock.tick+=1
+            clock.tick += 1
             return False
+
         eventually(independent)
         assert len(captions.calls) == 1
         clock.advance(1)  # Some wall time passes before restart, independently of polling.
@@ -124,12 +155,12 @@ def test_block_is_shared_persistent_and_retry_cannot_bypass_it(tmp_path):
     with TestClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
         heartbeat(client)
         clock.advance(retry_at - clock.wall - 1)
-        time.sleep(.1)
+        time.sleep(0.1)
         assert len(captions.calls) == 1
-        assert (client.get('/api/v3/youtube').json()['admission']=='paused')
+        assert client.get('/api/v3/youtube').json()['admission'] == 'paused'
         clock.advance(1)
         eventually(lambda: len(captions.calls) == 2 and client.get('/api/v3/youtube').json()['strikes'] == 0)
-        time.sleep(.1)
+        time.sleep(0.1)
         assert len(captions.calls) == 2
         clock.advance(10)
         eventually(lambda: len(captions.calls) == 3)
@@ -140,11 +171,22 @@ def test_proxy_configuration_redacts_preserves_and_clears_secrets(tmp_path):
     captions = Captions(clock, [])
     with TestClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
         assert client.get('/api/v3/youtube').json()['mode'] == 'direct'
-        for bad in ({'mode': 'proxy', 'address': 'socks5://localhost:1'}, {'mode': 'proxy', 'address': 'http://user:secret@proxy.test:1'}, {'password': 123}):
+        for bad in (
+            {'mode': 'proxy', 'address': 'socks5://localhost:1'},
+            {'mode': 'proxy', 'address': 'http://user:secret@proxy.test:1'},
+            {'password': 123},
+        ):
             response = client.patch('/api/v3/youtube', json=bad)
             assert response.status_code == (422 if 'password' in bad else 400)
             assert 'secret' not in response.text
-        response = client.patch('/api/v3/youtube', json={'mode': 'proxy', 'address': 'http://proxy.test:8000', 'credentials':{'action':'replace','username':'private-user','password':'private-password'}})
+        response = client.patch(
+            '/api/v3/youtube',
+            json={
+                'mode': 'proxy',
+                'address': 'http://proxy.test:8000',
+                'credentials': {'action': 'replace', 'username': 'private-user', 'password': 'private-password'},
+            },
+        )
         assert response.status_code == 200
         assert response.json()['has_password']
         assert 'private-' not in response.text
@@ -156,7 +198,7 @@ def test_proxy_configuration_redacts_preserves_and_clears_secrets(tmp_path):
         assert config['mode'] == 'direct' and config['has_password'] and config['has_username']
         client.patch('/api/v3/youtube', json={'mode': 'proxy'})
         assert client.get('/api/v3/youtube').json()['has_password']
-        client.patch('/api/v3/youtube', json={'credentials':{'action':'clear'}})
+        client.patch('/api/v3/youtube', json={'credentials': {'action': 'clear'}})
         assert not client.get('/api/v3/youtube').json()['has_password']
         assert not client.get('/api/v3/youtube').json()['has_username']
         assert 'private-' not in json.dumps(client.get('/api/v3/diagnostics').json())
@@ -167,18 +209,25 @@ def test_closed_browser_and_viewed_material_allow_retry(tmp_path):
     captions = Captions(clock, [CaptionsBlocked(), CaptionsBlocked()])
     with TestClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
         # Isolate pending-caption cancellation from a later automatic rescan.
-        assert client.patch('/api/v3/settings/oko/global', json={'feed_refresh_minutes':1440}).status_code == 200
+        assert client.patch('/api/v3/settings/oko/global', json={'feed_refresh_minutes': 1440}).status_code == 200
         add(client)
         heartbeat(client)
-        item = eventually(lambda: next((m for m in materials(client) if len(captions.calls)==1 and captions_pending(m) and not loading(m)), None))
+        item = eventually(
+            lambda: next(
+                (m for m in materials(client) if len(captions.calls) == 1 and captions_pending(m) and not loading(m)),
+                None,
+            )
+        )
         assert close_presence(client, 'reader').status_code == 409
         clock.advance(900)
-        eventually(lambda: len(captions.calls) == 2 and any(captions_pending(m) and not loading(m) for m in materials(client)))
+        eventually(
+            lambda: len(captions.calls) == 2 and any(captions_pending(m) and not loading(m) for m in materials(client))
+        )
         assert client.get('/api/v3/status').json()['work_allowed'] is True
-        client.put('/api/v3/power',json={'enabled':False})
+        client.put('/api/v3/power', json={'enabled': False})
         client.post('/api/v3/materials/' + item['id'] + '/viewed')
-        assert client.put('/api/v3/power',json={'enabled':True}).status_code == 200
+        assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
         clock.advance(1800)
         eventually(lambda: len(captions.calls) >= 3)
-        assert client.get('/api/v3/publication/'+item['id']).status_code==200
+        assert client.get('/api/v3/publication/' + item['id']).status_code == 200
         assert read_all_cards(client, '/api/v3/cards') == []

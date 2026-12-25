@@ -1,4 +1,5 @@
 """Local resource state and durable files; no Job or adapter invocation."""
+
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
@@ -12,8 +13,10 @@ class MediaRepository(Protocol):
     def owner(self, identity: str, /) -> str | None: ...
     def begin(self, identity: str, attempt: str, revalidate: bool) -> MediaDownload | None: ...
     def stage(self, identity: str, download: MediaDownload, actual: MediaReference) -> StagedMedia: ...
-    def accept(self, identity: str, download: MediaDownload, actual: MediaReference, staged: StagedMedia, /) -> bool: ...
-    def failed(self, identity: str, issue: AdapterIssue, /) -> tuple[str,str] | None: ...
+    def accept(
+        self, identity: str, download: MediaDownload, actual: MediaReference, staged: StagedMedia, /
+    ) -> bool: ...
+    def failed(self, identity: str, issue: AdapterIssue, /) -> tuple[str, str] | None: ...
     def release(self, download: MediaDownload) -> None: ...
     def cleanup(self) -> None: ...
     def retired_file_cleaned(self, key: str | None) -> bool: ...
@@ -21,8 +24,9 @@ class MediaRepository(Protocol):
 
 
 class MediaService:
-    def __init__(self, *, access: Callable[[], AbstractContextManager[Any]],
-                 repository: Callable[[], MediaRepository]) -> None:
+    def __init__(
+        self, *, access: Callable[[], AbstractContextManager[Any]], repository: Callable[[], MediaRepository]
+    ) -> None:
         self._access, self._repository = access, repository
 
     @repository_access
@@ -31,18 +35,18 @@ class MediaService:
 
     @repository_access
     def begin(self, identity: str, attempt: str, revalidate: bool) -> MediaDownload | None:
-        return self._repository().begin(identity,attempt,revalidate)
+        return self._repository().begin(identity, attempt, revalidate)
 
     def stage(self, identity: str, download: MediaDownload, actual: MediaReference) -> StagedMedia:
-        return self._repository().stage(identity,download,actual)
+        return self._repository().stage(identity, download, actual)
 
     @repository_access
     def accept(self, identity: str, download: MediaDownload, actual: MediaReference, staged: StagedMedia) -> None:
-        self._repository().accept(identity,download,actual,staged)
+        self._repository().accept(identity, download, actual, staged)
 
     @repository_access
-    def failed(self, identity: str, issue: AdapterIssue) -> tuple[str,str] | None:
-        return self._repository().failed(identity,issue)
+    def failed(self, identity: str, issue: AdapterIssue) -> tuple[str, str] | None:
+        return self._repository().failed(identity, issue)
 
     def release(self, download: MediaDownload) -> None:
         self._repository().release(download)
@@ -55,4 +59,4 @@ class MediaService:
 
     @repository_access
     def current(self, identity: str, download: MediaDownload) -> bool:
-        return self._repository().current(identity,download)
+        return self._repository().current(identity, download)

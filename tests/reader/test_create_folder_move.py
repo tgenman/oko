@@ -1,4 +1,5 @@
 """Create a destination and move its feed in one public command."""
+
 import json
 from pathlib import Path
 
@@ -17,10 +18,14 @@ def test_create_and_move_preserves_identity_content_settings_and_survives_restar
         before = client.get('/api/v3/subscriptions').json()
         alpha, beta = before['feeds']
         client.patch('/api/v3/settings/feed/' + alpha['id'], json={'prompt_filters': 'Keep this'})
-        response = client.patch('/api/v3/feeds/' + alpha['id'], json={'new_folder': '  Cosmos  '}, headers={'X-Oko-Action': 'create-move'})
+        response = client.patch(
+            '/api/v3/feeds/' + alpha['id'], json={'new_folder': '  Cosmos  '}, headers={'X-Oko-Action': 'create-move'}
+        )
         assert response.status_code == 200, response.text
         spec = json.loads((Path(__file__).resolve().parents[2] / 'oko/reader/generated/openapi.json').read_text())
-        schema = spec['paths']['/api/v3/feeds/{identity}']['patch']['responses']['200']['content']['application/json']['schema']
+        schema = spec['paths']['/api/v3/feeds/{identity}']['patch']['responses']['200']['content']['application/json'][
+            'schema'
+        ]
         Draft202012Validator(dict(schema, components=spec['components'])).validate(response.json())
         after = client.get('/api/v3/subscriptions').json()
         new = next(f for f in after['folders'] if f['title'] == 'Cosmos')
@@ -40,9 +45,14 @@ def test_invalid_create_move_never_leaves_an_empty_folder_or_moves_a_feed(tmp_pa
     with TestClient(create_app(tmp_path, token='test-token'), headers=HEADERS) as client:
         before = client.get('/api/v3/subscriptions').json()
         feed = before['feeds'][0]
-        for body, status in [({'new_folder': ''}, 422), ({'new_folder': '   '}, 422), ({'new_folder': None}, 422),
-                             ({'new_folder': 'x' * 201}, 422), ({'new_folder': ' Old '}, 400),
-                             ({'new_folder': 'New', 'folder_id': feed['folder_id']}, 400)]:
+        for body, status in [
+            ({'new_folder': ''}, 422),
+            ({'new_folder': '   '}, 422),
+            ({'new_folder': None}, 422),
+            ({'new_folder': 'x' * 201}, 422),
+            ({'new_folder': ' Old '}, 400),
+            ({'new_folder': 'New', 'folder_id': feed['folder_id']}, 400),
+        ]:
             response = client.patch('/api/v3/feeds/' + feed['id'], json=body)
             assert response.status_code == status, response.text
             assert client.get('/api/v3/subscriptions').json() == before

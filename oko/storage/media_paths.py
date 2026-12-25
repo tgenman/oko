@@ -1,4 +1,5 @@
 """Resolve persisted media keys only within the library's managed root."""
+
 from pathlib import Path
 
 

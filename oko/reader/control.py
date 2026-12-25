@@ -1,4 +1,5 @@
 """Private loopback control using the reader's verified TLS identity."""
+
 import http.client
 import json
 from pathlib import Path
@@ -31,13 +32,17 @@ def status(metadata: dict[str, Any], *, timeout: float = 3, ca_file: Path | None
     try:
         # Keep the service bearer restricted to the local Host boundary. TLS SNI
         # and certificate verification still use the configured public hostname.
-        connection.request('GET', '/api/v3/status', headers={
-            'Host': f'127.0.0.1:{port}', 'Authorization': 'Bearer ' + metadata['token']})
+        connection.request(
+            'GET',
+            '/api/v3/status',
+            headers={'Host': f'127.0.0.1:{port}', 'Authorization': 'Bearer ' + metadata['token']},
+        )
         response = connection.getresponse()
         if response.status != 200:
             raise OSError(f'Control returned HTTP {response.status}')
         value = json.loads(response.read())
-        if not isinstance(value, dict): raise ValueError('Invalid control status')
+        if not isinstance(value, dict):
+            raise ValueError('Invalid control status')
         return value
     finally:
         connection.close()
@@ -45,6 +50,7 @@ def status(metadata: dict[str, Any], *, timeout: float = 3, ca_file: Path | None
 
 def main() -> None:
     import argparse
+
     parser = argparse.ArgumentParser()
     parser.add_argument('--data', type=Path, default=Path('/data'))
     args = parser.parse_args()

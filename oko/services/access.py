@@ -1,4 +1,5 @@
 """Synchronize non-suspending access to repositories without owning a transaction."""
+
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from functools import wraps
@@ -19,4 +20,5 @@ def repository_access(call: Callable[Concatenate[Owner, P], T]) -> Callable[Conc
     def protected(owner: Owner, /, *args: P.args, **kwargs: P.kwargs) -> T:
         with owner._access():
             return call(owner, *args, **kwargs)
+
     return protected

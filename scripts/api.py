@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate/bundle the canonical contract or serve a reader-free local viewer."""
+
 import argparse
 import json
 from pathlib import Path
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def validate_examples(document: dict) -> None:
     """Require runnable literal examples before bundling or generating libraries."""
+
     def check(schema: dict, examples: object, location: str) -> None:
         if not isinstance(examples, list) or not examples:
             raise ValueError(f'Missing examples: {location}')
@@ -25,7 +27,9 @@ def validate_examples(document: dict) -> None:
                 validator.validate(value)
             except ValidationError as error:
                 path = '/'.join(str(segment) for segment in error.absolute_path) or '$'
-                raise ValueError(f'Invalid example: {location}, example {index}, path {path} ({error.validator})') from None
+                raise ValueError(
+                    f'Invalid example: {location}, example {index}, path {path} ({error.validator})'
+                ) from None
 
     for name, schema in document.get('components', {}).get('schemas', {}).items():
         pointer = name.replace('~', '~0').replace('/', '~1')
@@ -52,6 +56,7 @@ def validate_examples(document: dict) -> None:
 
 def contract(path: Path = ROOT / 'api/openapi.yaml') -> dict:
     document = yaml.load(path.read_text(), Loader=getattr(yaml, 'CSafeLoader', yaml.SafeLoader))
+
     def local_references(value):
         if isinstance(value, dict):
             for keyword in ('$ref', '$dynamicRef', '$recursiveRef'):
@@ -72,6 +77,7 @@ def contract(path: Path = ROOT / 'api/openapi.yaml') -> dict:
         elif isinstance(value, list):
             for child in value:
                 local_references(child)
+
     local_references(document)
     validate(document)
     identities = []
@@ -85,7 +91,11 @@ def contract(path: Path = ROOT / 'api/openapi.yaml') -> dict:
             for status, response in operation['responses'].items():
                 for media, content in response.get('content', {}).items():
                     schema = content['schema']
-                    if schema.get('type') == 'object' and not schema.get('properties') and not schema.get('additionalProperties'):
+                    if (
+                        schema.get('type') == 'object'
+                        and not schema.get('properties')
+                        and not schema.get('additionalProperties')
+                    ):
                         raise ValueError(f'Unspecified response: {method} {route} {status} {media}')
     if len(set(identities)) != len(identities):
         raise ValueError('Duplicate operationId')
@@ -110,10 +120,11 @@ def main() -> None:
         else:
             print(data, end='')
     elif args.command == 'validate':
-        print(f"Valid OpenAPI {document['openapi']}: {len(document['paths'])} routes")
+        print(f'Valid OpenAPI {document["openapi"]}: {len(document["paths"])} routes')
     else:
         sys.path.insert(0, str(ROOT))
         from api.viewer import serve
+
         serve(document, args.assets, args.port)
 
 

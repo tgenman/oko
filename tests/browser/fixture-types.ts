@@ -5,15 +5,73 @@ import type {Status, Subscriptions, EffectiveSettings, History} from './scenario
 // Keep those payloads unknown at the transport boundary; successful snapshots
 // are additionally checked against the exported OpenAPI schemas at delivery.
 export type FixtureMaterial = Wire.PublicationResponse;
-export interface FixtureReply<T = unknown> {body?: T; status?: number; next?: [string, FixtureReply][]; base64?: string; mime?: string;}
-type NativeReply<P extends string> = P extends 'feeds/verify' ? Wire.FeedVerification : P extends 'feeds' ? Wire.SubscriptionFeed : P extends 'client-sessions' ? Wire.ClientSession : P extends 'cards' ? Wire.CardPage : P extends 'reading-composition' ? Wire.ReadingComposition : P extends 'youtube' ? Wire.YouTubeState : P extends 'subscriptions' ? Wire.SubscriptionCatalog : P extends 'settings/feed-refresh' ? Wire.EffectiveFeedRefreshMinutes : P extends 'settings/telegram-http' ? Wire.EffectiveTelegramHttpRps : P extends 'settings/retries' ? Wire.RetrySettings : P extends `settings/${string}` ? Wire.EffectiveSettingsSnapshot : P extends `publication/${string}` ? Wire.PublicationResponse : P extends 'status' ? Wire.StatusSummary : P extends 'status/details' ? Wire.RuntimeStatus : P extends 'diagnostics' ? Wire.DiagnosticJournal : P extends 'processors/codex' ? Wire.CodexProcessorState : P extends 'processors/llamacpp' ? Wire.LocalProcessorState : P extends `feeds/${string}/history` ? Wire.FeedHistoryState : unknown;
+export interface FixtureReply<T = unknown> {
+  body?: T;
+  status?: number;
+  next?: [string, FixtureReply][];
+  base64?: string;
+  mime?: string;
+}
+type NativeReply<P extends string> = P extends 'feeds/verify'
+  ? Wire.FeedVerification
+  : P extends 'feeds'
+    ? Wire.SubscriptionFeed
+    : P extends 'client-sessions'
+      ? Wire.ClientSession
+      : P extends 'cards'
+        ? Wire.CardPage
+        : P extends 'reading-composition'
+          ? Wire.ReadingComposition
+          : P extends 'youtube'
+            ? Wire.YouTubeState
+            : P extends 'subscriptions'
+              ? Wire.SubscriptionCatalog
+              : P extends 'settings/feed-refresh'
+                ? Wire.EffectiveFeedRefreshMinutes
+                : P extends 'settings/telegram-http'
+                  ? Wire.EffectiveTelegramHttpRps
+                  : P extends 'settings/retries'
+                    ? Wire.RetrySettings
+                    : P extends `settings/${string}`
+                      ? Wire.EffectiveSettingsSnapshot
+                      : P extends `publication/${string}`
+                        ? Wire.PublicationResponse
+                        : P extends 'status'
+                          ? Wire.StatusSummary
+                          : P extends 'status/details'
+                            ? Wire.RuntimeStatus
+                            : P extends 'diagnostics'
+                              ? Wire.DiagnosticJournal
+                              : P extends 'processors/codex'
+                                ? Wire.CodexProcessorState
+                                : P extends 'processors/llamacpp'
+                                  ? Wire.LocalProcessorState
+                                  : P extends `feeds/${string}/history`
+                                    ? Wire.FeedHistoryState
+                                    : unknown;
 export type ApiReply<P extends string> = NativeReply<P extends `v3/${infer Route}` ? Route : P>;
-type Snapshot<P extends string> = P extends '/api/v3/cards' | `/api/v3/cards?${string}` ? Wire.CardPage : P extends '/api/v3/navigation' ? Wire.NavigationResponse : P extends `/api/v3/publication/${string}` ? Wire.PublicationResponse : P extends '/api/v3/status' ? Status : P extends '/api/v3/subscriptions' ? Subscriptions : P extends `${string}/history` ? History : P extends `/api/v3/settings/${string}` ? EffectiveSettings : unknown;
-export interface ReplyMap extends Map<string, FixtureReply> {get<P extends string>(path: P): FixtureReply<Snapshot<P>> | undefined;}
+type Snapshot<P extends string> = P extends '/api/v3/cards' | `/api/v3/cards?${string}`
+  ? Wire.CardPage
+  : P extends '/api/v3/navigation'
+    ? Wire.NavigationResponse
+    : P extends `/api/v3/publication/${string}`
+      ? Wire.PublicationResponse
+      : P extends '/api/v3/status'
+        ? Status
+        : P extends '/api/v3/subscriptions'
+          ? Subscriptions
+          : P extends `${string}/history`
+            ? History
+            : P extends `/api/v3/settings/${string}`
+              ? EffectiveSettings
+              : unknown;
+export interface ReplyMap extends Map<string, FixtureReply> {
+  get<P extends string>(path: P): FixtureReply<Snapshot<P>> | undefined;
+}
 export interface ReaderTransport {
   replies: ReplyMap;
   held: Map<string, boolean>;
-  pending: Map<string, (value: Response | Promise<Response>)=>void>;
+  pending: Map<string, (value: Response | Promise<Response>) => void>;
   aliases: Map<string, string>;
   native: Set<string>;
   requests: {url: string; method: string; body: Record<string, unknown> | null}[];
@@ -25,11 +83,25 @@ declare global {
   var testVideo: HTMLVideoElement;
   interface Window {
     readerTransport: ReaderTransport;
-    readingFixtureReply(url:string,method:string,body:unknown,status:number):unknown;
+    readingFixtureReply(url: string, method: string, body: unknown, status: number): unknown;
     browserResources: typeof browserResources;
     testVideo: HTMLVideoElement;
-    readerFixtures: {history(values: Partial<History & {feed_id: string}>): History & {feed_id?: string}; navigationFeed(values: Pick<Wire.NavigationEntry, 'id' | 'title'> & Partial<Wire.NavigationEntry>): Wire.NavigationEntry; cardPage(items: Wire.CardListItem[]): Wire.CardPage; cardWindows(items: Wire.CardListItem[]): void};
-    validateReaderReply(url: string, method: string, status: number, body: unknown, alias?: string, record?: boolean): Promise<void>;
+    readerFixtures: {
+      history(values: Partial<History & {feed_id: string}>): History & {feed_id?: string};
+      navigationFeed(
+        values: Pick<Wire.NavigationEntry, 'id' | 'title'> & Partial<Wire.NavigationEntry>,
+      ): Wire.NavigationEntry;
+      cardPage(items: Wire.CardListItem[]): Wire.CardPage;
+      cardWindows(items: Wire.CardListItem[]): void;
+    };
+    validateReaderReply(
+      url: string,
+      method: string,
+      status: number,
+      body: unknown,
+      alias?: string,
+      record?: boolean,
+    ): Promise<void>;
     releaseOldMenu(): void;
     interruptedCatalogReply(value: Response): void;
     lateYouTubeReply(value: Response): void;

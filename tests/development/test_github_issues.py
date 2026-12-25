@@ -1,4 +1,5 @@
 """Issue export through its CLI, with temporary Git repositories and API snapshots."""
+
 import json
 from pathlib import Path
 import subprocess
@@ -28,16 +29,17 @@ def repository(tmp_path):
 
 
 def run(root, *args):
-    return subprocess.run([sys.executable, str(CLI), *map(str, args)], cwd=root,
-                          capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(CLI), *map(str, args)], cwd=root, capture_output=True, text=True)
 
 
 def ticket(feature, name='01-first.md', text=None):
-    value = text or ('# First task\n\nStatus: ready-for-agent\nBlocked by: Нет\n\n'
-                     '[Specification](../spec.md)\n\n'
-                     '- [ ] **C01.01** Boolean remains strict.\n'
-                     '  Multiline requirement stays here.\n'
-                     '- [ ] Requirement without a numbered ID.\n')
+    value = text or (
+        '# First task\n\nStatus: ready-for-agent\nBlocked by: Нет\n\n'
+        '[Specification](../spec.md)\n\n'
+        '- [ ] **C01.01** Boolean remains strict.\n'
+        '  Multiline requirement stays here.\n'
+        '- [ ] Requirement without a numbered ID.\n'
+    )
     (feature / 'issues' / name).write_text(value)
     return value
 
@@ -55,20 +57,27 @@ def test_plan_preserves_entire_requirements_and_pins_context_to_commit(tmp_path)
     assert original.split('- [ ]', 1)[1] in issue['body']
     assert issue['criteria'] == ['C01.01']
     assert issue['checklist_count'] == 2
-    assert f'https://github.com/example/reader/blob/{git(root, "rev-parse", "HEAD")}/.scratch/migrate/spec.md' in issue['body']
+    assert (
+        f'https://github.com/example/reader/blob/{git(root, "rev-parse", "HEAD")}/.scratch/migrate/spec.md'
+        in issue['body']
+    )
     assert (feature / 'issues/01-first.md').read_text() == original
 
 
 def snapshot(tmp_path, issues, **changes):
     path = tmp_path / 'remote.json'
-    path.write_text(json.dumps({'repository': 'example/reader', 'complete': True,
-                                'issues': issues, **changes}))
+    path.write_text(json.dumps({'repository': 'example/reader', 'complete': True, 'issues': issues, **changes}))
     return path
 
 
 def remote_issue(number, arguments):
-    return {'number': number, 'html_url': f'https://github.com/example/reader/issues/{number}',
-            'title': arguments['title'], 'body': arguments['body'], 'state': 'open'}
+    return {
+        'number': number,
+        'html_url': f'https://github.com/example/reader/issues/{number}',
+        'title': arguments['title'],
+        'body': arguments['body'],
+        'state': 'open',
+    }
 
 
 def actions(root, plan, remote, tmp_path):
@@ -116,10 +125,12 @@ def test_lost_creation_reply_is_recovered_without_duplicate_and_every_body_is_re
 
 def test_markdown_examples_stay_verbatim_while_reference_links_are_published(tmp_path):
     root, feature = repository(tmp_path)
-    original = ('# Markdown task\n\n[Spec](../spec.md "Approved spec")\n\n'
-                '`[example](../not-a-real-file.md)`\n\n'
-                '```md\n[example](../also-not-a-file.md)\n```\n\n'
-                '[ref]: ../spec.md\n\n- [ ] Preserve every example.\n')
+    original = (
+        '# Markdown task\n\n[Spec](../spec.md "Approved spec")\n\n'
+        '`[example](../not-a-real-file.md)`\n\n'
+        '```md\n[example](../also-not-a-file.md)\n```\n\n'
+        '[ref]: ../spec.md\n\n- [ ] Preserve every example.\n'
+    )
     ticket(feature, text=original)
     output = tmp_path / 'plan.json'
     result = run(root, 'plan', feature, '--repo', 'example/reader', '--output', output)
@@ -132,8 +143,18 @@ def test_markdown_examples_stay_verbatim_while_reference_links_are_published(tmp
     assert ' "Approved spec")' in body
 
 
-@pytest.mark.parametrize('problem', ['duplicate_marker', 'human_checked', 'lost_requirement',
-                                    'title_collision', 'incomplete', 'other_repo', 'malformed_body'])
+@pytest.mark.parametrize(
+    'problem',
+    [
+        'duplicate_marker',
+        'human_checked',
+        'lost_requirement',
+        'title_collision',
+        'incomplete',
+        'other_repo',
+        'malformed_body',
+    ],
+)
 def test_conflicts_stop_before_writes_and_cannot_produce_a_verification_receipt(tmp_path, problem):
     root, feature = repository(tmp_path)
     ticket(feature)
@@ -142,13 +163,20 @@ def test_conflicts_stop_before_writes_and_cannot_produce_a_verification_receipt(
     initial = actions(root, prepared, snapshot(tmp_path, []), tmp_path)
     remote = [remote_issue(9, initial['actions'][0]['arguments'])]
     changes = {}
-    if problem == 'duplicate_marker': remote.append(remote_issue(10, initial['actions'][0]['arguments']))
-    if problem == 'human_checked': remote[0]['body'] = remote[0]['body'].replace('- [ ]', '- [x]', 1)
-    if problem == 'lost_requirement': remote[0]['body'] = remote[0]['body'].replace('  Multiline requirement stays here.\n', '')
-    if problem == 'title_collision': remote[0]['body'] = 'An unrelated issue with the same title.'
-    if problem == 'incomplete': changes['complete'] = False
-    if problem == 'other_repo': changes['repository'] = 'someone/else'
-    if problem == 'malformed_body': remote[0]['body'] = False
+    if problem == 'duplicate_marker':
+        remote.append(remote_issue(10, initial['actions'][0]['arguments']))
+    if problem == 'human_checked':
+        remote[0]['body'] = remote[0]['body'].replace('- [ ]', '- [x]', 1)
+    if problem == 'lost_requirement':
+        remote[0]['body'] = remote[0]['body'].replace('  Multiline requirement stays here.\n', '')
+    if problem == 'title_collision':
+        remote[0]['body'] = 'An unrelated issue with the same title.'
+    if problem == 'incomplete':
+        changes['complete'] = False
+    if problem == 'other_repo':
+        changes['repository'] = 'someone/else'
+    if problem == 'malformed_body':
+        remote[0]['body'] = False
     remote_path = snapshot(tmp_path, remote, **changes)
     for command in ('reconcile', 'verify'):
         output = tmp_path / (command + '-blocked.json')
@@ -159,7 +187,10 @@ def test_conflicts_stop_before_writes_and_cannot_produce_a_verification_receipt(
 
 def test_existing_local_github_binding_is_never_replaced_by_a_new_issue(tmp_path):
     root, feature = repository(tmp_path)
-    ticket(feature, text='# Bound task\n\nGitHub: https://github.com/example/reader/issues/7\n\n- [ ] Keep this requirement.\n')
+    ticket(
+        feature,
+        text='# Bound task\n\nGitHub: https://github.com/example/reader/issues/7\n\n- [ ] Keep this requirement.\n',
+    )
     output = tmp_path / 'plan.json'
     assert run(root, 'plan', feature, '--repo', 'example/reader', '--output', output).returncode == 0
     result = run(root, 'reconcile', output, '--remote', snapshot(tmp_path, []), '--output', tmp_path / 'actions.json')
@@ -183,12 +214,19 @@ def test_modified_plan_is_rejected_instead_of_dropping_criteria(tmp_path):
 def execute_search_call(tmp_path, source, response):
     """Execute emitted orchestration code with only a synthetic connector."""
     import os
-    harness = tmp_path/'search.cjs'
-    harness.write_text("const calls=[], output=[], saved=new Map();\n"+
-        "const tools={mcp__codex_apps__github_search_issues:async args=>{calls.push(args);return "+json.dumps(response)+";}};\n"+
-        "const store=(key,value)=>saved.set(key,value);const text=value=>output.push(value);\n"+
-        "(async()=>{\n"+source+"\nprocess.stdout.write(JSON.stringify({calls,output,saved:[...saved.values()]}));\n"+
-        "})().catch(error=>{console.error(error);process.exitCode=1;});\n")
-    result=subprocess.run([os.environ.get('OKO_NODE','node'),str(harness)],text=True,capture_output=True)
-    assert result.returncode==0,result.stderr
+
+    harness = tmp_path / 'search.cjs'
+    harness.write_text(
+        'const calls=[], output=[], saved=new Map();\n'
+        + 'const tools={mcp__codex_apps__github_search_issues:async args=>{calls.push(args);return '
+        + json.dumps(response)
+        + ';}};\n'
+        + 'const store=(key,value)=>saved.set(key,value);const text=value=>output.push(value);\n'
+        + '(async()=>{\n'
+        + source
+        + '\nprocess.stdout.write(JSON.stringify({calls,output,saved:[...saved.values()]}));\n'
+        + '})().catch(error=>{console.error(error);process.exitCode=1;});\n'
+    )
+    result = subprocess.run([os.environ.get('OKO_NODE', 'node'), str(harness)], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)

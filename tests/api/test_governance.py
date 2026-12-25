@@ -1,4 +1,5 @@
 """API validation and generated libraries from exact Git-index inputs."""
+
 import json
 import os
 import re
@@ -15,16 +16,24 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def run(*args, cwd=ROOT):
-    return subprocess.run(args, cwd=cwd, env={**os.environ, 'OKO_PYTHON': sys.executable},
-                          capture_output=True, text=True)
+    return subprocess.run(
+        args, cwd=cwd, env={**os.environ, 'OKO_PYTHON': sys.executable}, capture_output=True, text=True
+    )
 
 
 def probe():
-    return {'type': 'object', 'required': ['value'], 'properties': {'value': {'type': 'string'}, 'title': {'type': 'string'}}, 'additionalProperties': False, 'examples': [{'value': 'fixture'}]}
+    return {
+        'type': 'object',
+        'required': ['value'],
+        'properties': {'value': {'type': 'string'}, 'title': {'type': 'string'}},
+        'additionalProperties': False,
+        'examples': [{'value': 'fixture'}],
+    }
 
 
 def documents(tmp_path):
     from tests.support.build_tools import api_document
+
     value = api_document()
     value['components']['schemas']['GovernanceProbe'] = probe()
     spec, baseline = tmp_path / 'spec.json', tmp_path / 'baseline.json'
@@ -33,13 +42,14 @@ def documents(tmp_path):
     return value, spec, baseline
 
 
-
 def test_missing_and_dynamic_remote_references_fail_before_validation(tmp_path):
     value, spec, _ = documents(tmp_path)
     schema = value['components']['schemas']['GovernanceProbe']['properties']['value']
-    for reference in [{'$ref': '#/components/schemas/Absent'},
-                      {'$ref': 'https://example.invalid/private'},
-                      {'$dynamicRef': 'https://example.invalid/private'}]:
+    for reference in [
+        {'$ref': '#/components/schemas/Absent'},
+        {'$ref': 'https://example.invalid/private'},
+        {'$dynamicRef': 'https://example.invalid/private'},
+    ]:
         schema.clear()
         schema.update(reference)
         spec.write_text(json.dumps(value))
@@ -49,6 +59,7 @@ def test_missing_and_dynamic_remote_references_fail_before_validation(tmp_path):
 
 def test_staged_codegen_rejects_index_drift_and_ignores_unstaged_drift(tmp_path):
     from tests.support.build_tools import api_repository
+
     api_repository(tmp_path)
     fixture = yaml.safe_load((tmp_path / 'api/openapi.yaml').read_text())
     fixture['components']['schemas']['GovernanceProbe'] = probe()
@@ -59,8 +70,36 @@ def test_staged_codegen_rejects_index_drift_and_ignores_unstaged_drift(tmp_path)
     # Commit an invalid predecessor so both later staged versions are changes.
     source.write_text('// predecessor to repair\n')
     assert run('git', 'init', '-q', cwd=tmp_path).returncode == 0
-    assert run('git', 'add', 'api', 'scripts', 'frontend', 'oko', 'package.json', 'package-lock.json', 'pyproject.toml', 'uv.lock', cwd=tmp_path).returncode == 0
-    assert run('git', '-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture', cwd=tmp_path).returncode == 0
+    assert (
+        run(
+            'git',
+            'add',
+            'api',
+            'scripts',
+            'frontend',
+            'oko',
+            'package.json',
+            'package-lock.json',
+            'pyproject.toml',
+            'uv.lock',
+            cwd=tmp_path,
+        ).returncode
+        == 0
+    )
+    assert (
+        run(
+            'git',
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.test',
+            'commit',
+            '-qm',
+            'fixture',
+            cwd=tmp_path,
+        ).returncode
+        == 0
+    )
     source.write_text(valid + '// staged drift\n')
     assert run('git', 'add', str(source), cwd=tmp_path).returncode == 0
     source.write_text(valid)
@@ -81,14 +120,17 @@ def test_canonical_examples_pass_the_early_cli():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize('fault,location', [
-    ('missing_schema', 'schema GovernanceProbe'),
-    ('invalid_schema', 'schema GovernanceProbe'),
-    ('invalid_format', 'schema GovernanceProbe'),
-    ('missing_response', 'GET /api/probe response 200 application/json'),
-    ('invalid_response', 'GET /api/probe response 200 application/json'),
-    ('invalid_named_response', 'GET /api/probe response 200 application/json'),
-])
+@pytest.mark.parametrize(
+    'fault,location',
+    [
+        ('missing_schema', 'schema GovernanceProbe'),
+        ('invalid_schema', 'schema GovernanceProbe'),
+        ('invalid_format', 'schema GovernanceProbe'),
+        ('missing_response', 'GET /api/probe response 200 application/json'),
+        ('invalid_response', 'GET /api/probe response 200 application/json'),
+        ('invalid_named_response', 'GET /api/probe response 200 application/json'),
+    ],
+)
 def test_contract_rejects_bad_examples(tmp_path, fault, location):
     value, spec, _ = documents(tmp_path)
     schema = value['components']['schemas']['GovernanceProbe']
@@ -127,7 +169,9 @@ def test_cli_validation_failure_preserves_output_and_reports_error(tmp_path, com
 
 def test_cli_reference_failure_reports_error(tmp_path):
     value, spec, _ = documents(tmp_path)
-    value['components']['schemas']['GovernanceProbe']['properties']['value'] = {'$ref':'https://example.invalid/private'}
+    value['components']['schemas']['GovernanceProbe']['properties']['value'] = {
+        '$ref': 'https://example.invalid/private'
+    }
     spec.write_text(json.dumps(value))
     result = run(sys.executable, str(ROOT / 'scripts/api.py'), 'validate', '--spec', str(spec))
     assert result.returncode != 0
@@ -143,13 +187,23 @@ def test_false_null_and_named_response_examples_and_binary_exception(tmp_path):
         'schema': {'$ref': '#/components/schemas/Nullable'},
         'example': None,
     }
-    responses['201'] = {'description': 'named samples', 'content': {'application/json': {
-        'schema': {'$ref': '#/components/schemas/Nullable'},
-        'examples': {'null': {'value': None}, 'false': {'value': False}},
-    }}}
-    responses['202'] = {'description': 'binary', 'content': {'application/octet-stream': {
-        'schema': {'type': 'string', 'format': 'binary'},
-    }}}
+    responses['201'] = {
+        'description': 'named samples',
+        'content': {
+            'application/json': {
+                'schema': {'$ref': '#/components/schemas/Nullable'},
+                'examples': {'null': {'value': None}, 'false': {'value': False}},
+            }
+        },
+    }
+    responses['202'] = {
+        'description': 'binary',
+        'content': {
+            'application/octet-stream': {
+                'schema': {'type': 'string', 'format': 'binary'},
+            }
+        },
+    }
     spec.write_text(json.dumps(value))
     result = run(sys.executable, str(ROOT / 'scripts/api.py'), 'bundle', '--spec', str(spec))
     assert result.returncode == 0, result.stderr
@@ -159,6 +213,7 @@ def test_false_null_and_named_response_examples_and_binary_exception(tmp_path):
 @pytest.mark.parametrize('command', ['generate', 'check'])
 def test_sdk_commands_reject_missing_examples_without_rewriting_libraries(tmp_path, command):
     from tests.support.build_tools import api_repository
+
     api_repository(tmp_path)
     for directory in ['frontend/src/api/generated', 'oko/reader/generated']:
         target = tmp_path / directory

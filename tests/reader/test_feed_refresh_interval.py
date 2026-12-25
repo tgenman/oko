@@ -1,4 +1,5 @@
 """Automatic collection observed through HTTP commands and a synthetic source."""
+
 import threading
 import time
 
@@ -31,12 +32,14 @@ class CollectionProbe:
 
     def unchanged(self, count):
         with self.condition:
-            assert not self.condition.wait_for(lambda: len(self.rounds) != count, timeout=.12), self.rounds
+            assert not self.condition.wait_for(lambda: len(self.rounds) != count, timeout=0.12), self.rounds
 
 
 def test_default_automatic_interval_and_manual_collection_do_not_shift_timer(tmp_path):
     clock, source = Clock(), CollectionProbe()
-    with TestClient(create_app(tmp_path, token='test', api_only=True, source=source, clock=clock), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, source=source, clock=clock), headers=HEADERS
+    ) as client:
         source.reached(1)  # Existing initial collection.
         clock.now = 999  # 899 seconds after startup.
         source.unchanged(1)
@@ -54,7 +57,9 @@ def test_default_automatic_interval_and_manual_collection_do_not_shift_timer(tmp
 
 def test_interval_changes_recalculate_from_last_automatic_round(tmp_path):
     clock, source = Clock(), CollectionProbe()
-    with TestClient(create_app(tmp_path, token='test', api_only=True, source=source, clock=clock), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, source=source, clock=clock), headers=HEADERS
+    ) as client:
         path = '/api/v3/settings/oko/global'
         source.reached(1)
         clock.now = 700

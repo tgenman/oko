@@ -1,6 +1,7 @@
 from tests.support.storage_action import storage_action
 from tests.support.subscription_action import subscription_action
-from tests.support.publications import summary,filter_result,filter_state
+from tests.support.publications import summary, filter_result, filter_state
+
 """Worker invariants on PostgreSQL: accepted output, restart and late completion."""
 from tests.support.cards import read_all_cards
 import asyncio
@@ -21,25 +22,57 @@ def test_codex_choice_changes_only_future_work_on_postgres(postgres_url, tmp_pat
 
     class Models(CodexService):
         async def catalog(self):
-            return [dict(model=name, display_name=name, default=index == 0,
-                         reasoning_efforts=['low', 'high'], default_reasoning_effort='low', fast_supported=True)
-                    for index, name in enumerate(('test-small', 'test-large'))]
+            return [
+                dict(
+                    model=name,
+                    display_name=name,
+                    default=index == 0,
+                    reasoning_efforts=['low', 'high'],
+                    default_reasoning_effort='low',
+                    fast_supported=True,
+                )
+                for index, name in enumerate(('test-small', 'test-large'))
+            ]
+
         async def complete(self, prompt, schema, directory, choice):
             self.inputs.append(choice.model)
             source = json.loads(prompt.split('\n', 1)[1])['sources'][0]
-            return json.dumps({'points': [{'text': choice.model, 'sources': [{'id': source['id'], 'url': source['url']}]}]})
+            return json.dumps(
+                {'points': [{'text': choice.model, 'sources': [{'id': source['id'], 'url': source['url']}]}]}
+            )
+
     def configuration(model, effort='low', fast=False):
         return {kind: dict(model=model, reasoning_effort=effort, fast=fast) for kind in ('filter', 'theses')}
+
     service = Models()
-    with TestClient(create_app(tmp_path, token='test', api_only=True, database_url=postgres_url,
-                              source=SyntheticSource(), codex_client=service), headers=HEADERS) as client:
-        assert client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''}).status_code == 200
+    with TestClient(
+        create_app(
+            tmp_path,
+            token='test',
+            api_only=True,
+            database_url=postgres_url,
+            source=SyntheticSource(),
+            codex_client=service,
+        ),
+        headers=HEADERS,
+    ) as client:
+        assert (
+            client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''}).status_code == 200
+        )
         assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
         item = wait_cards(client, 3)[0]['id']
         assert client.put('/api/v3/processors/codex', json=configuration('test-small')).status_code == 200
         assert client.patch('/api/v3/feeds/fixture', json={'public_ai': True}).status_code == 200
-        assert client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True}).status_code == 200
-        wait_for(client, lambda: all(summary(client.get('/api/v3/publication/'+card['id']).json()) for card in read_all_cards(client, '/api/v3/cards')))
+        assert (
+            client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True}).status_code == 200
+        )
+        wait_for(
+            client,
+            lambda: all(
+                summary(client.get('/api/v3/publication/' + card['id']).json())
+                for card in read_all_cards(client, '/api/v3/cards')
+            ),
+        )
         count = len(service.inputs)
         assert client.put('/api/v3/processors/codex', json=configuration('test-large', 'high', True)).status_code == 200
         material = client.get('/api/v3/publication/' + item).json()
@@ -47,7 +80,15 @@ def test_codex_choice_changes_only_future_work_on_postgres(postgres_url, tmp_pat
         assert material['processing_metadata']['summary']['model'] == 'test-small'
         assert len(service.inputs) == count
         assert client.post('/api/v3/materials/' + item + '/theses/retry').status_code == 200
-        changed = wait_for(client, lambda: (value if summary(value := client.get('/api/v3/publication/' + item).json()) and value['processing_metadata']['summary'].get('model') == 'test-large' else None))
+        changed = wait_for(
+            client,
+            lambda: (
+                value
+                if summary(value := client.get('/api/v3/publication/' + item).json())
+                and value['processing_metadata']['summary'].get('model') == 'test-large'
+                else None
+            ),
+        )
         assert changed['summarized_content']['points'][0]['text'] == 'test-large'
         assert len(service.inputs) == count + 1
 
@@ -57,14 +98,18 @@ def test_disabling_filter_keeps_ready_result_and_hiddenness_over_http(postgres_u
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
 
-    store, item, execution, tasks = worker_library(tmp_path, text='Реклама: synthetic advertisement', database_url=postgres_url)
+    store, item, execution, tasks = worker_library(
+        tmp_path, text='Реклама: synthetic advertisement', database_url=postgres_url
+    )
     try:
         asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
         assert saved(store, item)['filtered_content']['hidden'] is True
         storage_action(store, 'set_work_enabled', False)
     finally:
         store.db.close()
-    with TestClient(create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS
+    ) as client:
         before = client.get('/api/v3/publication/' + item).json()['filtered_content']
         assert before['hidden'] is True
         reply = client.patch('/api/v3/settings/oko/global', json={'filter_enabled': False})
@@ -88,12 +133,16 @@ def test_http_disabling_filter_does_not_cancel_started_model_call(postgres_url, 
     started, release = threading.Event(), threading.Event()
     calls = []
     upstream = transport(calls)
+
     async def respond(request):
         if request.url.path == '/v1/chat/completions':
             started.set()
             await asyncio.to_thread(release.wait, 10)
         return upstream.handler(request)
-    app = create_app(tmp_path, token='test', api_only=True, database_url=postgres_url, ai_transport=httpx.MockTransport(respond))
+
+    app = create_app(
+        tmp_path, token='test', api_only=True, database_url=postgres_url, ai_transport=httpx.MockTransport(respond)
+    )
     with TestClient(app, headers=HEADERS) as client:
         try:
             assert client.patch('/api/v3/settings/oko/global', json={'filter_enabled': True}).status_code == 200
@@ -102,7 +151,14 @@ def test_http_disabling_filter_does_not_cancel_started_model_call(postgres_url, 
             response = client.patch('/api/v3/settings/oko/global', json={'filter_enabled': False})
             assert response.status_code == 200, response.text
             release.set()
-            result = wait_for(client, lambda: (value if filter_state(value := client.get('/api/v3/publication/' + item).json()) == 'ready' else None))
+            result = wait_for(
+                client,
+                lambda: (
+                    value
+                    if filter_state(value := client.get('/api/v3/publication/' + item).json()) == 'ready'
+                    else None
+                ),
+            )
             assert filter_result(result) is not None
         finally:
             release.set()
@@ -121,11 +177,15 @@ def test_disabled_filter_without_a_result_is_reported_disabled_over_http(postgre
         storage_action(store, 'set_work_enabled', False)
     finally:
         store.db.close()
-    with TestClient(create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS
+    ) as client:
         response = client.get('/api/v3/publication/' + item)
         assert response.status_code == 200, response.text
         assert filter_result(response.json()) is None
-        assert not any(job['operation']=='filter' and job['status'] in ('pending','running') for job in response.json()['jobs'])
+        assert not any(
+            job['operation'] == 'filter' and job['status'] in ('pending', 'running') for job in response.json()['jobs']
+        )
 
 
 def test_disabling_theses_keeps_ready_result_over_http(postgres_url, tmp_path):
@@ -141,7 +201,9 @@ def test_disabling_theses_keeps_ready_result_over_http(postgres_url, tmp_path):
         storage_action(store, 'set_work_enabled', False)
     finally:
         store.db.close()
-    with TestClient(create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS
+    ) as client:
         before = client.get('/api/v3/publication/' + item).json()['summarized_content']
         assert before.get('points')
         response = client.patch('/api/v3/settings/oko/global', json={'theses': False})
@@ -164,11 +226,15 @@ def test_disabled_theses_without_result_are_reported_disabled_over_http(postgres
         storage_action(store, 'set_work_enabled', False)
     finally:
         store.db.close()
-    with TestClient(create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS
+    ) as client:
         response = client.get('/api/v3/publication/' + item)
         assert response.status_code == 200, response.text
         assert summary(response.json()) is None
-        assert not any(job['operation']=='theses' and job['status'] in ('pending','running') for job in response.json()['jobs'])
+        assert not any(
+            job['operation'] == 'theses' and job['status'] in ('pending', 'running') for job in response.json()['jobs']
+        )
 
 
 def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
@@ -185,7 +251,8 @@ def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
     store.db.close()
     started, release = threading.Event(), threading.Event()
     requests = []
-    upstream = transport([],theses=True)
+    upstream = transport([], theses=True)
+
     async def respond(request):
         if request.url.path == '/v1/chat/completions':
             task = json.loads(json.loads(request.content)['messages'][1]['content'])
@@ -194,25 +261,35 @@ def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
                 if len(requests) == 1:
                     started.set()
                     try:
-                        await asyncio.to_thread(release.wait,10)
+                        await asyncio.to_thread(release.wait, 10)
                     except asyncio.CancelledError:
-                        await asyncio.to_thread(release.wait,10)
-                    payload = json.dumps(dict(hidden=True,reason='Old rules',removed=[]))
-                    return httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'role':'assistant','content':payload}}]})
+                        await asyncio.to_thread(release.wait, 10)
+                    payload = json.dumps(dict(hidden=True, reason='Old rules', removed=[]))
+                    return httpx.Response(
+                        200,
+                        json={
+                            'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': payload}}]
+                        },
+                    )
         return upstream.handler(request)
-    app = create_app(tmp_path,token='test',api_only=True,database_url=postgres_url,ai_transport=httpx.MockTransport(respond))
-    with TestClient(app,headers=HEADERS) as client:
+
+    app = create_app(
+        tmp_path, token='test', api_only=True, database_url=postgres_url, ai_transport=httpx.MockTransport(respond)
+    )
+    with TestClient(app, headers=HEADERS) as client:
         try:
-            assert client.put('/api/v3/power',json={'enabled':True}).status_code == 200
+            assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
             assert started.wait(5)
-            response = client.patch('/api/v3/settings/oko/global',json={'prompt_filters':'New rules'})
+            response = client.patch('/api/v3/settings/oko/global', json={'prompt_filters': 'New rules'})
             assert response.status_code == 200, response.text
             release.set()
-            wait_for(client,lambda: filter_state(client.get('/api/v3/publication/'+item).json())=='ready')
+            wait_for(client, lambda: filter_state(client.get('/api/v3/publication/' + item).json()) == 'ready')
             with psycopg.connect(postgres_url) as db:
-                filtered = json.loads(db.execute('SELECT filtered_content FROM publications WHERE id=%s',(item,)).fetchone()[0])
+                filtered = json.loads(
+                    db.execute('SELECT filtered_content FROM publications WHERE id=%s', (item,)).fetchone()[0]
+                )
             assert filtered['hidden'] is True
-            assert len(requests)==1 and requests[0]['prompt']=='Keep useful text'
+            assert len(requests) == 1 and requests[0]['prompt'] == 'Keep useful text'
         finally:
             release.set()
 
@@ -225,29 +302,46 @@ def test_http_processor_model_change_keeps_started_filter(postgres_url, tmp_path
     from tests.support.filters import transport
     from tests.support.reader import HEADERS, wait_for
 
-    store, item, _, _ = worker_library(tmp_path,database_url=postgres_url)
+    store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
     storage_action(store, 'set_work_enabled', False)
     store.db.close()
     started, release = threading.Event(), threading.Event()
     attempts = []
-    upstream = transport([],theses=True)
+    upstream = transport([], theses=True)
+
     async def respond(request):
-        if request.url.path == '/v1/chat/completions' and json.loads(json.loads(request.content)['messages'][1]['content'])['operation']=='filter':
+        if (
+            request.url.path == '/v1/chat/completions'
+            and json.loads(json.loads(request.content)['messages'][1]['content'])['operation'] == 'filter'
+        ):
             attempts.append(request)
             started.set()
-            await asyncio.to_thread(release.wait,10)
+            await asyncio.to_thread(release.wait, 10)
         return upstream.handler(request)
-    app = create_app(tmp_path,token='test',api_only=True,database_url=postgres_url,ai_transport=httpx.MockTransport(respond))
-    with TestClient(app,headers=HEADERS) as client:
+
+    app = create_app(
+        tmp_path, token='test', api_only=True, database_url=postgres_url, ai_transport=httpx.MockTransport(respond)
+    )
+    with TestClient(app, headers=HEADERS) as client:
         try:
-            assert client.put('/api/v3/power',json={'enabled':True}).status_code==200
+            assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
             assert started.wait(5)
-            response=client.put('/api/v3/processors/llamacpp',json={'endpoint':'http://localhost:9931','model':'local:new','local_execution':True})
-            assert response.status_code==200, response.text
+            response = client.put(
+                '/api/v3/processors/llamacpp',
+                json={'endpoint': 'http://localhost:9931', 'model': 'local:new', 'local_execution': True},
+            )
+            assert response.status_code == 200, response.text
             release.set()
-            result=wait_for(client,lambda:(value if filter_state(value:=client.get('/api/v3/publication/'+item).json())=='ready' else None))
+            result = wait_for(
+                client,
+                lambda: (
+                    value
+                    if filter_state(value := client.get('/api/v3/publication/' + item).json()) == 'ready'
+                    else None
+                ),
+            )
             assert filter_result(result) is not None
-            assert len(attempts)==1
+            assert len(attempts) == 1
         finally:
             release.set()
 
@@ -264,7 +358,7 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
     class Recording(Models):
         async def complete(self, prompt, schema, directory, choice):
             self.inputs.append(choice.model)
-            return json.dumps({'hidden':False, 'reason':'', 'removed':[]})
+            return json.dumps({'hidden': False, 'reason': '', 'removed': []})
 
     store, item, execution, tasks = worker_library(tmp_path, database_url=postgres_url)
     try:
@@ -279,8 +373,11 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
             assert job is not None
             prepared = worker.service.prepare(item, 'filter')
             assert prepared.input is not None
-            store.jobs.save_execution(job, prepared.input.input_hash,
-                {'processor':'codex','model':'test-small','reasoning_effort':'low','fast':False})
+            store.jobs.save_execution(
+                job,
+                prepared.input.input_hash,
+                {'processor': 'codex', 'model': 'test-small', 'reasoning_effort': 'low', 'fast': False},
+            )
         storage_action(store, 'configure_codex', CodexSettings.model_validate(configuration('test-large', 'high')))
     finally:
         store.db.close()

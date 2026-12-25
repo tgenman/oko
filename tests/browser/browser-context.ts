@@ -1,4 +1,4 @@
-import {chromium,type Browser} from 'playwright';
+import {chromium, type Browser} from 'playwright';
 import {after} from 'node:test';
 import {launchBrowser} from '../../scripts/browser-launch.mts';
 
@@ -7,12 +7,14 @@ import {launchBrowser} from '../../scripts/browser-launch.mts';
 // callers own a fresh context and close it, including all of its pages.
 let browser: Promise<Browser> | undefined;
 export async function newContext() {
-  browser ??= process.env.OKO_TEST_BROWSER_WS ? chromium.connect(process.env.OKO_TEST_BROWSER_WS) : launchBrowser({args:['--host-resolver-rules=MAP oko 127.0.0.1','--no-proxy-server']});
+  browser ??= process.env.OKO_TEST_BROWSER_WS
+    ? chromium.connect(process.env.OKO_TEST_BROWSER_WS)
+    : launchBrowser({args: ['--host-resolver-rules=MAP oko 127.0.0.1', '--no-proxy-server']});
   const context = await (await browser).newContext();
   context.setDefaultTimeout(5000);
   context.setDefaultNavigationTimeout(10000);
   return context;
-};
+}
 
 after(async () => {
   if (browser) await (await browser).close();

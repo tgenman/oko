@@ -1,4 +1,5 @@
 """Authenticated single-slot host service. Content lives only for its lease."""
+
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -19,8 +20,16 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from oko.processing.codex import CodexClient, LocalCodex
 from oko.observability import event
-from .protocol import (BridgeConfig, JobRequest, VERSION, LEASE_SECONDS, JOB_SECONDS,
-                       MAX_REQUEST_BYTES, MAX_RECORDS, TOMBSTONE_SECONDS)
+from .protocol import (
+    BridgeConfig,
+    JobRequest,
+    VERSION,
+    LEASE_SECONDS,
+    JOB_SECONDS,
+    MAX_REQUEST_BYTES,
+    MAX_RECORDS,
+    TOMBSTONE_SECONDS,
+)
 from .supervisor import supervise
 
 
@@ -50,7 +59,9 @@ class Job:
 
 
 class Bridge:
-    def __init__(self, config: BridgeConfig, factory: Callable[[], CodexClient], on_fatal: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self, config: BridgeConfig, factory: Callable[[], CodexClient], on_fatal: Callable[[], None] | None = None
+    ) -> None:
         self.on_fatal = on_fatal
         self.supervisor_lost = False
         self.config = config
@@ -129,10 +140,17 @@ class Bridge:
             if job.process is not None and not job.process.is_alive():
                 job.process.join(timeout=0)
             if previous == 'running' and job.state != 'running':
-                event('codex_job_'+job.state, service='codex', level='error' if job.state == 'error' else 'info',
-                      job_id=job_id, kind=job.operation, elapsed=mono-job.started if job.started else None)
-        self.jobs = {key: job for key, job in self.jobs.items()
-                     if not job.finished or now - job.finished < TOMBSTONE_SECONDS}
+                event(
+                    'codex_job_' + job.state,
+                    service='codex',
+                    level='error' if job.state == 'error' else 'info',
+                    job_id=job_id,
+                    kind=job.operation,
+                    elapsed=mono - job.started if job.started else None,
+                )
+        self.jobs = {
+            key: job for key, job in self.jobs.items() if not job.finished or now - job.finished < TOMBSTONE_SECONDS
+        }
 
     async def watch(self) -> None:
         while True:
@@ -140,7 +158,7 @@ class Bridge:
             if self.supervisor_lost and self.on_fatal is not None:
                 self.on_fatal()
                 return
-            await asyncio.sleep(.1)
+            await asyncio.sleep(0.1)
 
     async def close(self) -> None:
         for job in self.jobs.values():
@@ -151,7 +169,12 @@ class Bridge:
             await asyncio.to_thread(job.process.join, 10)
 
 
-def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClient] = LocalCodex, on_fatal: Callable[[], None] | None = None) -> FastAPI:
+def create_app(
+    config: BridgeConfig,
+    *,
+    adapter_factory: Callable[[], CodexClient] = LocalCodex,
+    on_fatal: Callable[[], None] | None = None,
+) -> FastAPI:
     bridge = Bridge(config, adapter_factory, on_fatal)
 
     @asynccontextmanager
@@ -164,8 +187,14 @@ def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClien
             await asyncio.gather(watcher, return_exceptions=True)
             await bridge.close()
 
-    app = FastAPI(title='Oko private Codex bridge', version=str(VERSION), lifespan=lifespan,
-                  docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title='Oko private Codex bridge',
+        version=str(VERSION),
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
 
     @app.middleware('http')
     async def authenticate(request: Request, call_next: Any) -> Any:
@@ -182,6 +211,7 @@ def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClien
         # Bound chunked requests before Starlette's body collector sees them.
         size = 0
         original_receive = request._receive
+
         async def receive() -> Any:
             nonlocal size
             message = await original_receive()
@@ -189,6 +219,7 @@ def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClien
             if size > MAX_REQUEST_BYTES:
                 raise HTTPException(413, 'request exceeds limit')
             return message
+
         request._receive = receive
         bridge.update()
         if bridge.supervisor_lost and bridge.on_fatal is not None:
@@ -214,8 +245,13 @@ def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClien
 
     @app.get('/v1/health')
     async def health() -> dict[str, Any]:
-        return {'protocol': VERSION, 'boot_id': bridge.boot_id, 'release': config.release,
-                'lease_seconds': LEASE_SECONDS, 'max_request_bytes': MAX_REQUEST_BYTES}
+        return {
+            'protocol': VERSION,
+            'boot_id': bridge.boot_id,
+            'release': config.release,
+            'lease_seconds': LEASE_SECONDS,
+            'max_request_bytes': MAX_REQUEST_BYTES,
+        }
 
     @app.put('/v1/jobs/{job_id}')
     async def create(job_id: str, request: Request) -> dict[str, Any]:
@@ -233,7 +269,9 @@ def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClien
             raise HTTPException(422, 'choice required')
         if body.operation != 'complete' and (body.prompt or body.choice is not None or body.schema_):
             raise HTTPException(422, 'unexpected content for control operation')
-        digest = hashlib.sha256(json.dumps(body.model_dump(by_alias=True), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        digest = hashlib.sha256(
+            json.dumps(body.model_dump(by_alias=True), sort_keys=True, separators=(',', ':')).encode()
+        ).hexdigest()
         previous = bridge.jobs.get(job_id)
         if previous:
             if previous.digest != digest or previous.session != body.session_id:
@@ -249,13 +287,22 @@ def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClien
         if (config.scratch_root / 'active.json').exists():
             raise HTTPException(503, 'supervisor recovery requires verified process cleanup')
         parent, child = multiprocessing.get_context('spawn').Pipe()
-        process = multiprocessing.get_context('spawn').Process(target=supervise,
-            args=(child, str(config.scratch_root), body.model_dump(by_alias=True), bridge.factory))
+        process = multiprocessing.get_context('spawn').Process(
+            target=supervise, args=(child, str(config.scratch_root), body.model_dump(by_alias=True), bridge.factory)
+        )
         process.start()
         child.close()
-        job = Job(body.session_id, digest, parent, process, now + LEASE_SECONDS,
-                  time.monotonic() + LEASE_SECONDS, body.deadline,
-                  operation=body.operation, started=time.monotonic())
+        job = Job(
+            body.session_id,
+            digest,
+            parent,
+            process,
+            now + LEASE_SECONDS,
+            time.monotonic() + LEASE_SECONDS,
+            body.deadline,
+            operation=body.operation,
+            started=time.monotonic(),
+        )
         bridge.jobs[job_id] = job
         event('codex_job_started', service='codex', job_id=job_id, kind=body.operation)
         return job.view()
@@ -285,7 +332,7 @@ def create_app(config: BridgeConfig, *, adapter_factory: Callable[[], CodexClien
         # Acknowledge cancellation only once the owned supervisor confirms cleanup.
         until = time.monotonic() + 5
         while (job.state == 'running' or job.process.is_alive()) and time.monotonic() < until:
-            await asyncio.sleep(.02)
+            await asyncio.sleep(0.02)
             bridge.update()
         return job.view()
 

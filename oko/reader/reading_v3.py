@@ -1,4 +1,5 @@
 from oko.execution import read_locked
+
 """Typed reading projection and HTTP adapter over the existing reading lifecycle."""
 from oko.storage.reading import reading_snapshot, stable_reader_time
 from oko.storage.transaction import read_snapshot
@@ -22,13 +23,24 @@ from oko.execution import ActionError
 
 
 def card_source_url(value: object) -> object:
-    if not isinstance(value,str) or len(value)>4000 or not value.startswith(('http://','https://','tg://')):
+    if not isinstance(value, str) or len(value) > 4000 or not value.startswith(('http://', 'https://', 'tg://')):
         raise ValueError('invalid source URL')
     return wire.SourceUrl(value).root
 
 
 def missing(resource: wire.AffectedResource) -> ApiError:
-    return ApiError(404, wire.ErrorEnvelope(wire.ResourceNotFoundError(code='resource_not_found', message='Объект недоступен', details=wire.ResourceNotFoundErrorDetails(resource=resource), command_id=None, diagnostic_id=None)))
+    return ApiError(
+        404,
+        wire.ErrorEnvelope(
+            wire.ResourceNotFoundError(
+                code='resource_not_found',
+                message='Объект недоступен',
+                details=wire.ResourceNotFoundErrorDetails(resource=resource),
+                command_id=None,
+                diagnostic_id=None,
+            )
+        ),
+    )
 
 
 def identity(value: str) -> wire.MaterialId:
@@ -47,15 +59,31 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
 
     def feeds(identity: str | None = None) -> dict[str, wire.SubscriptionFeed]:
         saved = runtime.queries
-        rows=saved.feeds_with_history() if identity is None else saved.feeds_with_history(identity)
-        bindings=saved.bindings([row['id'] for row in rows])
-        return {v['id']:project.subscription(facts.SubscriptionFeed.model_validate(v),bindings.get(v['id'])) for v in rows}
+        rows = saved.feeds_with_history() if identity is None else saved.feeds_with_history(identity)
+        bindings = saved.bindings([row['id'] for row in rows])
+        return {
+            v['id']: project.subscription(facts.SubscriptionFeed.model_validate(v), bindings.get(v['id'])) for v in rows
+        }
 
     def composition() -> wire.ReadingComposition:
         current = runtime.queries
         value = facts.Navigation.model_validate(current.navigation())
         owners = feeds()
-        return wire.ReadingComposition(count=value.count, folders=[wire.ReadingFolder(id=wire.FolderId(f.id), title=f.title, position=f.position if isinstance(f.position, int) else 0, count=f.count) for f in value.folders], feeds=[wire.NavigationFeed(feed=owners[f.id], count=f.count, has_unviewed=f.has_unviewed) for f in value.feeds])
+        return wire.ReadingComposition(
+            count=value.count,
+            folders=[
+                wire.ReadingFolder(
+                    id=wire.FolderId(f.id),
+                    title=f.title,
+                    position=f.position if isinstance(f.position, int) else 0,
+                    count=f.count,
+                )
+                for f in value.folders
+            ],
+            feeds=[
+                wire.NavigationFeed(feed=owners[f.id], count=f.count, has_unviewed=f.has_unviewed) for f in value.feeds
+            ],
+        )
 
     @router.get('/api/v3/navigation')
     @read_locked(runtime.execution)
@@ -63,35 +91,54 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         with read_snapshot(runtime.require_store().db), reading_snapshot():
             current = runtime.queries
             snapshot = current.navigation()
-            groups = [dict(id=folder['id'],title=folder['title'],count=folder['count'],feeds=[])
-                      for folder in snapshot['folders']]
-            by_id = {folder['id']:folder for folder in groups}
-            bindings = current.bindings([feed['id'] for feed in snapshot['feeds'] if feed['kind']=='telegram'])
+            groups = [
+                dict(id=folder['id'], title=folder['title'], count=folder['count'], feeds=[])
+                for folder in snapshot['folders']
+            ]
+            by_id = {folder['id']: folder for folder in groups}
+            bindings = current.bindings([feed['id'] for feed in snapshot['feeds'] if feed['kind'] == 'telegram'])
             for feed in snapshot['feeds']:
                 group = by_id.get(feed['folder_id'])
                 if group is None:
                     continue
-                connection = 'ready' if feed.get('connection')=='connected' else feed.get('connection','unavailable')
+                connection = 'ready' if feed.get('connection') == 'connected' else feed.get('connection', 'unavailable')
                 access = None
-                if feed['kind']=='telegram':
+                if feed['kind'] == 'telegram':
                     binding = bindings.get(feed['id'])
                     if binding and binding['kind'] == 'web':
                         access = binding['kind']
                     else:
                         access = 'unconfigured'
-                        if connection!='deleting':
+                        if connection != 'deleting':
                             connection = 'needs_connection'
-                group['feeds'].append(dict(id=feed['id'],title=feed['title'],avatar_url=feed.get('avatar_url'),
-                    count=feed['count'],kind=feed['kind'],has_unviewed=feed['has_unviewed'],connection=connection,
-                    telegram_access=access))
+                group['feeds'].append(
+                    dict(
+                        id=feed['id'],
+                        title=feed['title'],
+                        avatar_url=feed.get('avatar_url'),
+                        count=feed['count'],
+                        kind=feed['kind'],
+                        has_unviewed=feed['has_unviewed'],
+                        connection=connection,
+                        telegram_access=access,
+                    )
+                )
             for group in groups:
-                group['feeds'].sort(key=lambda feed:(feed['title'].casefold(),feed['id']))
-            body = wire.NavigationResponse.model_validate(dict(total=snapshot['count'],folders=groups)).model_dump(mode='json')
+                group['feeds'].sort(key=lambda feed: (feed['title'].casefold(), feed['id']))
+            body = wire.NavigationResponse.model_validate(dict(total=snapshot['count'], folders=groups)).model_dump(
+                mode='json'
+            )
             response = JSONResponse(body)
-            etag = '"'+hashlib.sha256(runtime.queries.versions.identity.encode()+b'\0'+response.body).hexdigest()+'"'
+            etag = (
+                '"'
+                + hashlib.sha256(runtime.queries.versions.identity.encode() + b'\0' + response.body).hexdigest()
+                + '"'
+            )
             if request.headers.get('if-none-match') == etag:
-                return Response(status_code=304,headers={'ETag':etag,'X-Oko-Storage-Id':runtime.queries.versions.identity})
-            response.headers.update({'ETag':etag,'X-Oko-Storage-Id':runtime.queries.versions.identity})
+                return Response(
+                    status_code=304, headers={'ETag': etag, 'X-Oko-Storage-Id': runtime.queries.versions.identity}
+                )
+            response.headers.update({'ETag': etag, 'X-Oko-Storage-Id': runtime.queries.versions.identity})
             return response
 
     @router.get('/api/v3/reading-composition', response_model=wire.ReadingComposition)
@@ -112,67 +159,119 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         import hashlib
         import json
         from fastapi.responses import JSONResponse
-        allowed={'folder','feed','sort','show_hidden','show_read','cursor','limit'}
+
+        allowed = {'folder', 'feed', 'sort', 'show_hidden', 'show_read', 'cursor', 'limit'}
         for key in request.query_params:
             if key not in allowed or len(request.query_params.getlist(key)) != 1:
-                raise ApiError(422, invalid('query',key))
-        folder,feed=request.query_params.get('folder'),request.query_params.get('feed')
-        if folder is not None and feed is not None:raise ApiError(422,invalid('query','folder'))
-        for key,value in (('folder',folder),('feed',feed),('cursor',request.query_params.get('cursor'))):
+                raise ApiError(422, invalid('query', key))
+        folder, feed = request.query_params.get('folder'), request.query_params.get('feed')
+        if folder is not None and feed is not None:
+            raise ApiError(422, invalid('query', 'folder'))
+        for key, value in (('folder', folder), ('feed', feed), ('cursor', request.query_params.get('cursor'))):
             if value is not None:
                 try:
-                    wire.FolderId(value) if key=='folder' else wire.FeedId(value) if key=='feed' else wire.MaterialId(value)
-                except ValueError:raise ApiError(422,invalid('query',key)) from None
-        sort=request.query_params.get('sort','newest')
-        if sort not in ('newest','oldest'):raise ApiError(422,invalid('query','sort'))
-        raw_limit=request.query_params.get('limit','40')
-        if len(raw_limit)>3 or not raw_limit.isascii() or not raw_limit.isdecimal() or not 1<=int(raw_limit)<=200:
-            raise ApiError(422,invalid('query','limit'))
-        limit=int(raw_limit)
-        target=dict(scope='folder',folder_id=folder) if folder is not None else dict(scope='feed',feed_id=feed) if feed is not None else dict(scope='all')
-        options=dict(target=target,sort=sort,show_hidden=scalar_boolean(request,'show_hidden'),show_read=scalar_boolean(request,'show_read'))
-        current=runtime.queries
-        store=runtime.require_store()
-        now, wall=store.clock(), store.wall_clock()
-        with read_snapshot(store.db), stable_reader_time(wall-now, now, wall), reading_snapshot():
-            page=current.page(options,request.query_params.get('cursor'),limit)
-            if page is None:return JSONResponse({'code':'cursor_expired'},status_code=409)
-            identities,total=page
-            shown=identities[:limit]
-            versions=current.card_validators(shown)
-            signature=[current.versions.identity,options,request.query_params.get('cursor'),limit,total,identities,[(item,versions.get(item)) for item in shown]]
-            tag='"'+hashlib.sha256(json.dumps(signature,sort_keys=True,ensure_ascii=False).encode()).hexdigest()+'"'
-            headers={'ETag':tag,'Cache-Control':'private, no-cache'}
-            if request.headers.get('if-none-match')==tag:return Response(status_code=304,headers=headers)
-            items=[]
-            with current.inputs(set(shown),cards_only=True):
+                    wire.FolderId(value) if key == 'folder' else wire.FeedId(
+                        value
+                    ) if key == 'feed' else wire.MaterialId(value)
+                except ValueError:
+                    raise ApiError(422, invalid('query', key)) from None
+        sort = request.query_params.get('sort', 'newest')
+        if sort not in ('newest', 'oldest'):
+            raise ApiError(422, invalid('query', 'sort'))
+        raw_limit = request.query_params.get('limit', '40')
+        if len(raw_limit) > 3 or not raw_limit.isascii() or not raw_limit.isdecimal() or not 1 <= int(raw_limit) <= 200:
+            raise ApiError(422, invalid('query', 'limit'))
+        limit = int(raw_limit)
+        target = (
+            dict(scope='folder', folder_id=folder)
+            if folder is not None
+            else dict(scope='feed', feed_id=feed)
+            if feed is not None
+            else dict(scope='all')
+        )
+        options = dict(
+            target=target,
+            sort=sort,
+            show_hidden=scalar_boolean(request, 'show_hidden'),
+            show_read=scalar_boolean(request, 'show_read'),
+        )
+        current = runtime.queries
+        store = runtime.require_store()
+        now, wall = store.clock(), store.wall_clock()
+        with read_snapshot(store.db), stable_reader_time(wall - now, now, wall), reading_snapshot():
+            page = current.page(options, request.query_params.get('cursor'), limit)
+            if page is None:
+                return JSONResponse({'code': 'cursor_expired'}, status_code=409)
+            identities, total = page
+            shown = identities[:limit]
+            versions = current.card_validators(shown)
+            signature = [
+                current.versions.identity,
+                options,
+                request.query_params.get('cursor'),
+                limit,
+                total,
+                identities,
+                [(item, versions.get(item)) for item in shown],
+            ]
+            tag = (
+                '"'
+                + hashlib.sha256(json.dumps(signature, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+                + '"'
+            )
+            headers = {'ETag': tag, 'Cache-Control': 'private, no-cache'}
+            if request.headers.get('if-none-match') == tag:
+                return Response(status_code=304, headers=headers)
+            items = []
+            with current.inputs(set(shown), cards_only=True):
                 for item in shown:
-                    card_data=current.card(item)
-                    if card_data is None:continue
+                    card_data = current.card(item)
+                    if card_data is None:
+                        continue
                     try:
                         card_source_url(card_data['source_url'])
                         if card_data['published_at'] is not None:
-                            card_data['published_at']=project.timestamp(card_data['published_at']).root
-                        projected=wire.CardListItem.model_validate(card_data)
-                    except (ValueError,OverflowError,OSError,TypeError):
+                            card_data['published_at'] = project.timestamp(card_data['published_at']).root
+                        projected = wire.CardListItem.model_validate(card_data)
+                    except (ValueError, OverflowError, OSError, TypeError):
                         from oko.diagnostics import record_caught
+
                         record_caught('reader.card')
                         try:
-                            source=card_source_url(card_data['source_url'])
-                        except (ValueError,TypeError):
-                            source=None
-                        published=card_data['published_at']
+                            source = card_source_url(card_data['source_url'])
+                        except (ValueError, TypeError):
+                            source = None
+                        published = card_data['published_at']
                         try:
-                            date=published if isinstance(published,str) else project.timestamp(published).root if published is not None else None
-                        except (ValueError,OverflowError,OSError,TypeError):
-                            date=None
-                        projected=wire.CardListItem.model_validate(dict(
-                            id=item,feed_id=card_data['feed_id'],title='Публикация недоступна',
-                            published_at=date,source_url=source,preview_url=None,loading=False,
-                            hidden=bool(card_data['hidden']),
-                            external_attachment_kinds=[]))
+                            date = (
+                                published
+                                if isinstance(published, str)
+                                else project.timestamp(published).root
+                                if published is not None
+                                else None
+                            )
+                        except (ValueError, OverflowError, OSError, TypeError):
+                            date = None
+                        projected = wire.CardListItem.model_validate(
+                            dict(
+                                id=item,
+                                feed_id=card_data['feed_id'],
+                                title='Публикация недоступна',
+                                published_at=date,
+                                source_url=source,
+                                preview_url=None,
+                                loading=False,
+                                hidden=bool(card_data['hidden']),
+                                external_attachment_kinds=[],
+                            )
+                        )
                     items.append(projected.model_dump(mode='json'))
-            return JSONResponse(wire.CardPage.model_validate(dict(items=items,total=total,next_cursor=identities[limit] if len(identities)>limit else None)).model_dump(mode='json'),headers=headers)
+            return JSONResponse(
+                wire.CardPage.model_validate(
+                    dict(items=items, total=total, next_cursor=identities[limit] if len(identities) > limit else None)
+                ).model_dump(mode='json'),
+                headers=headers,
+            )
 
     @app.post('/api/v3/cards/read', status_code=204, dependencies=[Depends(no_query)])
     async def read_cards(body: wire.CardReadRequest) -> Response:
@@ -184,13 +283,24 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         await runtime.unviewed_many([item.root for item in body.ids])
         return Response(status_code=204)
 
-    def read_media(item: str, kind: Literal['images','media'], name: str, number: int | None = None) -> Response:
+    def read_media(item: str, kind: Literal['images', 'media'], name: str, number: int | None = None) -> Response:
         identity(item)
         current = runtime.queries
-        value=current.media_file(item,name) if kind=='media' else None
+        value = current.media_file(item, name) if kind == 'media' else None
         if value is None:
-            raise ApiError(404,wire.ErrorEnvelope(wire.MediaUnavailableError(code='media_unavailable',message='Вложение недоступно',details=wire.MediaUnavailableErrorDetails(material_id=identity(item),name=name),command_id=None,diagnostic_id=None)))
-        path,mime=value
+            raise ApiError(
+                404,
+                wire.ErrorEnvelope(
+                    wire.MediaUnavailableError(
+                        code='media_unavailable',
+                        message='Вложение недоступно',
+                        details=wire.MediaUnavailableErrorDetails(material_id=identity(item), name=name),
+                        command_id=None,
+                        diagnostic_id=None,
+                    )
+                ),
+            )
+        path, mime = value
         return OpenMediaResponse(path.open('rb'), mime)
 
     @router.get('/api/v3/materials/{item}/images/{name}')
@@ -213,7 +323,9 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
             return preview(facts.CompletionPreview.model_validate(await runtime.preview_feed_completion(feed)))
         except ActionError as error:
             if error.kind == 'missing':
-                raise missing(wire.AffectedResource(wire.FeedResource(kind='feed', feed_id=wire.FeedId(feed)))) from None
+                raise missing(
+                    wire.AffectedResource(wire.FeedResource(kind='feed', feed_id=wire.FeedId(feed)))
+                ) from None
             raise
 
     @router.post('/api/v3/feeds/{feed}/completion', response_model=wire.CommandAcknowledgement)
@@ -225,7 +337,18 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
             except ActionError as error:
                 if error.kind == 'conflict':
                     value = facts.CompletionConflict.model_validate(error.detail)
-                    raise ApiError(409, wire.ErrorEnvelope(wire.CompositionChangedError(code='composition_changed', message=value.message, details=wire.CompositionChangedErrorDetails(preview=preview(value.preview)), command_id=wire.CommandId(request.state.command_id), diagnostic_id=None))) from None
+                    raise ApiError(
+                        409,
+                        wire.ErrorEnvelope(
+                            wire.CompositionChangedError(
+                                code='composition_changed',
+                                message=value.message,
+                                details=wire.CompositionChangedErrorDetails(preview=preview(value.preview)),
+                                command_id=wire.CommandId(request.state.command_id),
+                                diagnostic_id=None,
+                            )
+                        ),
+                    ) from None
                 raise
         return wire.CommandAcknowledgement(ok=True, command_id=wire.CommandId(request.state.command_id))
 
@@ -239,36 +362,71 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
             return preview(facts.CompletionPreview.model_validate(await runtime.preview_completion(folder)))
         except ActionError as error:
             if error.kind == 'missing':
-                raise missing(wire.AffectedResource(wire.FolderResource(kind='folder', folder_id=wire.FolderId(folder)))) from None
+                raise missing(
+                    wire.AffectedResource(wire.FolderResource(kind='folder', folder_id=wire.FolderId(folder)))
+                ) from None
             raise
 
     @router.post('/api/v3/folders/{folder}/completion', response_model=wire.CommandAcknowledgement)
-    async def complete_folder(request: Request, folder: str, body: wire.CompleteFolderRequest) -> wire.CommandAcknowledgement:
-        context = wire.CommandContext(wire.CommandCompleteFolder(operation='complete_folder', folder_id=wire.FolderId(folder)))
+    async def complete_folder(
+        request: Request, folder: str, body: wire.CompleteFolderRequest
+    ) -> wire.CommandAcknowledgement:
+        context = wire.CommandContext(
+            wire.CommandCompleteFolder(operation='complete_folder', folder_id=wire.FolderId(folder))
+        )
         async with track(runtime, request, context):
             try:
                 await runtime.complete_folder(folder, body.token)
             except ActionError as error:
                 if error.kind == 'conflict':
                     value = facts.CompletionConflict.model_validate(error.detail)
-                    raise ApiError(409, wire.ErrorEnvelope(wire.CompositionChangedError(code='composition_changed', message=value.message, details=wire.CompositionChangedErrorDetails(preview=preview(value.preview)), command_id=wire.CommandId(request.state.command_id), diagnostic_id=None))) from None
+                    raise ApiError(
+                        409,
+                        wire.ErrorEnvelope(
+                            wire.CompositionChangedError(
+                                code='composition_changed',
+                                message=value.message,
+                                details=wire.CompositionChangedErrorDetails(preview=preview(value.preview)),
+                                command_id=wire.CommandId(request.state.command_id),
+                                diagnostic_id=None,
+                            )
+                        ),
+                    ) from None
                 raise
         return wire.CommandAcknowledgement(ok=True, command_id=wire.CommandId(request.state.command_id))
 
     @router.post('/api/v3/collect', response_model=wire.CommandAcknowledgement)
-    async def collect(request: Request, body: wire.CollectionTarget = Body(default=wire.CollectionTarget(wire.AllCollectionTarget(scope='all')))) -> wire.CommandAcknowledgement:
-        async with track(runtime, request, wire.CommandContext(wire.CommandCollect(operation='collect',target=body))):
-            feed = body.root.feed_id.root if isinstance(body.root,wire.FeedCollectionTarget) else None
-            folder = body.root.folder_id.root if isinstance(body.root,wire.FolderCollectionTarget) else None
+    async def collect(
+        request: Request,
+        body: wire.CollectionTarget = Body(default=wire.CollectionTarget(wire.AllCollectionTarget(scope='all'))),
+    ) -> wire.CommandAcknowledgement:
+        async with track(runtime, request, wire.CommandContext(wire.CommandCollect(operation='collect', target=body))):
+            feed = body.root.feed_id.root if isinstance(body.root, wire.FeedCollectionTarget) else None
+            folder = body.root.folder_id.root if isinstance(body.root, wire.FolderCollectionTarget) else None
             try:
                 await runtime.collect(feed, folder=folder)
             except ActionError as error:
-                if folder and error.kind=='missing':
-                    raise missing(wire.AffectedResource(wire.FolderResource(kind='folder',folder_id=wire.FolderId(folder)))) from None
-                if feed and error.kind=='missing':
-                    raise missing(wire.AffectedResource(wire.FeedResource(kind='feed',feed_id=wire.FeedId(feed)))) from None
-                if feed and error.code=='deletion_in_progress':
-                    raise ApiError(409,wire.ErrorEnvelope(wire.DeletionInProgressError(code='deletion_in_progress',message='Фид удаляется',details=wire.DeletionInProgressErrorDetails(feed_id=wire.FeedId(feed)),command_id=None,diagnostic_id=None))) from None
+                if folder and error.kind == 'missing':
+                    raise missing(
+                        wire.AffectedResource(wire.FolderResource(kind='folder', folder_id=wire.FolderId(folder)))
+                    ) from None
+                if feed and error.kind == 'missing':
+                    raise missing(
+                        wire.AffectedResource(wire.FeedResource(kind='feed', feed_id=wire.FeedId(feed)))
+                    ) from None
+                if feed and error.code == 'deletion_in_progress':
+                    raise ApiError(
+                        409,
+                        wire.ErrorEnvelope(
+                            wire.DeletionInProgressError(
+                                code='deletion_in_progress',
+                                message='Фид удаляется',
+                                details=wire.DeletionInProgressErrorDetails(feed_id=wire.FeedId(feed)),
+                                command_id=None,
+                                diagnostic_id=None,
+                            )
+                        ),
+                    ) from None
                 raise
         return wire.CommandAcknowledgement(ok=True, command_id=wire.CommandId(request.state.command_id))
 
@@ -280,7 +438,7 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
                 try:
                     await runtime.viewed(value.material_id.root)
                 except ActionError as error:
-                    if error.kind!='missing' or not runtime.queries.command_succeeded(context.model_dump_json()):
+                    if error.kind != 'missing' or not runtime.queries.command_succeeded(context.model_dump_json()):
                         raise
             elif isinstance(value, wire.CommandRegenerate):
                 await runtime.regenerate(value.material_id.root)
@@ -296,26 +454,42 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
 
     @router.post('/api/v3/materials/{item}/viewed', response_model=wire.CommandAcknowledgement)
     async def viewed(request: Request, item: str) -> wire.CommandAcknowledgement:
-        return await execute(request, wire.CommandContext(wire.CommandViewed(operation='viewed', material_id=identity(item))))
+        return await execute(
+            request, wire.CommandContext(wire.CommandViewed(operation='viewed', material_id=identity(item)))
+        )
 
     @router.post('/api/v3/materials/{item}/regenerate', response_model=wire.CommandAcknowledgement)
     async def regenerate(request: Request, item: str) -> wire.CommandAcknowledgement:
-        return await execute(request, wire.CommandContext(wire.CommandRegenerate(operation='regenerate', material_id=identity(item))))
+        return await execute(
+            request, wire.CommandContext(wire.CommandRegenerate(operation='regenerate', material_id=identity(item)))
+        )
 
     @router.post('/api/v3/materials/{item}/retry', response_model=wire.CommandAcknowledgement)
     async def retry_material(request: Request, item: str) -> wire.CommandAcknowledgement:
-        return await execute(request, wire.CommandContext(wire.CommandRetryMaterial(operation='retry_material', material_id=identity(item))))
+        return await execute(
+            request,
+            wire.CommandContext(wire.CommandRetryMaterial(operation='retry_material', material_id=identity(item))),
+        )
 
     @router.post('/api/v3/materials/{item}/rebuild', response_model=wire.CommandAcknowledgement)
     async def rebuild_publication(request: Request, item: str) -> wire.CommandAcknowledgement:
-        return await execute(request, wire.CommandContext(wire.CommandRebuildPublication(operation='rebuild_publication', material_id=identity(item))))
+        return await execute(
+            request,
+            wire.CommandContext(
+                wire.CommandRebuildPublication(operation='rebuild_publication', material_id=identity(item))
+            ),
+        )
 
     @router.post('/api/v3/materials/{item}/theses/retry', response_model=wire.CommandAcknowledgement)
     async def retry_theses(request: Request, item: str) -> wire.CommandAcknowledgement:
-        return await execute(request, wire.CommandContext(wire.CommandRetryTheses(operation='retry_theses', material_id=identity(item))))
+        return await execute(
+            request, wire.CommandContext(wire.CommandRetryTheses(operation='retry_theses', material_id=identity(item)))
+        )
 
     @router.post('/api/v3/materials/{item}/filter/retry', response_model=wire.CommandAcknowledgement)
     async def retry_filter(request: Request, item: str) -> wire.CommandAcknowledgement:
-        return await execute(request, wire.CommandContext(wire.CommandRetryFilter(operation='retry_filter', material_id=identity(item))))
+        return await execute(
+            request, wire.CommandContext(wire.CommandRetryFilter(operation='retry_filter', material_id=identity(item)))
+        )
 
     app.include_router(router)

@@ -1,4 +1,5 @@
 """Focused persistence capabilities for source and processor configuration."""
+
 from typing import TYPE_CHECKING, Any
 
 from oko.processing.execution import CodexSettings
@@ -27,8 +28,9 @@ class TelegramConnections:
             raise RuntimeError('Connection changes require an owning transaction')
         return self._store.change_telegram_access(feed, binding, info)
 
-    def connect(self, binding: dict[str, Any], info: dict[str, Any], source: str, folder: str,
-                history: InitialHistory | None) -> dict[str, Any]:
+    def connect(
+        self, binding: dict[str, Any], info: dict[str, Any], source: str, folder: str, history: InitialHistory | None
+    ) -> dict[str, Any]:
         if not self._store.db.in_transaction:
             raise RuntimeError('Connection changes require an owning transaction')
         return self._store.connect_telegram(binding, info, source, folder, history)

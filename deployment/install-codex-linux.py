@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Install the exact public Codex Linux package; never handles account secrets."""
+
 import argparse
 import hashlib
 import json

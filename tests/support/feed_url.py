@@ -21,7 +21,20 @@ def verify(client, url='https://example.org/feed.xml'):
 
 
 def add(client, checked, **values):
-    if (selection := values.get('initial_history')) and selection.get('mode') == 'count' and type(selection.get('count')) is int and selection['count'] > 0:
+    if (
+        (selection := values.get('initial_history'))
+        and selection.get('mode') == 'count'
+        and type(selection.get('count')) is int
+        and selection['count'] > 0
+    ):
         values['initial_history'] = dict(selection, count=str(selection['count']))
-    return client.post('/api/v3/feeds', json={'url': checked['candidate']['url'], 'verification': checked['verification'],
-                                        'title': checked['candidate']['title'], 'folder': 'Учёба', **values})
+    return client.post(
+        '/api/v3/feeds',
+        json={
+            'url': checked['candidate']['url'],
+            'verification': checked['verification'],
+            'title': checked['candidate']['title'],
+            'folder': 'Учёба',
+            **values,
+        },
+    )

@@ -4,6 +4,7 @@
 Only the explicit generate command writes to the checkout. Checks regenerate in
 a temporary directory, including a stable input filename, then compare bytes.
 """
+
 import argparse
 import ast
 import hashlib
@@ -38,9 +39,13 @@ def model_type(schema: dict) -> str:
 
 
 def operation_types(document: dict) -> str:
-    rows = ['# Generated from api/openapi.yaml; do not edit.',
-            'from typing import Any', 'from . import models', '',
-            'RESPONSES: dict[tuple[str, str], Any] = {']
+    rows = [
+        '# Generated from api/openapi.yaml; do not edit.',
+        'from typing import Any',
+        'from . import models',
+        '',
+        'RESPONSES: dict[tuple[str, str], Any] = {',
+    ]
     requests = []
     for path, methods in sorted(document.get('paths', {}).items()):
         for method, operation in sorted(methods.items()):
@@ -65,10 +70,13 @@ def strict_format_types(output: Path) -> None:
     annotations to validated wire strings; no model names or API fields are
     hardcoded in this deterministic generation step.
     """
+
     class WireAnnotations(ast.NodeTransformer):
         def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST | list[ast.stmt]:
-            replacements = {'datetime': {'datetime': 'TimestampValue', 'date': 'DateValue'},
-                            'pydantic': {'AnyUrl': 'UriValue'}}.get(node.module or '', {})
+            replacements = {
+                'datetime': {'datetime': 'TimestampValue', 'date': 'DateValue'},
+                'pydantic': {'AnyUrl': 'UriValue'},
+            }.get(node.module or '', {})
             kept, changed = [], []
             for alias in node.names:
                 if alias.name in replacements:
@@ -88,30 +96,72 @@ def strict_format_types(output: Path) -> None:
                 return node
             values = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
             scalar_types = {type(value.value) for value in values if isinstance(value, ast.Constant)}
-            function = 'boolean_constant' if scalar_types == {bool} else 'integer_constant' if scalar_types == {int} else None
+            function = (
+                'boolean_constant' if scalar_types == {bool} else 'integer_constant' if scalar_types == {int} else None
+            )
             if not function:
                 return node
-            return ast.Subscript(value=ast.Name(id='Annotated', ctx=ast.Load()),
-                                 slice=ast.Tuple(elts=[node, ast.Call(func=ast.Name(id='BeforeValidator', ctx=ast.Load()), args=[ast.Name(id=function, ctx=ast.Load())], keywords=[])], ctx=ast.Load()), ctx=ast.Load())
+            return ast.Subscript(
+                value=ast.Name(id='Annotated', ctx=ast.Load()),
+                slice=ast.Tuple(
+                    elts=[
+                        node,
+                        ast.Call(
+                            func=ast.Name(id='BeforeValidator', ctx=ast.Load()),
+                            args=[ast.Name(id=function, ctx=ast.Load())],
+                            keywords=[],
+                        ),
+                    ],
+                    ctx=ast.Load(),
+                ),
+                ctx=ast.Load(),
+            )
 
         def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
             self.generic_visit(node)
-            if any(isinstance(base, ast.Subscript) and isinstance(base.value, ast.Name) and base.value.id == 'RootModel' for base in node.bases):
+            if any(
+                isinstance(base, ast.Subscript) and isinstance(base.value, ast.Name) and base.value.id == 'RootModel'
+                for base in node.bases
+            ):
                 for statement in node.body:
-                    if isinstance(statement, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'model_config' for target in statement.targets) and isinstance(statement.value, ast.Call):
-                        statement.value.keywords.append(ast.keyword(arg='allow_inf_nan', value=ast.Constant(value=False)))
+                    if (
+                        isinstance(statement, ast.Assign)
+                        and any(
+                            isinstance(target, ast.Name) and target.id == 'model_config' for target in statement.targets
+                        )
+                        and isinstance(statement.value, ast.Call)
+                    ):
+                        statement.value.keywords.append(
+                            ast.keyword(arg='allow_inf_nan', value=ast.Constant(value=False))
+                        )
                         break
                 else:
-                    node.body.insert(0, ast.Assign(targets=[ast.Name(id='model_config', ctx=ast.Store())], value=ast.Call(func=ast.Name(id='ConfigDict', ctx=ast.Load()), args=[], keywords=[ast.keyword(arg='allow_inf_nan', value=ast.Constant(value=False))])))
+                    node.body.insert(
+                        0,
+                        ast.Assign(
+                            targets=[ast.Name(id='model_config', ctx=ast.Store())],
+                            value=ast.Call(
+                                func=ast.Name(id='ConfigDict', ctx=ast.Load()),
+                                args=[],
+                                keywords=[ast.keyword(arg='allow_inf_nan', value=ast.Constant(value=False))],
+                            ),
+                        ),
+                    )
             return node
 
     path = output / 'models.py'
     tree = WireAnnotations().visit(ast.parse(path.read_text()))
     # Insert after the future import; AST rendering is stable for pinned Python.
-    tree.body[1:1] = ast.parse('from typing import Annotated\nfrom pydantic import BeforeValidator, ConfigDict\nfrom oko.reader.wire import boolean_constant, integer_constant\n').body
+    tree.body[1:1] = ast.parse(
+        'from typing import Annotated\nfrom pydantic import BeforeValidator, ConfigDict\nfrom oko.reader.wire import boolean_constant, integer_constant\n'
+    ).body
     ast.fix_missing_locations(tree)
     path.write_text('# Generated from api/openapi.yaml; do not edit.\n' + ast.unparse(tree) + '\n')
-    subprocess.run([sys.executable, '-m', 'isort', '--profile', 'black', '--project', 'oko', str(path)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(
+        [sys.executable, '-m', 'isort', '--profile', 'black', '--project', 'oko', str(path)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
     subprocess.run([sys.executable, '-m', 'black', '--quiet', str(path)], check=True)
 
 
@@ -123,22 +173,48 @@ def generate(schema: Path, output: Path) -> None:
     with tempfile.TemporaryDirectory(prefix='oko-wire-') as directory:
         source = Path(directory) / 'openapi.json'
         source.write_text(canonical)
-        subprocess.run([
-            sys.executable, '-m', 'datamodel_code_generator',
-            '--input', str(source), '--input-file-type', 'openapi',
-            '--output', str(output / 'models.py'),
-            '--output-model-type', 'pydantic_v2.BaseModel',
-            '--output-datetime-class', 'datetime',
-            '--base-class', 'oko.reader.wire.WireModel',
-            '--disable-timestamp', '--use-standard-collections',
-            '--use-union-operator', '--use-missing-sentinel', '--strict-nullable',
-            '--strict-types', 'str', 'int', 'float', 'bool',
-            '--enum-field-as-literal', 'all', '--field-constraints',
-            '--use-default-kwarg',
-            '--custom-template-dir', str(ROOT / 'scripts' / 'api-templates'),
-            '--additional-imports', 'typing.Annotated',
-            '--formatters', 'black', 'isort',
-        ], check=True, cwd=ROOT)
+        subprocess.run(
+            [
+                sys.executable,
+                '-m',
+                'datamodel_code_generator',
+                '--input',
+                str(source),
+                '--input-file-type',
+                'openapi',
+                '--output',
+                str(output / 'models.py'),
+                '--output-model-type',
+                'pydantic_v2.BaseModel',
+                '--output-datetime-class',
+                'datetime',
+                '--base-class',
+                'oko.reader.wire.WireModel',
+                '--disable-timestamp',
+                '--use-standard-collections',
+                '--use-union-operator',
+                '--use-missing-sentinel',
+                '--strict-nullable',
+                '--strict-types',
+                'str',
+                'int',
+                'float',
+                'bool',
+                '--enum-field-as-literal',
+                'all',
+                '--field-constraints',
+                '--use-default-kwarg',
+                '--custom-template-dir',
+                str(ROOT / 'scripts' / 'api-templates'),
+                '--additional-imports',
+                'typing.Annotated',
+                '--formatters',
+                'black',
+                'isort',
+            ],
+            check=True,
+            cwd=ROOT,
+        )
     strict_format_types(output)
     (output / '__init__.py').write_text('# Generated from api/openapi.yaml; do not edit.\n')
     (output / 'revision.py').write_text('# Generated; do not edit.\nCONTRACT_DIGEST = ' + repr(digest) + '\n')
@@ -160,10 +236,10 @@ def main() -> None:
         generate(args.schema, expected)
         names = {p.name for p in expected.iterdir()}
         actual = {p.name for p in args.output.glob('*') if p.is_file()}
-        changed = sorted(names ^ actual | {
-            name for name in names & actual
-            if (expected / name).read_bytes() != (args.output / name).read_bytes()
-        })
+        changed = sorted(
+            names ^ actual
+            | {name for name in names & actual if (expected / name).read_bytes() != (args.output / name).read_bytes()}
+        )
         if changed:
             parser.exit(1, 'Stale Python API library: ' + ', '.join(changed) + '\nRun npm run api:generate.\n')
         print('Python API library is current')

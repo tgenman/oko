@@ -1,13 +1,16 @@
 """Validated saved initial-history facts shared by collection and reader."""
+
 from __future__ import annotations
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 from pydantic.experimental.missing_sentinel import MISSING
 
+
 class HistoryError(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     item: StrictStr = Field(..., min_length=1, title='Item')
     message: StrictStr = Field(..., title='Message')
+
 
 class History(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
@@ -30,11 +33,14 @@ class History(BaseModel):
     scan_complete: StrictBool = Field(..., title='Scan Complete')
     since: StrictFloat | None = Field(..., title='Since')
     stop_reason: StrictStr | None | MISSING = MISSING
-    state: Literal['pending', 'loading', 'done', 'selecting', 'paused', 'waiting', 'cancelled'] = Field(..., title='State')
+    state: Literal['pending', 'loading', 'done', 'selecting', 'paused', 'waiting', 'cancelled'] = Field(
+        ..., title='State'
+    )
     unavailable: StrictInt = Field(..., ge=0, le=9007199254740991, title='Unavailable')
     viewed: StrictInt = Field(..., ge=0, le=9007199254740991, title='Viewed')
     waiting: StrictBool | MISSING = Field(default=MISSING, title='Waiting')
     warnings: list[StrictStr] | MISSING = Field(default=MISSING, title='Warnings')
+
 
 class InitialHistoryStatus(History):
     feed_id: StrictStr = Field(..., title='Feed Id')

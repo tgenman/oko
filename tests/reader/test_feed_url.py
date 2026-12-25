@@ -24,7 +24,9 @@ def test_check_title_then_add_is_durable_and_does_not_save_early(tmp_path):
 def test_cannot_bypass_check_or_use_result_for_other_url(tmp_path):
     with client_for(tmp_path) as client:
         presence(client, 'reader')
-        assert client.post('/api/v3/feeds', json={'url': 'https://example.org/feed.xml', 'title': 'X'}).status_code == 422
+        assert (
+            client.post('/api/v3/feeds', json={'url': 'https://example.org/feed.xml', 'title': 'X'}).status_code == 422
+        )
         checked = verify(client)
         assert add(client, checked, url='https://example.org/other').status_code == 409
         assert client.get('/api/v3/subscriptions').json()['feeds'] == []

@@ -1,10 +1,12 @@
 """Rows shared by native PostgreSQL cursors and existing repository projections."""
+
 from collections.abc import Iterator, Sequence
 from typing import Any, overload
 
 
 class Record:
     """Column-name lookup and positional iteration, matching repository row usage."""
+
     def __init__(self, columns: tuple[str, ...], values: Sequence[Any]) -> None:
         self._columns = columns
         self._values = tuple(values)

@@ -1,4 +1,4 @@
-from tests.support.publications import summary,subtitle_text,loading,filter_state
+from tests.support.publications import summary, subtitle_text, loading, filter_state
 from tests.support.cards import read_all_cards
 from tests.support.presence import presence, close_presence
 import json
@@ -29,6 +29,7 @@ def wait(client, predicate):
             if predicate(material):
                 return material
         return None
+
     return wait_for(client, ready)
 
 
@@ -38,6 +39,7 @@ def transport():
             return httpx.Response(200, text=feed_xml())
         assert request.url.host == 'i.ytimg.com'
         return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
+
     return httpx.MockTransport(reply)
 
 
@@ -60,44 +62,56 @@ def test_metadata_updates_reuse_caption_theses_across_restart(tmp_path, prompt_f
             task = json.loads(json.loads(request.content)['messages'][1]['content'])
             if task['operation'] == 'filter':
                 result = {'hidden': False, 'reason': 'Advertisement', 'removed': ['Модель принимает только текст.']}
-                return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
-                    'message': {'role': 'assistant', 'content': json.dumps(result)}}]})
+                return httpx.Response(
+                    200,
+                    json={
+                        'choices': [
+                            {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}
+                        ]
+                    },
+                )
         return native.handler(request)
 
-    options = dict(token='test', rss_enabled=True, rss_transport=httpx.MockTransport(reply),
-                   youtube_captions=captions, ai_transport=httpx.MockTransport(model_reply))
+    options = dict(
+        token='test',
+        rss_enabled=True,
+        rss_transport=httpx.MockTransport(reply),
+        youtube_captions=captions,
+        ai_transport=httpx.MockTransport(model_reply),
+    )
 
     def summary_calls():
         return sum(r.url.path == '/v1/chat/completions' for r in calls)
 
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global', json={
-                     'processor': 'llamacpp', 'prompt_filters': prompt_filters})
-        client.put('/api/v3/processors/llamacpp', json={'endpoint': 'http://127.0.0.1:8080',
-                   'model': 'local:latest', 'local_execution': True})
+        client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'prompt_filters': prompt_filters})
+        client.put(
+            '/api/v3/processors/llamacpp',
+            json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
+        )
         subscribe(client)
         presence(client, 'reader')
         original = wait(client, lambda m: summary(m) and not loading(m))
         assert summary_calls() == 1 and captions.calls == [VIDEO]
         request = next(r for r in calls if r.url.path == '/v1/chat/completions')
         task = json.loads(json.loads(request.content)['messages'][1]['content'])
-        expected=' Источники сохраняются точно.' if prompt_filters else subtitle_text(client,original)
+        expected = ' Источники сохраняются точно.' if prompt_filters else subtitle_text(client, original)
         assert task['sources'][0]['text'] == expected
 
         for field, value in [('title', 'Updated title'), ('preview', PNG + b'changed')]:
             metadata[field] = value
             client.post('/api/v3/collect')
-            updated = wait(client, lambda m: not loading(m) and filter_state(m) in ('disabled','ready'))
-            assert updated['content']==original['content'] and updated['media_ids']==original['media_ids']
-            assert subtitle_text(client,updated) == subtitle_text(client,original)
-            assert summary(updated)==summary(original)
+            updated = wait(client, lambda m: not loading(m) and filter_state(m) in ('disabled', 'ready'))
+            assert updated['content'] == original['content'] and updated['media_ids'] == original['media_ids']
+            assert subtitle_text(client, updated) == subtitle_text(client, original)
+            assert summary(updated) == summary(original)
             assert summary_calls() == 1 and captions.calls == [VIDEO]
             original = updated
 
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
         presence(client, 'reader')
         material = wait(client, lambda m: summary(m) and not loading(m))
-        assert summary(material)==summary(original)
+        assert summary(material) == summary(original)
         assert summary_calls() == 1 and captions.calls == [VIDEO]
         client.post('/api/v3/materials/' + material['id'] + '/viewed')
         assert not (tmp_path / 'content' / material['id']).exists()
@@ -112,11 +126,22 @@ def test_changed_caption_text_requires_new_theses(tmp_path):
             return self.text
 
     captions, calls = SavedCaptions(), []
-    with TestClient(create_app(tmp_path, token='test', rss_enabled=True, rss_transport=transport(),
-                               youtube_captions=captions, ai_transport=model_transport(calls)), headers=HEADERS) as client:
+    with TestClient(
+        create_app(
+            tmp_path,
+            token='test',
+            rss_enabled=True,
+            rss_transport=transport(),
+            youtube_captions=captions,
+            ai_transport=model_transport(calls),
+        ),
+        headers=HEADERS,
+    ) as client:
         client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp'})
-        client.put('/api/v3/processors/llamacpp', json={'endpoint': 'http://127.0.0.1:8080',
-                   'model': 'local:latest', 'local_execution': True})
+        client.put(
+            '/api/v3/processors/llamacpp',
+            json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
+        )
         subscribe(client)
         presence(client, 'reader')
         original = wait(client, lambda m: summary(m) and not loading(m))
@@ -124,10 +149,15 @@ def test_changed_caption_text_requires_new_theses(tmp_path):
         captions.text = 'Changed saved transcript'
         response = client.post('/api/v3/materials/' + original['id'] + '/rebuild')
         assert response.status_code == 200, response.text
-        updated = wait(client, lambda m: summary(m) and not loading(m)
-                       and m['processing_metadata']['summary']['input_hash'] != old_hash)
-        requests = [json.loads(json.loads(r.content)['messages'][1]['content'])
-                    for r in calls if r.url.path == '/v1/chat/completions']
+        updated = wait(
+            client,
+            lambda m: summary(m) and not loading(m) and m['processing_metadata']['summary']['input_hash'] != old_hash,
+        )
+        requests = [
+            json.loads(json.loads(r.content)['messages'][1]['content'])
+            for r in calls
+            if r.url.path == '/v1/chat/completions'
+        ]
         assert [r['sources'][0]['text'] for r in requests] == ['First saved transcript', captions.text]
         assert requests[0]['sources'][0]['version'] != requests[1]['sources'][0]['version']
         assert subtitle_text(client, updated) == captions.text

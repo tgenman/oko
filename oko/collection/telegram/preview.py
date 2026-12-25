@@ -1,4 +1,5 @@
 """Bounded metadata fallback for an explicitly restricted forwarded Telegram post."""
+
 import asyncio
 from urllib.parse import urljoin, urlsplit
 
@@ -13,13 +14,21 @@ from oko.collection.contracts import SourceError
 async def fragment(username: str, message: str, transport: httpx.AsyncBaseTransport | None) -> tuple[str, str]:
     url = f'https://t.me/{username}/{message}'
     try:
-        async with asyncio.timeout(30), httpx.AsyncClient(transport=transport, timeout=20,
-                follow_redirects=False, trust_env=False) as client:
+        async with (
+            asyncio.timeout(30),
+            httpx.AsyncClient(transport=transport, timeout=20, follow_redirects=False, trust_env=False) as client,
+        ):
             for _ in range(4):
                 parsed = urlsplit(url)
-                if (parsed.scheme != 'https' or parsed.hostname not in ('t.me', 'telegram.me')
-                        or parsed.username or parsed.port or parsed.query or parsed.fragment
-                        or parsed.path.lower() != f'/{username}/{message}'.lower()):
+                if (
+                    parsed.scheme != 'https'
+                    or parsed.hostname not in ('t.me', 'telegram.me')
+                    or parsed.username
+                    or parsed.port
+                    or parsed.query
+                    or parsed.fragment
+                    or parsed.path.lower() != f'/{username}/{message}'.lower()
+                ):
                     raise ValueError('redirect outside requested publication')
                 with observation.request(url, purpose='publication'):
                     async with client.stream('GET', url) as response:
@@ -34,19 +43,33 @@ async def fragment(username: str, message: str, transport: httpx.AsyncBaseTransp
                             if len(data) > 2 * 1024 * 1024:
                                 raise ValueError('metadata response too large')
                 document = BeautifulSoup(bytes(data), 'html.parser')
-                identities = [str(node.get('data-telegram-post', '')).lower()
-                              for node in document.select('script[data-telegram-post]')]
+                identities = [
+                    str(node.get('data-telegram-post', '')).lower()
+                    for node in document.select('script[data-telegram-post]')
+                ]
                 site = document.select_one('meta[property="og:site_name"]')
                 text = document.select_one('meta[property="og:description"]')
-                if (identities != [f'{username}/{message}'.lower()] or not site
-                        or site.get('content') != 'Telegram' or not text
-                        or not str(text.get('content', '')).strip()):
+                if (
+                    identities != [f'{username}/{message}'.lower()]
+                    or not site
+                    or site.get('content') != 'Telegram'
+                    or not text
+                    or not str(text.get('content', '')).strip()
+                ):
                     raise ValueError('metadata is not a confirmed publication excerpt')
                 return str(text['content']).strip(), ''
             raise ValueError('too many redirects')
     except httpx.HTTPStatusError as error:
         return '', f'Не удалось получить фрагмент предпросмотра: HTTP {error.response.status_code}'
-    except (httpx.HTTPError, httpcore.NetworkError, httpcore.ProtocolError,
-            httpcore.TimeoutException, TimeoutError, OSError, ValueError, KeyError):
+    except (
+        httpx.HTTPError,
+        httpcore.NetworkError,
+        httpcore.ProtocolError,
+        httpcore.TimeoutException,
+        TimeoutError,
+        OSError,
+        ValueError,
+        KeyError,
+    ):
         return '', 'Не удалось получить подтверждённый фрагмент предпросмотра'
     # SourceDeferred from runtime HTTP admission and cancellation propagate.

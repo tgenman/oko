@@ -1,4 +1,5 @@
 """Transitional status freshness, committed with the owner's changed fact."""
+
 from oko.storage.database import Database
 
 

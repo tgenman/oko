@@ -1,4 +1,5 @@
 """Reader-facing summaries of ongoing work."""
+
 from dataclasses import dataclass
 
 

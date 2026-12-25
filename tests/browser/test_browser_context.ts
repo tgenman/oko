@@ -2,16 +2,26 @@ import {test} from 'node:test';
 import {newContext} from './browser-context.ts';
 import assert from 'node:assert/strict';
 
-test('shared Chromium isolates storage and closing one scenario leaves another usable', async t => {
-  const first = await newContext(), second = await newContext();
-  t.after(async () => {await first.close(); await second.close();});
+test('shared Chromium isolates storage and closing one scenario leaves another usable', async (t) => {
+  const first = await newContext(),
+    second = await newContext();
+  t.after(async () => {
+    await first.close();
+    await second.close();
+  });
   assert.equal(first.browser(), second.browser());
   for (const context of [first, second]) {
-    await context.route('http://isolation.test/**', route => route.fulfill({contentType: 'text/html', body: '<title>Fixture</title>'}));
+    await context.route('http://isolation.test/**', (route) =>
+      route.fulfill({contentType: 'text/html', body: '<title>Fixture</title>'}),
+    );
   }
-  const a = await first.newPage(), b = await second.newPage();
+  const a = await first.newPage(),
+    b = await second.newPage();
   await a.goto('http://isolation.test/');
-  await a.evaluate(() => {localStorage.setItem('draft', 'old'); document.cookie = 'session=old';});
+  await a.evaluate(() => {
+    localStorage.setItem('draft', 'old');
+    document.cookie = 'session=old';
+  });
   await b.goto('http://isolation.test/');
   assert.deepEqual(await b.evaluate(() => [localStorage.getItem('draft'), document.cookie]), [null, '']);
   const popup = await first.newPage();

@@ -18,11 +18,28 @@ from urllib.parse import urlsplit
 from oko.subscriptions.history import History, InvalidHistory, InvalidHistoryError
 from oko.subscriptions.telegram import TelegramAccess
 from oko.subscriptions.details import FeedDetails
-from oko.subscriptions.subscriptions import AddFeed, Overrides, FeedPatch, key, identify, FolderConflict, DEFAULT_FEED_REFRESH_MINUTES, DEFAULTS
+from oko.subscriptions.subscriptions import (
+    AddFeed,
+    Overrides,
+    FeedPatch,
+    key,
+    identify,
+    FolderConflict,
+    DEFAULT_FEED_REFRESH_MINUTES,
+    DEFAULTS,
+)
+
 
 class SubscriptionRepository:
-    def __init__(self, db: Connection, fault: Callable[[str], None] = lambda _: None, *, wall_clock: Callable[[], float] = time.time, restore_discovery: Callable[[str], None]) -> None:
-        self._feed_batch: dict[str,dict[str,Any]] | None=None
+    def __init__(
+        self,
+        db: Connection,
+        fault: Callable[[str], None] = lambda _: None,
+        *,
+        wall_clock: Callable[[], float] = time.time,
+        restore_discovery: Callable[[str], None],
+    ) -> None:
+        self._feed_batch: dict[str, dict[str, Any]] | None = None
         self.db = db
         self.restore_discovery = restore_discovery
         self.history = History(db)
@@ -31,7 +48,6 @@ class SubscriptionRepository:
         self.details = FeedDetails(db, wall_clock)
         self.telegram = TelegramAccess(db, lambda feed: self.details.record(feed, 'modified'), wall_clock=wall_clock)
 
-
     def source_revision(self) -> int:
         row = self.db.execute("SELECT value FROM state WHERE key = 'sources-version'").fetchone()
         return int(row[0]) if row else 0
@@ -39,9 +55,11 @@ class SubscriptionRepository:
     @reading_value
     def folders(self) -> list[dict[str, Any]]:
         folders = [dict(row) for row in self.db.execute('SELECT * FROM folders ORDER BY position , id')]
+
         def order(folder: dict[str, Any]) -> tuple[int, int]:
             prefix = re.match(r'^(\d+)\s', folder['title'])
             return (0, int(prefix[1])) if prefix else (1, folder['position'])
+
         return sorted(folders, key=order)
 
     def ensure_folder(self, title: str) -> str:
@@ -50,7 +68,10 @@ class SubscriptionRepository:
         The caller owns the transaction enclosing folder and feed creation.
         Never derive identity from a mutable title or reuse a deleted ID.
         """
-        self.db.execute('INSERT INTO folders VALUES ( %s , %s , %s ) ON CONFLICT DO NOTHING', (secrets.token_hex(16), title, len(self.folders())))
+        self.db.execute(
+            'INSERT INTO folders VALUES ( %s , %s , %s ) ON CONFLICT DO NOTHING',
+            (secrets.token_hex(16), title, len(self.folders())),
+        )
         return str(expect_row(self.db.execute('SELECT id FROM folders WHERE title = %s', (title,)).fetchone())[0])
 
     def rename_folder(self, identity: str, title: str) -> dict[str, Any]:
@@ -74,11 +95,20 @@ class SubscriptionRepository:
         self.clear_settings('folder', identity)
         self.db.execute('DELETE FROM folders WHERE id = %s', (identity,))
 
-    def feeds(self, identity: str | None = None, *, folder: str | None = None, transport: str | None = None, include_deleted: bool = False) -> list[dict[str, Any]]:
+    def feeds(
+        self,
+        identity: str | None = None,
+        *,
+        folder: str | None = None,
+        transport: str | None = None,
+        include_deleted: bool = False,
+    ) -> list[dict[str, Any]]:
         return self._feed_basics(identity, folder, transport, include_deleted)
 
     @reading_value
-    def _feed_basics(self, identity: str | None, folder: str | None, transport: str | None, include_deleted: bool) -> list[dict[str, Any]]:
+    def _feed_basics(
+        self, identity: str | None, folder: str | None, transport: str | None, include_deleted: bool
+    ) -> list[dict[str, Any]]:
         conditions, parameters = ([] if include_deleted else ['NOT deleted']), []
         if identity is not None:
             conditions.append('id = %s')
@@ -89,47 +119,68 @@ class SubscriptionRepository:
         if transport is not None:
             conditions.append('transport = %s')
             parameters.append(transport)
-        query = 'SELECT ' + ','.join(READER_FEED_COLUMNS) + ' FROM feeds' + (' WHERE ' + ' AND '.join(conditions) if conditions else '') + ' ORDER BY sort_order'
-        return [self._feed_base(row) for row in self.db.execute(query,parameters)]
+        query = (
+            'SELECT '
+            + ','.join(READER_FEED_COLUMNS)
+            + ' FROM feeds'
+            + (' WHERE ' + ' AND '.join(conditions) if conditions else '')
+            + ' ORDER BY sort_order'
+        )
+        return [self._feed_base(row) for row in self.db.execute(query, parameters)]
 
     @reading_value
-    def feeds_with_history(self, identity: str | None = None, *, folder: str | None = None, transport: str | None = None, include_deleted: bool = False) -> list[dict[str, Any]]:
-        return self._feeds_with_history(self.feeds(identity, folder=folder, transport=transport, include_deleted=include_deleted))
+    def feeds_with_history(
+        self,
+        identity: str | None = None,
+        *,
+        folder: str | None = None,
+        transport: str | None = None,
+        include_deleted: bool = False,
+    ) -> list[dict[str, Any]]:
+        return self._feeds_with_history(
+            self.feeds(identity, folder=folder, transport=transport, include_deleted=include_deleted)
+        )
 
     def feeds_many(self, identities: set[str]) -> list[dict[str, Any]]:
         rows: list[Row] = []
         ids = sorted(identities)
         for start in range(0, len(ids), 400):
-            batch = ids[start:start+400]
-            rows.extend(self.db.execute(f"SELECT {','.join(READER_FEED_COLUMNS)} FROM feeds WHERE NOT deleted AND id IN ( {','.join(('%s' for _ in batch))} ) ORDER BY sort_order", batch))
+            batch = ids[start : start + 400]
+            rows.extend(
+                self.db.execute(
+                    f'SELECT {",".join(READER_FEED_COLUMNS)} FROM feeds WHERE NOT deleted AND id IN ( {",".join(("%s" for _ in batch))} ) ORDER BY sort_order',
+                    batch,
+                )
+            )
         return self._feeds_with_history([self._feed_base(row) for row in rows])
 
     def _feeds_with_history(self, feeds: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [feed for start in range(0, len(feeds), 400)
-                for feed in self._feed_values(feeds[start:start+400])]
+        return [feed for start in range(0, len(feeds), 400) for feed in self._feed_values(feeds[start : start + 400])]
 
     def _feed_values(self, feeds: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        identities=[feed['id'] for feed in feeds]
+        identities = [feed['id'] for feed in feeds]
         if not identities:
             return []
-        histories=self.history.statuses(identities)
-        batch={}
+        histories = self.history.statuses(identities)
+        batch = {}
         for feed in feeds:
-            batch[feed['id']]=self._history_feed(feed, histories.get(feed['id']))
-        previous=self._feed_batch
-        self._feed_batch=batch
+            batch[feed['id']] = self._history_feed(feed, histories.get(feed['id']))
+        previous = self._feed_batch
+        self._feed_batch = batch
         try:
             # Prime the existing request-local @reading_value cache. No values
             # remain on Subscriptions after this synchronous assembly.
             return [self._feed(identity) for identity in identities]
         finally:
-            self._feed_batch=previous
+            self._feed_batch = previous
 
     @reading_value
     def _feed(self, identity: str) -> dict[str, Any]:
         if self._feed_batch is not None and identity in self._feed_batch:
             return self._feed_batch[identity]
-        row=self.db.execute('SELECT '+','.join(READER_FEED_COLUMNS)+' FROM feeds WHERE id = %s',(identity,)).fetchone()
+        row = self.db.execute(
+            'SELECT ' + ','.join(READER_FEED_COLUMNS) + ' FROM feeds WHERE id = %s', (identity,)
+        ).fetchone()
         if row is None:
             raise LookupError('Фид не найден')
         return self._history_feed(self._feed_base(row), self.history.statuses([identity]).get(identity))
@@ -141,10 +192,10 @@ class SubscriptionRepository:
         return dict(feed, initial_history=history)
 
     @staticmethod
-    def _feed_base(row: Row) -> dict[str,Any]:
+    def _feed_base(row: Row) -> dict[str, Any]:
         feed = feed_facts(row)
         if row['avatar_digest']:
-            feed['avatar_url'] = '/api/v3/feeds/'+feed['id']+'/avatar/'+row['avatar_digest']
+            feed['avatar_url'] = '/api/v3/feeds/' + feed['id'] + '/avatar/' + row['avatar_digest']
         return feed
 
     def add_feed(self, body: AddFeed) -> dict[str, Any]:
@@ -156,18 +207,22 @@ class SubscriptionRepository:
         old = self.existing_feed(body.url)
         if old:
             return old
-        deleted=self.db.execute('SELECT id FROM feeds WHERE identity=%s AND deleted',(identity,)).fetchone()
+        deleted = self.db.execute('SELECT id FROM feeds WHERE identity=%s AND deleted', (identity,)).fetchone()
         if deleted:
-            return self.restore_feed(deleted['id'],body.folder,body.initial_history)
+            return self.restore_feed(deleted['id'], body.folder, body.initial_history)
         title = body.title or urlsplit(body.url).hostname or 'RSS'
         identity_id = self.new_feed_id()
         from oko.storage import memberships
+
         memberships.lock_graph(self.db)
         folder = self.ensure_folder(body.folder)
-        self.db.execute('INSERT INTO feeds ( id , identity , title , kind , folder_id , original_urls , connection , transport , public_ai ) VALUES ( %s , %s , %s , %s , %s , %s , %s , %s , %s )',
-                        (identity_id, identity, title, kind, folder, [body.url], connection, kind, kind == 'youtube'))
-        marker=getattr(self.db,'youtube_admission_feed_mark',None)
-        if marker is not None and kind=='youtube':marker(identity_id)
+        self.db.execute(
+            'INSERT INTO feeds ( id , identity , title , kind , folder_id , original_urls , connection , transport , public_ai ) VALUES ( %s , %s , %s , %s , %s , %s , %s , %s , %s )',
+            (identity_id, identity, title, kind, folder, [body.url], connection, kind, kind == 'youtube'),
+        )
+        marker = getattr(self.db, 'youtube_admission_feed_mark', None)
+        if marker is not None and kind == 'youtube':
+            marker(identity_id)
         source_changed(self.db)
         self.details.created(identity_id)
         self.history.configure(identity_id, body.initial_history)
@@ -175,11 +230,16 @@ class SubscriptionRepository:
 
     def restore_feed(self, identity: str, folder: str, history: Any) -> dict[str, Any]:
         memberships.lock_graph(self.db)
-        folder_id=self.ensure_folder(folder)
-        if not self.db.execute('UPDATE feeds SET deleted=false,folder_id=%s WHERE id=%s AND deleted',(folder_id,identity)).rowcount:
+        folder_id = self.ensure_folder(folder)
+        if not self.db.execute(
+            'UPDATE feeds SET deleted=false,folder_id=%s WHERE id=%s AND deleted', (folder_id, identity)
+        ).rowcount:
             raise ValueError('Фид уже восстановлен')
-        self.history.start(identity,history,restore=True)
-        self.db.execute("UPDATE initial_history SET selection=jsonb_set(selection::jsonb,'{restore_unread}','true'::jsonb)::text WHERE feed=%s",(identity,))
+        self.history.start(identity, history, restore=True)
+        self.db.execute(
+            "UPDATE initial_history SET selection=jsonb_set(selection::jsonb,'{restore_unread}','true'::jsonb)::text WHERE feed=%s",
+            (identity,),
+        )
         self.restore_discovery(identity)
         source_changed(self.db)
         return self.feeds_with_history(identity)[0]
@@ -201,7 +261,10 @@ class SubscriptionRepository:
 
     def check_visible_owner(self, scope: str, owner: str) -> None:
         self.check_owner(scope, owner)
-        if scope=='feed' and not self.db.execute('SELECT 1 FROM feeds WHERE id=%s AND NOT deleted',(owner,)).fetchone():
+        if (
+            scope == 'feed'
+            and not self.db.execute('SELECT 1 FROM feeds WHERE id=%s AND NOT deleted', (owner,)).fetchone()
+        ):
             raise LookupError('Настройка не найдена')
 
     def feed_refresh_minutes(self) -> int:
@@ -212,29 +275,33 @@ class SubscriptionRepository:
             raise RuntimeError('History changes require an owning transaction')
         memberships.lock_graph(self.db)
         try:
-            history=self.history.status(feed)
+            history = self.history.status(feed)
         except InvalidHistoryError:
             return False
         if history and not history.get('cancelled'):
-            self.history.pause(feed,False)
+            self.history.pause(feed, False)
         return True
 
     def telegram_http_settings(self) -> dict[str, Any]:
         values = self._settings('oko', 'global')
-        return dict(value=float(values.get('telegram_http_rps', 2.)),
-                    origin=dict(scope='oko', owner='global') if 'telegram_http_rps' in values else dict(scope='default'))
+        return dict(
+            value=float(values.get('telegram_http_rps', 2.0)),
+            origin=dict(scope='oko', owner='global') if 'telegram_http_rps' in values else dict(scope='default'),
+        )
 
     def retry_settings(self) -> dict[str, int]:
         values = self._settings('oko', 'global')
-        return dict(initial_seconds=int(values.get('retry_initial_seconds', 60)),
-                    max_seconds=int(values.get('retry_max_seconds', 3600)))
+        return dict(
+            initial_seconds=int(values.get('retry_initial_seconds', 60)),
+            max_seconds=int(values.get('retry_max_seconds', 3600)),
+        )
 
     def validate_retry_settings(self, patch: dict[str, Any]) -> None:
         effective = self.retry_settings()
         defaults = dict(initial_seconds=60, max_seconds=3600)
-        for name in ('initial_seconds','max_seconds'):
-            if 'retry_'+name in patch:
-                value = patch['retry_'+name]
+        for name in ('initial_seconds', 'max_seconds'):
+            if 'retry_' + name in patch:
+                value = patch['retry_' + name]
                 effective[name] = defaults[name] if value is None else value
         if effective['initial_seconds'] > effective['max_seconds']:
             raise ValueError('Максимальная задержка должна быть не меньше начальной')
@@ -248,22 +315,29 @@ class SubscriptionRepository:
         if details or scope != 'feed':
             self.check_owner(scope, owner)
         feed = (self._feed(owner) if details else self.settings.feed_values(owner)) if scope == 'feed' else None
-        return self._effective_value(scope,owner,feed)
+        return self._effective_value(scope, owner, feed)
 
-    def effective_feeds(self) -> dict[str,dict[str,Any]]:
+    def effective_feeds(self) -> dict[str, dict[str, Any]]:
         # This settings projection needs only inheritance owners and source kind.
         # Loading reader details would also decode unrelated history and profiles.
         feeds = [dict(row) for row in self.db.execute('SELECT id,kind,folder_id FROM feeds ORDER BY sort_order')]
-        settings: dict[tuple[str,str],dict[str,Any]] = {}
-        for row in self.db.execute("""SELECT CASE WHEN feed_id IS NOT NULL THEN 'feed' WHEN folder_id IS NOT NULL THEN 'folder' ELSE 'oko' END AS scope,
+        settings: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in self.db.execute(
+            """SELECT CASE WHEN feed_id IS NOT NULL THEN 'feed' WHEN folder_id IS NOT NULL THEN 'folder' ELSE 'oko' END AS scope,
                 COALESCE(feed_id,folder_id,'global') AS owner,field,value FROM settings
             WHERE (folder_id IS NULL AND feed_id IS NULL) OR feed_id=ANY(%s) OR folder_id=ANY(%s)""",
-            ([feed['id'] for feed in feeds], list({feed['folder_id'] for feed in feeds}))):
-            settings.setdefault((row['scope'],row['owner']), {})[row['field']] = row['value']
-        return {feed['id']:self._effective_value('feed',feed['id'],feed,settings) for feed in feeds}
+            ([feed['id'] for feed in feeds], list({feed['folder_id'] for feed in feeds})),
+        ):
+            settings.setdefault((row['scope'], row['owner']), {})[row['field']] = row['value']
+        return {feed['id']: self._effective_value('feed', feed['id'], feed, settings) for feed in feeds}
 
-    def _effective_value(self, scope: str, owner: str, feed: dict[str,Any] | Row | None,
-                         settings: dict[tuple[str,str],dict[str,Any]] | None = None) -> dict[str,Any]:
+    def _effective_value(
+        self,
+        scope: str,
+        owner: str,
+        feed: dict[str, Any] | Row | None,
+        settings: dict[tuple[str, str], dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         chain = [('oko', 'global')]
         if scope == 'feed':
             assert feed is not None
@@ -277,7 +351,7 @@ class SubscriptionRepository:
             values['theses']['value'] = True
         overrides = {}
         for level, identity in chain:
-            source = settings.get((level,identity), {}) if settings is not None else self._settings(level,identity)
+            source = settings.get((level, identity), {}) if settings is not None else self._settings(level, identity)
             for field, value in source.items():
                 if field not in defaults:
                     continue
@@ -288,8 +362,10 @@ class SubscriptionRepository:
         # until the migration writes explicit switches at each saved scope.
         if values['filter_enabled']['scope'] == 'default' and values['prompt_filters']['scope'] != 'default':
             prompt = values['prompt_filters']
-            values['filter_enabled'] = dict(value=bool(prompt['value'].strip()), scope=prompt['scope'], owner=prompt['owner'])
-        result: dict[str,Any] = dict(effective=values, overrides=overrides)
+            values['filter_enabled'] = dict(
+                value=bool(prompt['value'].strip()), scope=prompt['scope'], owner=prompt['owner']
+            )
+        result: dict[str, Any] = dict(effective=values, overrides=overrides)
         if scope == 'feed':
             assert feed is not None
             result['feed'] = feed
@@ -300,7 +376,7 @@ class SubscriptionRepository:
             raise RuntimeError('Subscription changes require an owning transaction')
         self.check_owner(scope, owner)
         self.validate_retry_settings(patch.model_dump(exclude_unset=True))
-        if patch.model_fields_set & {'filter_enabled','prompt_filters','theses','prompt_theses','processor'}:
+        if patch.model_fields_set & {'filter_enabled', 'prompt_filters', 'theses', 'prompt_theses', 'processor'}:
             memberships.lock_graph(self.db)
         before = self.settings.values(scope, owner)
         self.settings.patch(scope, owner, patch.model_dump(exclude_unset=True))
@@ -314,7 +390,10 @@ class SubscriptionRepository:
 
     def youtube_theses(self, feed_id: str) -> bool:
         settings = self.effective('feed', feed_id, details=False)
-        return bool(settings['feed']['kind'] == 'youtube' and (settings['feed']['importance'] == 'high' or settings['effective']['theses']['value']))
+        return bool(
+            settings['feed']['kind'] == 'youtube'
+            and (settings['feed']['importance'] == 'high' or settings['effective']['theses']['value'])
+        )
 
     def update_feed(self, feed_id: str, patch: FeedPatch) -> dict[str, Any]:
         if not self.db.transaction_depth:
@@ -342,7 +421,7 @@ class SubscriptionRepository:
             raise ValueError('YouTube-источник не распознан')
         if transport == 'rss' and feed['kind'] == 'youtube':
             raise ValueError('Для этого источника нет RSS-подключения')
-        if patch.model_fields_set & {'folder_id','new_folder','importance','public_ai','transport'}:
+        if patch.model_fields_set & {'folder_id', 'new_folder', 'importance', 'public_ai', 'transport'}:
             memberships.lock_graph(self.db)
         if folder_title is not None:
             begin_write(self.db)
@@ -350,9 +429,23 @@ class SubscriptionRepository:
                 raise ValueError('A folder with this name already exists.')
             values['folder_id'] = self.ensure_folder(folder_title)
         changed = any(feed.get(field) != value for field, value in values.items())
-        source_fields = ('folder_id','kind','identity','original_urls','connection','transport','importance',
-                         'initial_days','public_ai','read_history','auto_read','telegram_peer','telegram_account','telegram_username')
-        source_modified = any(field in source_fields and feed.get(field) != value for field,value in values.items())
+        source_fields = (
+            'folder_id',
+            'kind',
+            'identity',
+            'original_urls',
+            'connection',
+            'transport',
+            'importance',
+            'initial_days',
+            'public_ai',
+            'read_history',
+            'auto_read',
+            'telegram_peer',
+            'telegram_account',
+            'telegram_username',
+        )
+        source_modified = any(field in source_fields and feed.get(field) != value for field, value in values.items())
         for field, value in values.items():
             self.db.execute(f'UPDATE feeds SET {field} = %s WHERE id = %s', (value, feed_id))
         if 'transport' in values and values['transport'] != feed['transport']:

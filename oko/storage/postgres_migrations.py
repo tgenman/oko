@@ -4,6 +4,7 @@ The reader only verifies the ledger. Migration callers supply an autocommit
 connection; one session advisory lock excludes concurrent release migrations.
 Migration SQL is trusted release code and must not contain transaction control.
 """
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
@@ -66,14 +67,16 @@ def migrate(db: psycopg.Connection[Any], migrations: Sequence[Migration]) -> Non
         raise RuntimeError('Schema is busy: another reader or migration is running')
     try:
         with db.transaction():
-            db.execute('''CREATE TABLE IF NOT EXISTS oko_schema_migrations (
+            db.execute("""CREATE TABLE IF NOT EXISTS oko_schema_migrations (
                 version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL,
-                applied_at timestamptz NOT NULL DEFAULT clock_timestamp())''')
+                applied_at timestamptz NOT NULL DEFAULT clock_timestamp())""")
             installed = _installed(db, migrations)
             for migration in migrations[installed:]:
                 db.execute(migration.sql, prepare=False)
-                db.execute('INSERT INTO oko_schema_migrations(version,name,checksum) VALUES (%s,%s,%s)',
-                           (migration.version, migration.name, migration.checksum))
+                db.execute(
+                    'INSERT INTO oko_schema_migrations(version,name,checksum) VALUES (%s,%s,%s)',
+                    (migration.version, migration.name, migration.checksum),
+                )
     finally:
         db.execute('SELECT pg_advisory_unlock(%s)', (key,))
 
@@ -90,9 +93,11 @@ def verify(db: psycopg.Connection[Any], migrations: Sequence[Migration]) -> None
 
 def verify_reader_permissions(db: psycopg.Connection[Any]) -> None:
     """Check prerequisites before migrating or starting with the reader role."""
-    row=db.execute("SELECT has_database_privilege(current_user,current_database(),'TEMPORARY')").fetchone()
+    row = db.execute("SELECT has_database_privilege(current_user,current_database(),'TEMPORARY')").fetchone()
     if row is None or not row[0]:
-        raise SchemaMismatch('Reader role needs TEMPORARY privilege on the Oko database; grant it before migrating or starting this release')
+        raise SchemaMismatch(
+            'Reader role needs TEMPORARY privilege on the Oko database; grant it before migrating or starting this release'
+        )
 
 
 def main() -> None:
@@ -103,20 +108,26 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description='Oko PostgreSQL release schema')
     parser.add_argument('--database-url-file', type=Path, required=True)
-    checks=parser.add_mutually_exclusive_group()
+    checks = parser.add_mutually_exclusive_group()
     checks.add_argument('--check', action='store_true', help='Verify schema and reader permissions; never execute DDL')
-    checks.add_argument('--check-reader-permissions', action='store_true', help='Preflight reader permissions before a schema migration')
+    checks.add_argument(
+        '--check-reader-permissions', action='store_true', help='Preflight reader permissions before a schema migration'
+    )
     args = parser.parse_args()
     dsn = private_database_url(args.database_url_file)
     with psycopg.connect(dsn, autocommit=True) as db:
         if args.check_reader_permissions:
             verify_reader_permissions(db)
         elif args.check:
-            verify(db,MIGRATIONS)
+            verify(db, MIGRATIONS)
             verify_reader_permissions(db)
         else:
-            migrate(db,MIGRATIONS)
-    print('PostgreSQL reader permissions verified' if args.check_reader_permissions else 'PostgreSQL schema verified: version ' + str(MIGRATIONS[-1].version))
+            migrate(db, MIGRATIONS)
+    print(
+        'PostgreSQL reader permissions verified'
+        if args.check_reader_permissions
+        else 'PostgreSQL schema verified: version ' + str(MIGRATIONS[-1].version)
+    )
 
 
 if __name__ == '__main__':

@@ -3,6 +3,7 @@
 A durable marker survives a supervisor crash. The next invocation fails closed
 until an operator checks the recorded owned process groups and removes it.
 """
+
 import asyncio
 import fcntl
 import json
@@ -20,8 +21,9 @@ from oko.processing.contracts import ProcessingError
 from .protocol import JobRequest, LEASE_SECONDS, MAX_RESULT_BYTES
 
 
-def supervise(control: Connection, root_name: str, request_data: dict[str, Any],
-              factory: Callable[[], CodexClient]) -> None:
+def supervise(
+    control: Connection, root_name: str, request_data: dict[str, Any], factory: Callable[[], CodexClient]
+) -> None:
     root = Path(root_name)
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock = (root / 'execution.lock').open('a+')
@@ -72,7 +74,7 @@ def supervise(control: Connection, root_name: str, request_data: dict[str, Any],
                 if process.returncode is not None and not group_exists(pid):
                     del groups[pid]
                     marker.write_text(json.dumps({'supervisor': os.getpid(), 'groups': sorted(groups)}))
-            await asyncio.sleep(.02)
+            await asyncio.sleep(0.02)
 
     async def execute() -> Any:
         adapter = factory()
@@ -86,8 +88,11 @@ def supervise(control: Connection, root_name: str, request_data: dict[str, Any],
         assert request.choice is not None
         catalog = await adapter.catalog()
         model = next((row for row in catalog if row['model'] == request.choice.model), None)
-        if model is None or request.choice.reasoning_effort not in model['reasoning_efforts'] or (
-                request.choice.fast and not model['fast_supported']):
+        if (
+            model is None
+            or request.choice.reasoning_effort not in model['reasoning_efforts']
+            or (request.choice.fast and not model['fast_supported'])
+        ):
             raise ProcessingError('Codex choice is absent from the verified catalog')
         return await adapter.complete(request.prompt, request.schema_, work / 'invocation', request.choice)
 
@@ -96,6 +101,7 @@ def supervise(control: Connection, root_name: str, request_data: dict[str, Any],
         loop = asyncio.get_running_loop()
         task = asyncio.create_task(execute())
         reaper = asyncio.create_task(retire_exited_groups())
+
         def monitor() -> None:
             nonlocal lease_until, mono_until
             while not finished.is_set():
@@ -104,7 +110,7 @@ def supervise(control: Connection, root_name: str, request_data: dict[str, Any],
                     loop.call_soon_threadsafe(task.cancel)
                     return
                 try:
-                    if control.poll(.1):
+                    if control.poll(0.1):
                         message = control.recv()
                         if message == 'renew':
                             if time.time() >= lease_until or time.monotonic() >= mono_until:
@@ -118,6 +124,7 @@ def supervise(control: Connection, root_name: str, request_data: dict[str, Any],
                 except (EOFError, OSError):
                     loop.call_soon_threadsafe(task.cancel)
                     return
+
         watcher = threading.Thread(target=monitor, daemon=True)
         watcher.start()
         try:
@@ -150,7 +157,7 @@ def supervise(control: Connection, root_name: str, request_data: dict[str, Any],
         # clearing the recovery barrier or returning a successful result.
         stop_deadline = time.monotonic() + 2
         while any(group_exists(pid) for pid in groups) and time.monotonic() < stop_deadline:
-            await asyncio.sleep(.02)
+            await asyncio.sleep(0.02)
         if any(group_exists(pid) for pid in groups):
             outcome = {'state': 'error', 'error': 'Codex process stop not confirmed; recovery required'}
         else:

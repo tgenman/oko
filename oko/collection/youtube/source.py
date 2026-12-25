@@ -1,4 +1,5 @@
 """YouTube Atom updates and captions only; never downloads video/audio."""
+
 from oko.diagnostics import record_caught
 from oko.collection import request_observation as observation
 import asyncio
@@ -11,13 +12,20 @@ from oko.collection.youtube.access import CaptionsBlocked
 
 class LocalCaptions:
     """Bound the synchronous SDK in an owned, cancellable, content-free worker."""
+
     def __init__(self, proxy: str | None = None) -> None:
         self.proxy = proxy
 
     async def fetch(self, video: str) -> str | None:
         process = await asyncio.create_subprocess_exec(
-            sys.executable, '-m', 'oko.collection.youtube.worker', video,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            sys.executable,
+            '-m',
+            'oko.collection.youtube.worker',
+            video,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
         assert process.stdout is not None
         try:
             async with asyncio.timeout(60):
@@ -41,7 +49,9 @@ class LocalCaptions:
             if result.get('error'):
                 if result.get('blocked'):
                     raise CaptionsBlocked(float(result.get('retry_after', 0)))
-                raise SourceError.from_worker('Не удалось получить субтитры; проверьте подключение и повторите загрузку', result)
+                raise SourceError.from_worker(
+                    'Не удалось получить субтитры; проверьте подключение и повторите загрузку', result
+                )
             text = result['text']
             if text is not None and not isinstance(text, str):
                 raise ValueError('text')

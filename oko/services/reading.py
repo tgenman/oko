@@ -8,6 +8,7 @@ from typing import Any, Literal, Protocol
 from oko.domain.errors import ActionError
 from oko.storage.composition import FolderContents
 
+
 class ReadingContents(Protocol):
     def members(self, identity: str) -> list[str]: ...
     def unviewed(self, identities: list[str]) -> set[str]: ...
@@ -22,8 +23,13 @@ class ReadingMutations(Protocol):
 
 
 class ReadingService:
-    def __init__(self, *, access: Callable[[], AbstractContextManager[Any]],
-                 contents: Callable[[], ReadingContents], mutations: Callable[[], ReadingMutations]) -> None:
+    def __init__(
+        self,
+        *,
+        access: Callable[[], AbstractContextManager[Any]],
+        contents: Callable[[], ReadingContents],
+        mutations: Callable[[], ReadingMutations],
+    ) -> None:
         self._access, self._reading, self._mutations = access, contents, mutations
         self._completions: dict[str, tuple[tuple[str, str], FolderContents | None]] = {}
 
@@ -65,12 +71,23 @@ class ReadingService:
     def complete(self, owner: str, token: str, scope: Literal['folder', 'feed'] = 'folder') -> set[str]:
         saved = self._completions.get(token)
         if not saved or saved[0] != (scope, owner):
-            raise ActionError('conflict', dict(message='Подтверждение устарело. Проверьте количество снова.', preview=self.preview(owner, scope)))
+            raise ActionError(
+                'conflict',
+                dict(message='Подтверждение устарело. Проверьте количество снова.', preview=self.preview(owner, scope)),
+            )
         contents = saved[1]
         if contents is None:
             return set()
         if self._contents(owner, scope) != contents:
-            raise ActionError('conflict', dict(message='Состав фида изменился. Подтвердите новое количество.' if scope == 'feed' else 'Состав папки изменился. Подтвердите новое количество.', preview=self.preview(owner, scope)))
+            raise ActionError(
+                'conflict',
+                dict(
+                    message='Состав фида изменился. Подтвердите новое количество.'
+                    if scope == 'feed'
+                    else 'Состав папки изменился. Подтвердите новое количество.',
+                    preview=self.preview(owner, scope),
+                ),
+            )
         self._mutations().viewed_set([identity for identity, _ in contents.members])
         return {identity for identity, _ in contents.members} | set(contents.cards)
 

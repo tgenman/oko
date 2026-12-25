@@ -1,4 +1,5 @@
 """Transaction-owned monotonic revision of source configuration."""
+
 from oko.storage.database import Database
 
 

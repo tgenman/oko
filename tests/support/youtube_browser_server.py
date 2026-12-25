@@ -1,4 +1,5 @@
 """Temporary real HTTP reader with a synthetic blocked caption source."""
+
 import json
 from pathlib import Path
 import secrets
@@ -27,8 +28,15 @@ def response(request):
 
 if __name__ == '__main__':
     token = secrets.token_urlsafe(24)
-    app = create_app(Path(sys.argv[1]), token=token, rss_enabled=True,
-                     rss_transport=httpx.MockTransport(response), youtube_captions=BlockedCaptions(), lease=60, grace=60)
+    app = create_app(
+        Path(sys.argv[1]),
+        token=token,
+        rss_enabled=True,
+        rss_transport=httpx.MockTransport(response),
+        youtube_captions=BlockedCaptions(),
+        lease=60,
+        grace=60,
+    )
     sock = socket.socket()
     sock.bind(('127.0.0.1', 0))
     print(json.dumps({'origin': f'http://127.0.0.1:{sock.getsockname()[1]}', 'token': token}), flush=True)

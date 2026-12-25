@@ -3,6 +3,7 @@
 These describe persisted/domain facts (including historical optional fields),
 not HTTP requests or responses. Only generated v3 models cross the HTTP boundary.
 """
+
 from __future__ import annotations
 from typing import Annotated, Any, Literal
 from pydantic import BeforeValidator, ConfigDict, Field, RootModel, StrictBool, StrictFloat, StrictInt, StrictStr
@@ -17,7 +18,6 @@ from oko.reader.wire import TimestampValue as datetime
 from oko.reader.wire import WireModel, boolean_constant, integer_constant
 
 
-
 class CodexChoice(WireModel):
     model_config = ConfigDict(extra='forbid')
     fast: StrictBool = Field(default=False, title='Fast')
@@ -30,11 +30,13 @@ class CodexSettings(WireModel):
     filter: CodexChoice
     theses: CodexChoice
 
+
 class CompletionPreview(WireModel):
     model_config = ConfigDict(extra='forbid')
     cards: StrictInt
     originals: StrictInt
     token: StrictStr
+
 
 class DiagnosticEntry(WireModel):
     model_config = ConfigDict(extra='forbid')
@@ -50,11 +52,13 @@ class DiagnosticEntry(WireModel):
     streams: dict[str, StrictInt]
     traceback: StrictStr
 
+
 class Originals(WireModel):
     model_config = ConfigDict(extra='forbid')
     owner: StrictStr | None
     scope: Literal['default', 'oko', 'folder', 'feed']
     value: StrictBool
+
 
 class Processor(WireModel):
     model_config = ConfigDict(extra='forbid')
@@ -62,11 +66,13 @@ class Processor(WireModel):
     scope: Literal['default', 'oko', 'folder', 'feed']
     value: StrictStr
 
+
 class PromptFilters(WireModel):
     model_config = ConfigDict(extra='forbid')
     owner: StrictStr | None
     scope: Literal['default', 'oko', 'folder', 'feed']
     value: StrictStr
+
 
 class PromptTheses(WireModel):
     model_config = ConfigDict(extra='forbid')
@@ -74,11 +80,13 @@ class PromptTheses(WireModel):
     scope: Literal['default', 'oko', 'folder', 'feed']
     value: StrictStr
 
+
 class Theses(WireModel):
     model_config = ConfigDict(extra='forbid')
     owner: StrictStr | None
     scope: Literal['default', 'oko', 'folder', 'feed']
     value: StrictBool
+
 
 class FeedRefreshMinutes(WireModel):
     owner: StrictStr | None
@@ -104,10 +112,12 @@ class Folder(WireModel):
     position: StrictInt | MISSING = Field(default=MISSING, title='Position')
     title: StrictStr = Field(..., title='Title')
 
+
 class ProblemObject(WireModel):
     model_config = ConfigDict(extra='forbid')
     id: StrictStr = Field(..., title='Id')
     kind: Literal['settings', 'feed', 'folder', 'material'] = Field(..., title='Kind')
+
 
 class ProcessorCheck(WireModel):
     model_config = ConfigDict(extra='forbid')
@@ -115,6 +125,7 @@ class ProcessorCheck(WireModel):
     mode: StrictStr
     model: StrictStr
     models: list[StrictStr]
+
 
 class QuotaWindow(WireModel):
     model_config = ConfigDict(extra='forbid')
@@ -132,6 +143,7 @@ class SettingOverrides(WireModel):
     prompt_theses: StrictStr | MISSING = MISSING
     theses: StrictBool | MISSING = MISSING
 
+
 class SourceStatus(WireModel):
     model_config = ConfigDict(extra='forbid')
     changes: StrictStr | None | MISSING = Field(default=MISSING, title='Changes')
@@ -139,13 +151,6 @@ class SourceStatus(WireModel):
     feed_id: StrictStr = Field(..., title='Feed Id')
     gap: StrictStr | None | MISSING = Field(default=MISSING, title='Gap')
     title: StrictStr = Field(..., title='Title')
-
-
-
-
-
-
-
 
 
 class YouTube(WireModel):
@@ -160,6 +165,7 @@ class YouTube(WireModel):
     reason: StrictStr = Field(..., title='Reason')
     strikes: StrictInt | None = Field(..., title='Strikes')
 
+
 class CodexState(WireModel):
     model_config = ConfigDict(extra='forbid')
     auth: StrictStr | MISSING = MISSING
@@ -171,10 +177,12 @@ class CodexState(WireModel):
     reason: StrictStr
     version: StrictStr | None | MISSING = MISSING
 
+
 class CompletionConflict(WireModel):
     model_config = ConfigDict(extra='forbid')
     message: StrictStr
     preview: CompletionPreview
+
 
 class Problem(WireModel):
     model_config = ConfigDict(extra='ignore')
@@ -193,6 +201,7 @@ class Problem(WireModel):
     state: Literal['current', 'retrying', 'finished'] = Field(..., title='State')
     title: StrictStr = Field(..., title='Title')
 
+
 class ProblemSnapshot(WireModel):
     model_config = ConfigDict(extra='forbid')
     count: StrictInt = Field(..., title='Count')
@@ -200,16 +209,20 @@ class ProblemSnapshot(WireModel):
     recent: list[Problem] = Field(..., title='Recent')
     updated_at: StrictFloat = Field(..., title='Updated At')
 
+
 class Status(WireModel):
     model_config = ConfigDict(extra='forbid')
     error: StrictStr | None | MISSING = Field(default=MISSING, title='Error')
-    initial_histories: list[InitialHistoryStatus | DamagedHistoryStatus] | MISSING = Field(default=MISSING, title='Initial Histories')
+    initial_histories: list[InitialHistoryStatus | DamagedHistoryStatus] | MISSING = Field(
+        default=MISSING, title='Initial Histories'
+    )
     problems: ProblemSnapshot | MISSING = MISSING
     ready_sources: StrictInt = Field(..., title='Ready Sources')
     sources: list[SourceStatus] = Field(..., title='Sources')
     total_sources: StrictInt = Field(..., title='Total Sources')
     viewed_ids: list[StrictStr] | MISSING = Field(default=MISSING, title='Viewed Ids')
     youtube: YouTube | None | MISSING = MISSING
+
 
 class SubscriptionFeed(WireModel):
     initial_history_invalid: StrictBool | MISSING = MISSING
@@ -240,6 +253,7 @@ class EffectiveSettings(WireModel):
     feed: SubscriptionFeed | MISSING = MISSING
     overrides: SettingOverrides
 
+
 class Feed(WireModel):
     initial_history_invalid: StrictBool | MISSING = MISSING
     has_unviewed: StrictBool
@@ -265,6 +279,7 @@ class Feed(WireModel):
     title: StrictStr = Field(..., title='Title')
     transport: Literal['rss', 'telegram', 'youtube'] | None | MISSING = Field(default=MISSING, title='Transport')
 
+
 class FeedVerification(WireModel):
     model_config = ConfigDict(extra='forbid')
     existing: SubscriptionFeed | None
@@ -272,6 +287,7 @@ class FeedVerification(WireModel):
     title: StrictStr
     url: StrictStr
     verification: StrictStr
+
 
 class Navigation(WireModel):
     model_config = ConfigDict(extra='forbid')

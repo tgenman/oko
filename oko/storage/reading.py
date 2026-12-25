@@ -3,12 +3,13 @@
 No values survive the calculation. The caller must not mutate storage
 or suspend while a snapshot is active; it is not a multi-request transaction.
 """
+
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from copy import deepcopy
-from datetime import datetime,timezone
+from datetime import datetime, timezone
 import math
 import json
 from pathlib import Path
@@ -34,6 +35,7 @@ def reading_snapshot() -> Iterator[None]:
 
 def reading_value(read: Callable[P, R]) -> Callable[P, R]:
     """Memoize an unmodified fact inside an explicitly owned reading snapshot."""
+
     @wraps(read)
     def value(*args: P.args, **kwargs: P.kwargs) -> R:
         saved = _values.get()
@@ -43,6 +45,7 @@ def reading_value(read: Callable[P, R]) -> Callable[P, R]:
         if key not in saved:
             saved[key] = read(*args, **kwargs)
         return cast(R, saved[key])
+
     return value
 
 
@@ -82,14 +85,19 @@ def stable_reader_time(offset: float, now: float, wall: float) -> Iterator[None]
 
 
 def retry_time(deadline: float, now: float, wall: float) -> float | None:
-    if not math.isfinite(deadline):return None
+    if not math.isfinite(deadline):
+        return None
     stable = _clock.get()
     if stable is not None:
-        value=stable[0]+deadline if deadline>stable[1] else None
-    else:value=wall+max(0,deadline-now)
-    if value is None or not math.isfinite(value):return None
-    try:datetime.fromtimestamp(value,timezone.utc)
-    except (ValueError,OverflowError,OSError):return None
+        value = stable[0] + deadline if deadline > stable[1] else None
+    else:
+        value = wall + max(0, deadline - now)
+    if value is None or not math.isfinite(value):
+        return None
+    try:
+        datetime.fromtimestamp(value, timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return None
     return value
 
 

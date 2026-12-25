@@ -1,4 +1,5 @@
 """Preparation and acceptance of domain results; workers own attempts and models."""
+
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
@@ -18,7 +19,9 @@ class ProcessingOperations(Protocol):
     def revision(self, item: str) -> str: ...
     def prepare(self, item: str, kind: Kind) -> ProcessingPreparation: ...
     def current(self, value: ProcessingInput) -> bool: ...
-    def apply(self, value: ProcessingInput, result: FilterResult | Theses | None, origin: dict[str, Any] | None) -> None: ...
+    def apply(
+        self, value: ProcessingInput, result: FilterResult | Theses | None, origin: dict[str, Any] | None
+    ) -> None: ...
     def codex_config(self) -> CodexSettings | None: ...
     def refresh(self, item: str) -> None: ...
     def regenerate(self, item: str, kind: Kind) -> bool: ...
@@ -28,20 +31,27 @@ class ProcessingOperations(Protocol):
 
 
 class ProcessingService:
-    def __init__(self, *, access: Callable[[], AbstractContextManager[Any]],
-                 repository: Callable[[], ProcessingOperations],
-                 snapshot: Callable[[], AbstractContextManager[Any]]) -> None:
+    def __init__(
+        self,
+        *,
+        access: Callable[[], AbstractContextManager[Any]],
+        repository: Callable[[], ProcessingOperations],
+        snapshot: Callable[[], AbstractContextManager[Any]],
+    ) -> None:
         self._access, self._repository, self._snapshot = access, repository, snapshot
 
     @repository_access
     def candidates(self, kind: Kind, *, item: str) -> list[tuple[str, str | None, bool, str]]:
         with self._snapshot():
-            repository=self._repository()
-            return [(identity,input_hash,repository.satisfied(identity,kind),repository.revision(identity)) for identity,input_hash in repository.candidates(kind,item=item)]
+            repository = self._repository()
+            return [
+                (identity, input_hash, repository.satisfied(identity, kind), repository.revision(identity))
+                for identity, input_hash in repository.candidates(kind, item=item)
+            ]
 
     @repository_access
     def prepare(self, item: str, kind: Kind) -> ProcessingPreparation:
-        return self._repository().prepare(item,kind)
+        return self._repository().prepare(item, kind)
 
     @repository_access
     def current(self, value: ProcessingInput) -> bool:
@@ -49,12 +59,14 @@ class ProcessingService:
             return self._repository().current(value)
 
     @repository_access
-    def accept(self, value: ProcessingInput, result: FilterResult | Theses | None, origin: dict[str, Any] | None) -> None:
+    def accept(
+        self, value: ProcessingInput, result: FilterResult | Theses | None, origin: dict[str, Any] | None
+    ) -> None:
         if not self.current(value):
             raise StaleInput
         if result is not None:
             result.validate_sources(value.request)
-        self._repository().apply(value,result,origin)
+        self._repository().apply(value, result, origin)
 
     @repository_access
     def codex_config(self) -> CodexSettings | None:
@@ -66,7 +78,7 @@ class ProcessingService:
 
     @repository_access
     def regenerate(self, item: str, kind: Kind) -> bool:
-        return self._repository().regenerate(item,kind)
+        return self._repository().regenerate(item, kind)
 
     @repository_access
     def reconcile(self) -> None:

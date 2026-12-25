@@ -3,6 +3,7 @@
 Kept while unrelated scenario setups migrate to explicit status observations.
 Lifecycle tests exercise retired session endpoints directly.
 """
+
 from httpx import Client, Response
 
 

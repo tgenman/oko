@@ -1,4 +1,5 @@
 """Run subscription fixture writes at an application-owned boundary."""
+
 from typing import Any
 
 from oko.storage.store import Store

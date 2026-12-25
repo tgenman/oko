@@ -1,4 +1,5 @@
 """Explicit Codex choices for future work; not a result freshness policy."""
+
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +18,7 @@ class CodexSettings(BaseModel):
 
     def validate_catalog(self, models: list[dict[str, Any]]) -> None:
         from oko.processing.contracts import ProcessingError
+
         by_id = {row['model']: row for row in models}
         for kind, value in self.model_dump().items():
             model = by_id.get(value['model'])

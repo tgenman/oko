@@ -8,7 +8,7 @@ import httpx
 from .config import ProcessorConfig, loopback
 from .contracts import ProcessingError, ProcessingRequest, Theses, FilterResult, result_type, processing_instruction
 
-GENERATION_PARAMETERS: dict[str, Any] = dict(temperature=0,max_tokens=4096,reasoning_effort='none')
+GENERATION_PARAMETERS: dict[str, Any] = dict(temperature=0, max_tokens=4096, reasoning_effort='none')
 
 
 class LlamaCpp:
@@ -43,41 +43,75 @@ class LlamaCpp:
     def _client(self) -> httpx.AsyncClient:
         # No inherited proxy, redirects or content logging. Cancel closes our request,
         # never sends an unload/stop command to the shared model server.
-        return httpx.AsyncClient(transport=self.transport, timeout=httpx.Timeout(120, connect=5), trust_env=False, follow_redirects=False)
+        return httpx.AsyncClient(
+            transport=self.transport, timeout=httpx.Timeout(120, connect=5), trust_env=False, follow_redirects=False
+        )
 
     async def check(self) -> dict[str, Any]:
         async with self._client() as client:
             listing = await self._json(client, 'GET', '/v1/models')
             models = listing.get('data', [])
-            selected = next((m for m in models if isinstance(m, dict) and m.get('id') == self.config.model), None) if isinstance(models, list) else None
+            selected = (
+                next((m for m in models if isinstance(m, dict) and m.get('id') == self.config.model), None)
+                if isinstance(models, list)
+                else None
+            )
             if not selected:
                 raise ProcessingError('Выбранная модель отсутствует в llama.cpp')
             props = await self._json(client, 'GET', '/props')
             if props.get('role') == 'router':
                 # Router properties describe the dispatcher, not the selected GGUF.
-                props = await self._json(client, 'GET', '/props?' + urlencode({'model': self.config.model, 'autoload': 'false'}))
+                props = await self._json(
+                    client, 'GET', '/props?' + urlencode({'model': self.config.model, 'autoload': 'false'})
+                )
             # Metadata identifies a loaded native server, not an arbitrary proxy
             # or RPC deployment. Local admission also requires explicit user
             # confirmation of execution on this computer without forwarding.
             meta = selected.get('meta')
             path = props.get('model_path')
-            local = (self.config.local_execution and loopback(self.config.endpoint) and len(models) == 1
-                     and selected.get('owned_by') == 'llamacpp'
-                     and isinstance(meta, dict) and isinstance(meta.get('size'), int)
-                     and not isinstance(meta.get('size'), bool) and meta['size'] > 0
-                     and isinstance(path, str) and path.lower().endswith('.gguf')
-                     and isinstance(props.get('build_info'), str) and bool(props['build_info']))
-            return dict(local=local, model=self.config.model,
-                        models=[m['id'] for m in models if isinstance(m, dict) and isinstance(m.get('id'), str)],
-                        mode='Локальная модель' if local else 'Удалённая или непроверенная обработка: требуется разрешение публичного AI')
+            local = (
+                self.config.local_execution
+                and loopback(self.config.endpoint)
+                and len(models) == 1
+                and selected.get('owned_by') == 'llamacpp'
+                and isinstance(meta, dict)
+                and isinstance(meta.get('size'), int)
+                and not isinstance(meta.get('size'), bool)
+                and meta['size'] > 0
+                and isinstance(path, str)
+                and path.lower().endswith('.gguf')
+                and isinstance(props.get('build_info'), str)
+                and bool(props['build_info'])
+            )
+            return dict(
+                local=local,
+                model=self.config.model,
+                models=[m['id'] for m in models if isinstance(m, dict) and isinstance(m.get('id'), str)],
+                mode='Локальная модель'
+                if local
+                else 'Удалённая или непроверенная обработка: требуется разрешение публичного AI',
+            )
 
     async def generate(self, request: ProcessingRequest) -> Theses | FilterResult:
-        if sum(len(s.text) + len(s.title) + (len(s.reply_preview.model_dump_json()) if s.reply_preview else 0) for s in request.sources) > 150_000:
+        if (
+            sum(
+                len(s.text) + len(s.title) + (len(s.reply_preview.model_dump_json()) if s.reply_preview else 0)
+                for s in request.sources
+            )
+            > 150_000
+        ):
             raise ProcessingError('Материал превышает лимит входа; текст не обрезан')
-        body = dict(model=self.config.model, stream=False, response_format={'type': 'json_object', 'schema': result_type(request).model_json_schema()},
-                    **GENERATION_PARAMETERS, cache_prompt=False, messages=[
-            dict(role='system', content=processing_instruction(request)),
-            dict(role='user', content=request.model_dump_json())])
+        body = dict(
+            model=self.config.model,
+            stream=False,
+            response_format={'type': 'json_object', 'schema': result_type(request).model_json_schema()},
+            **GENERATION_PARAMETERS,
+            cache_prompt=False,
+            messages=[
+                dict(role='system', content=processing_instruction(request)),
+                dict(role='user', content=request.model_dump_json()),
+            ],
+        )
         async with self._client() as client:
             result = await self._json(client, 'POST', '/v1/chat/completions', body)
         try:

@@ -1,4 +1,5 @@
 """Resources and commit checks owned by one synchronous transaction."""
+
 from collections.abc import Callable
 from typing import Any
 

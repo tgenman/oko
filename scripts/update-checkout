@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fast-forward this checkout, then build and validate its prepared frontend."""
+
 import argparse
 import os
 from pathlib import Path
@@ -22,7 +23,9 @@ def main():
         python = shutil.which(os.environ.get('OKO_PYTHON', default_python))
         if not python:
             raise RuntimeError('Python unavailable; set OKO_PYTHON to the prepared runtime.')
-        subprocess.run([python, '-c', 'from oko.reader.static import validate_frontend; validate_frontend()'], cwd=ROOT, check=True)
+        subprocess.run(
+            [python, '-c', 'from oko.reader.static import validate_frontend; validate_frontend()'], cwd=ROOT, check=True
+        )
         head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
         print('Updated, built and validated:', head)
         return 0

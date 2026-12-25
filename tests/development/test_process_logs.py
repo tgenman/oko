@@ -1,4 +1,5 @@
 """Subprocess startup failures retain useful diagnostics across retries."""
+
 import pytest
 
 from tests.support.processes import launch, connect, cleanup

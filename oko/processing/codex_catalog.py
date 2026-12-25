@@ -1,4 +1,5 @@
 """Read the supported Codex catalogue without starting a thread or a turn."""
+
 from __future__ import annotations
 
 import asyncio
@@ -26,16 +27,34 @@ async def catalog() -> list[dict[str, Any]]:
             args = [*sandbox_command(binary, work, auth), 'app-server']
             for feature in FEATURES:
                 args.extend(['--disable', feature])
-            args.extend(['-c', 'mcp_servers={}', '-c', 'analytics.enabled=false',
-                         '-c', 'sqlite_home=' + json.dumps(str(work)),
-                         '-c', 'log_dir=' + json.dumps(str(work))])
-            env = {key: value for key, value in os.environ.items()
-                   if key in ('HOME', 'CODEX_HOME', 'PATH', 'LANG', 'LC_ALL')}
+            args.extend(
+                [
+                    '-c',
+                    'mcp_servers={}',
+                    '-c',
+                    'analytics.enabled=false',
+                    '-c',
+                    'sqlite_home=' + json.dumps(str(work)),
+                    '-c',
+                    'log_dir=' + json.dumps(str(work)),
+                ]
+            )
+            env = {
+                key: value
+                for key, value in os.environ.items()
+                if key in ('HOME', 'CODEX_HOME', 'PATH', 'LANG', 'LC_ALL')
+            }
             env.update(RUST_LOG='off', RUST_BACKTRACE='0', TMPDIR=str(work), CODEX_HOME=str(auth))
             process = await asyncio.create_subprocess_exec(
-                *args, cwd=work, env=env, stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                start_new_session=True, limit=2_000_000)
+                *args,
+                cwd=work,
+                env=env,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+                limit=2_000_000,
+            )
             try:
                 return await asyncio.wait_for(_receive(process), timeout=15)
             finally:
@@ -111,9 +130,14 @@ def _normalise(raw: Any) -> dict[str, Any] | None:
     default = raw.get('isDefault')
     default_effort = raw.get('defaultReasoningEffort')
     options = raw.get('supportedReasoningEfforts')
-    if (not isinstance(model, str) or not model.strip() or
-            not isinstance(name, str) or not name.strip() or
-            not isinstance(default, bool) or not isinstance(options, list)):
+    if (
+        not isinstance(model, str)
+        or not model.strip()
+        or not isinstance(name, str)
+        or not name.strip()
+        or not isinstance(default, bool)
+        or not isinstance(options, list)
+    ):
         raise ValueError('invalid model capabilities')
     efforts = []
     for option in options:
@@ -128,10 +152,19 @@ def _normalise(raw: Any) -> dict[str, Any] | None:
     # capability metadata never grants Fast support.
     tiers = raw.get('serviceTiers', [])
     legacy = raw.get('additionalSpeedTiers', [])
-    if (not isinstance(tiers, list) or not isinstance(legacy, list) or
-            any(not isinstance(tier, dict) or not isinstance(tier.get('id'), str) for tier in tiers) or
-            any(not isinstance(tier, str) for tier in legacy)):
+    if (
+        not isinstance(tiers, list)
+        or not isinstance(legacy, list)
+        or any(not isinstance(tier, dict) or not isinstance(tier.get('id'), str) for tier in tiers)
+        or any(not isinstance(tier, str) for tier in legacy)
+    ):
         raise ValueError('invalid service tiers')
     fast = any(tier['id'] in ('priority', 'fast') for tier in tiers) or 'fast' in legacy
-    return dict(model=model, display_name=name, default=default, reasoning_efforts=efforts,
-                default_reasoning_effort=default_effort, fast_supported=fast)
+    return dict(
+        model=model,
+        display_name=name,
+        default=default,
+        reasoning_efforts=efforts,
+        default_reasoning_effort=default_effort,
+        fast_supported=fast,
+    )

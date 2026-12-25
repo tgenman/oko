@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Serialize immutable reader/helper releases without replacing infrastructure."""
+
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -25,16 +26,22 @@ def validate(value):
         sha = value['sha']
         schema = value['schema']
         codex = value['codex']
-        valid = (value['version'] == 1 and re.fullmatch('[0-9a-f]{40}', sha)
-                 and re.fullmatch('ghcr.io/tgenman/oko-runtime@sha256:[0-9a-f]{64}', value['image'])
-                 and value['platform'] == 'linux/amd64'
-                 and value['helper'] == dict(release=sha, protocol=1)
-                 and type(schema['minimum']) is int and type(schema['maximum']) is int
-                 and 1 <= schema['minimum'] <= schema['maximum']
-                 and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', codex['version'])
-                 and codex['target'] == 'x86_64-unknown-linux-musl'
-                 and all(re.fullmatch('[0-9a-f]{64}', codex[k]) for k in
-                         ('archive_sha256', 'binary_sha256', 'code_mode_host_sha256')))
+        valid = (
+            value['version'] == 1
+            and re.fullmatch('[0-9a-f]{40}', sha)
+            and re.fullmatch('ghcr.io/tgenman/oko-runtime@sha256:[0-9a-f]{64}', value['image'])
+            and value['platform'] == 'linux/amd64'
+            and value['helper'] == dict(release=sha, protocol=1)
+            and type(schema['minimum']) is int
+            and type(schema['maximum']) is int
+            and 1 <= schema['minimum'] <= schema['maximum']
+            and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', codex['version'])
+            and codex['target'] == 'x86_64-unknown-linux-musl'
+            and all(
+                re.fullmatch('[0-9a-f]{64}', codex[k])
+                for k in ('archive_sha256', 'binary_sha256', 'code_mode_host_sha256')
+            )
+        )
         if not valid:
             raise ValueError
     except (KeyError, TypeError, ValueError):
@@ -49,8 +56,9 @@ def read_manifest(path):
 
 
 def command(*args, env=None, cwd=None, timeout=120):
-    return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True,
-                          env=env, cwd=cwd, timeout=timeout).stdout.strip()
+    return subprocess.run(
+        list(map(str, args)), check=True, capture_output=True, text=True, env=env, cwd=cwd, timeout=timeout
+    ).stdout.strip()
 
 
 def atomic(path, value):
@@ -87,15 +95,16 @@ def point(path, target):
 
 def compose(root, release, *args):
     env = dict(os.environ, OKO_IMAGE=release['image'])
-    return command('docker', 'compose', '-f', root / 'releases' / release['sha'] / 'deployment/compose.app.yaml',
-                   *args, env=env)
+    return command(
+        'docker', 'compose', '-f', root / 'releases' / release['sha'] / 'deployment/compose.app.yaml', *args, env=env
+    )
 
 
 def database_state(root, release):
     # A cutover may select a new schema in the private DSN. Both identities must
     # select that same database/schema; inspecting the old `oko` schema would
     # give an unrelated compatibility result. The DSNs never leave these files.
-    probe = '''import json,psycopg
+    probe = """import json,psycopg
 from pathlib import Path
 from oko.storage.credentials import private_database_url
 states=[]
@@ -105,24 +114,55 @@ for identity in ('reader','migrator'):
 assert states[0]==states[1]
 database,schema,version=states[0]
 print(json.dumps(dict(database=database,schema=schema,version=version)))
-'''
-    raw = command('docker', 'run', '--rm', '--network', 'oko-backend', '--read-only', '--cap-drop', 'ALL',
-                  '--security-opt', 'no-new-privileges', '--memory', '128m', '--pids-limit', '32',
-                  '-v', str(root / 'secrets/database-reader') + ':/run/secrets/database-reader:ro',
-                  '-v', str(root / 'secrets/database-migrator') + ':/run/secrets/database-migrator:ro',
-                  '--entrypoint', 'python', release['image'], '-c', probe)
+"""
+    raw = command(
+        'docker',
+        'run',
+        '--rm',
+        '--network',
+        'oko-backend',
+        '--read-only',
+        '--cap-drop',
+        'ALL',
+        '--security-opt',
+        'no-new-privileges',
+        '--memory',
+        '128m',
+        '--pids-limit',
+        '32',
+        '-v',
+        str(root / 'secrets/database-reader') + ':/run/secrets/database-reader:ro',
+        '-v',
+        str(root / 'secrets/database-migrator') + ':/run/secrets/database-migrator:ro',
+        '--entrypoint',
+        'python',
+        release['image'],
+        '-c',
+        probe,
+    )
     value = json.loads(raw)
-    if (type(value.get('version')) is not int or value['version'] < 1
-            or not isinstance(value.get('schema'), str) or not value['schema']
-            or not isinstance(value.get('database'), str) or not value['database']):
+    if (
+        type(value.get('version')) is not int
+        or value['version'] < 1
+        or not isinstance(value.get('schema'), str)
+        or not value['schema']
+        or not isinstance(value.get('database'), str)
+        or not value['database']
+    ):
         raise ValueError('Database schema version could not be verified')
     return value
 
 
 def immutable_containers():
-    names = ('oko-infra-postgres-1', 'oko-monitoring-loki-1', 'oko-monitoring-alloy-1',
-             'oko-monitoring-prometheus-1', 'oko-monitoring-grafana-1',
-             'oko-monitoring-node-exporter-1', 'oko-monitoring-postgres-exporter-1')
+    names = (
+        'oko-infra-postgres-1',
+        'oko-monitoring-loki-1',
+        'oko-monitoring-alloy-1',
+        'oko-monitoring-prometheus-1',
+        'oko-monitoring-grafana-1',
+        'oko-monitoring-node-exporter-1',
+        'oko-monitoring-postgres-exporter-1',
+    )
     return {name: command('docker', 'inspect', '--format', '{{.Id}}', name) for name in names}
 
 
@@ -161,12 +201,21 @@ def prepare(root, release, token, *, cached=False):
         with tempfile.TemporaryDirectory(prefix='oko-registry-') as temporary:
             env = dict(os.environ, DOCKER_CONFIG=temporary)
             if token is not None:
-                if not isinstance(token, str) or not 20 <= len(token) <= 16000 or not token.isascii() or any(c.isspace() for c in token):
+                if (
+                    not isinstance(token, str)
+                    or not 20 <= len(token) <= 16000
+                    or not token.isascii()
+                    or any(c.isspace() for c in token)
+                ):
                     raise ValueError('Invalid package-scoped registry credential')
                 atomic(Path(temporary) / 'config.json', {'auths': {'ghcr.io': {'registrytoken': token}}})
             command('docker', 'pull', release['image'], env=env, timeout=300)
     image = json.loads(command('docker', 'image', 'inspect', release['image']))[0]
-    if image['Architecture'] != 'amd64' or image['Os'] != 'linux' or image['Config']['Labels'].get('org.opencontainers.image.revision') != release['sha']:
+    if (
+        image['Architecture'] != 'amd64'
+        or image['Os'] != 'linux'
+        or image['Config']['Labels'].get('org.opencontainers.image.revision') != release['sha']
+    ):
         raise ValueError('Image architecture or revision differs from manifest')
     if not cached:
         previous = os.umask(0o022)
@@ -175,8 +224,16 @@ def prepare(root, release, token, *, cached=False):
             command('uv', 'sync', '--frozen', '--no-dev', '--python', '/usr/bin/python3', cwd=source, timeout=300)
         finally:
             os.umask(previous)
-    command('runuser', '-u', 'okocodex', '--', source / '.venv/bin/python', '-c',
-            'import oko.processing.codex_bridge', cwd=source)
+    command(
+        'runuser',
+        '-u',
+        'okocodex',
+        '--',
+        source / '.venv/bin/python',
+        '-c',
+        'import oko.processing.codex_bridge',
+        cwd=source,
+    )
     return source
 
 
@@ -185,8 +242,15 @@ def stop(root, release):
     command('systemctl', 'stop', 'oko-codex.service')
     if compose(root, release, 'ps', '--status', 'running', '--quiet', 'reader'):
         raise ValueError('Reader did not stop')
-    if subprocess.run(['systemctl', 'is-active', '--quiet', 'oko-codex.service'],
-                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0:
+    if (
+        subprocess.run(
+            ['systemctl', 'is-active', '--quiet', 'oko-codex.service'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+        ).returncode
+        == 0
+    ):
         raise ValueError('Helper did not stop')
 
 
@@ -206,7 +270,7 @@ def activate(root, release, helper_config, unit, history):
 def health(root, release):
     # All probes execute within the reader's network/mount boundary. TLS and the
     # private service bearer are verified by the existing control interface.
-    probe = '''import http.client,json,socket,urllib.request
+    probe = """import http.client,json,socket,urllib.request
 from pathlib import Path
 from oko.reader.control import status
 value=status(json.loads(Path('/data/runtime.json').read_text()))
@@ -222,7 +286,7 @@ try:
  response=connection.getresponse();helper=json.loads(response.read())
  assert response.status==200 and helper['release']==EXPECTED_RELEASE
 finally:connection.close()
-'''.replace('EXPECTED_RELEASE', repr(release['sha']))
+""".replace('EXPECTED_RELEASE', repr(release['sha']))
     compose(root, release, 'exec', '-T', 'reader', 'python', '-c', probe)
 
 
@@ -235,11 +299,30 @@ def migration_backup(root):
 
 
 def migrate(root, release):
-    command('docker', 'run', '--rm', '--network', 'oko-backend', '--read-only', '--cap-drop', 'ALL',
-            '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:mode=1777',
-            '-v', str(root / 'secrets/database-migrator') + ':/run/secrets/database:ro',
-            '--entrypoint', 'python', release['image'], '-m', 'oko.storage.postgres_migrations',
-            '--database-url-file', '/run/secrets/database', timeout=180)
+    command(
+        'docker',
+        'run',
+        '--rm',
+        '--network',
+        'oko-backend',
+        '--read-only',
+        '--cap-drop',
+        'ALL',
+        '--security-opt',
+        'no-new-privileges',
+        '--tmpfs',
+        '/tmp:mode=1777',
+        '-v',
+        str(root / 'secrets/database-migrator') + ':/run/secrets/database:ro',
+        '--entrypoint',
+        'python',
+        release['image'],
+        '-m',
+        'oko.storage.postgres_migrations',
+        '--database-url-file',
+        '/run/secrets/database',
+        timeout=180,
+    )
 
 
 def change(root, release, *, token=None):
@@ -263,16 +346,27 @@ def change(root, release, *, token=None):
         version = database['version']
         if version > release['schema']['maximum'] or (rollback and version < release['schema']['minimum']):
             if rollback:
-                raise ValueError('Rollback blocked by incompatible database schema; writes stopped, preserve data and choose forward repair or a backward migration')
+                raise ValueError(
+                    'Rollback blocked by incompatible database schema; writes stopped, preserve data and choose forward repair or a backward migration'
+                )
             raise ValueError('Deploy blocked by incompatible database schema; explicit recovery required')
         if release == current:
             health(root, release)
-            return dict(success=True, already_installed=True, sha=release['sha'], image=release['image'],
-                        schema_version=version, database_schema=database['schema'])
+            return dict(
+                success=True,
+                already_installed=True,
+                sha=release['sha'],
+                image=release['image'],
+                schema_version=version,
+                database_schema=database['schema'],
+            )
         if (root / 'operator').resolve() != root / 'releases' / current['sha'] / 'deployment':
             raise ValueError('Installed operator source is inconsistent')
         helper = json.loads(command('cat', '/var/lib/oko-codex/helper.json'))
-        if helper['release'] != current['sha'] or (root / 'codex/current').resolve() != root / 'releases' / current['sha']:
+        if (
+            helper['release'] != current['sha']
+            or (root / 'codex/current').resolve() != root / 'releases' / current['sha']
+        ):
             raise ValueError('Installed helper source is inconsistent')
         identifiers = immutable_containers()
         history = root / 'deployment-history' / (str(time.time_ns()) + '-' + release['sha'])
@@ -282,9 +376,17 @@ def change(root, release, *, token=None):
         old_unit = history / 'previous-helper.service'
         old_unit.write_text(command('cat', '/etc/systemd/system/oko-codex.service') + '\n')
         started = time.monotonic()
-        receipt = dict(success=False, sha=release['sha'], image=release['image'], previous_sha=current['sha'],
-                       schema_version=version, database_schema=database['schema'], migrated=False,
-                       rolled_back=False, timestamp=time.time())
+        receipt = dict(
+            success=False,
+            sha=release['sha'],
+            image=release['image'],
+            previous_sha=current['sha'],
+            schema_version=version,
+            database_schema=database['schema'],
+            migrated=False,
+            rolled_back=False,
+            timestamp=time.time(),
+        )
         try:
             if not rollback:
                 stop(root, current)
@@ -298,14 +400,22 @@ def change(root, release, *, token=None):
                 version = migrated['version']
             if not release['schema']['minimum'] <= version <= release['schema']['maximum']:
                 raise ValueError('Target schema does not match release manifest')
-            activate(root, release, helper, root / 'releases' / release['sha'] / 'deployment/systemd/oko-codex.service', history)
+            activate(
+                root,
+                release,
+                helper,
+                root / 'releases' / release['sha'] / 'deployment/systemd/oko-codex.service',
+                history,
+            )
             health(root, release)
             if immutable_containers() != identifiers:
                 raise ValueError('Infrastructure changed during the application deployment')
             atomic(root / 'previous-release.json', current)
             atomic(root / 'release.json', release)
             point(root / 'operator', root / 'releases' / release['sha'] / 'deployment')
-            receipt.update(success=True, schema_version=version, maintenance_seconds=round(time.monotonic()-started, 3))
+            receipt.update(
+                success=True, schema_version=version, maintenance_seconds=round(time.monotonic() - started, 3)
+            )
             atomic(history / 'result.json', receipt)
             return receipt
         except BaseException as error:
@@ -341,11 +451,11 @@ def authorize(root, public_key):
     if root != DEFAULT_ROOT or os.geteuid() != 0:
         raise ValueError('SSH authorization requires the root-owned /srv/oko installation')
     source = Path(__file__).resolve()
-    if (source.parent.parent.parent != root / 'releases'
-            or not re.fullmatch('[0-9a-f]{40}', source.parent.parent.name)):
+    if source.parent.parent.parent != root / 'releases' or not re.fullmatch('[0-9a-f]{40}', source.parent.parent.name):
         raise ValueError('Authorize only from an immutable reviewed release')
     import grp
     import pwd
+
     with maintenance(root):
         try:
             if pwd.getpwuid(20004).pw_name != 'oko-deploy':
@@ -366,11 +476,26 @@ def authorize(root, public_key):
         try:
             account = pwd.getpwnam('oko-deploy')
         except KeyError:
-            command('useradd', '--system', '--uid', '20004', '--gid', 'oko-deploy',
-                    '--home-dir', '/var/lib/oko-deploy', '--shell', '/bin/sh', 'oko-deploy')
+            command(
+                'useradd',
+                '--system',
+                '--uid',
+                '20004',
+                '--gid',
+                'oko-deploy',
+                '--home-dir',
+                '/var/lib/oko-deploy',
+                '--shell',
+                '/bin/sh',
+                'oko-deploy',
+            )
             account = pwd.getpwnam('oko-deploy')
-        if (account.pw_uid != 20004 or account.pw_gid != 20004
-                or account.pw_dir != '/var/lib/oko-deploy' or account.pw_shell != '/bin/sh'):
+        if (
+            account.pw_uid != 20004
+            or account.pw_gid != 20004
+            or account.pw_dir != '/var/lib/oko-deploy'
+            or account.pw_shell != '/bin/sh'
+        ):
             raise ValueError('Unexpected deployment account')
         home = Path(account.pw_dir)
         for path in (home, home / '.ssh'):
@@ -380,12 +505,25 @@ def authorize(root, public_key):
         with tempfile.TemporaryDirectory(prefix='authorize-', dir=root) as temporary:
             stage = Path(temporary)
             files = [
-                ('authorized_keys', home / '.ssh/authorized_keys',
-                 'restrict,command="sudo -n /usr/local/sbin/oko-deploy-receive" ' + key + '\n', '0644'),
-                ('wrapper', Path('/usr/local/sbin/oko-deploy-receive'),
-                 '#!/bin/sh\nexec /usr/bin/python3 ' + str(source) + ' receive\n', '0755'),
-                ('sudoers', Path('/etc/sudoers.d/oko-deploy'),
-                 'oko-deploy ALL=(root) NOPASSWD: /usr/local/sbin/oko-deploy-receive ""\n', '0440')]
+                (
+                    'authorized_keys',
+                    home / '.ssh/authorized_keys',
+                    'restrict,command="sudo -n /usr/local/sbin/oko-deploy-receive" ' + key + '\n',
+                    '0644',
+                ),
+                (
+                    'wrapper',
+                    Path('/usr/local/sbin/oko-deploy-receive'),
+                    '#!/bin/sh\nexec /usr/bin/python3 ' + str(source) + ' receive\n',
+                    '0755',
+                ),
+                (
+                    'sudoers',
+                    Path('/etc/sudoers.d/oko-deploy'),
+                    'oko-deploy ALL=(root) NOPASSWD: /usr/local/sbin/oko-deploy-receive ""\n',
+                    '0440',
+                ),
+            ]
             for name, destination, content, mode in files:
                 path = stage / name
                 path.write_text(content)

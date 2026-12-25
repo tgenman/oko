@@ -1,4 +1,5 @@
 """Retry settings and migration preserve source-requested waits."""
+
 import psycopg
 import pytest
 
@@ -15,7 +16,11 @@ def test_retry_delay_bounds_through_http(tmp_path):
             for value in (1, 59, 3601, 86400):
                 response = client.patch('/api/v3/settings/oko/global', json={field: value})
                 assert response.status_code == 422, (field, value, response.text)
-        response = client.patch('/api/v3/settings/oko/global', json={
-            'retry_initial_seconds': 60, 'retry_max_seconds': 3600,
-        })
+        response = client.patch(
+            '/api/v3/settings/oko/global',
+            json={
+                'retry_initial_seconds': 60,
+                'retry_max_seconds': 3600,
+            },
+        )
         assert response.status_code == 200, response.text

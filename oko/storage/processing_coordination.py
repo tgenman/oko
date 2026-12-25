@@ -1,4 +1,5 @@
 """Current processing work and reconciliation of dependent reader results."""
+
 from oko.storage import material_read
 from oko.storage.publication_document import stored_content
 from oko.storage.transaction import begin_write
@@ -19,8 +20,6 @@ Result = Theses | FilterResult
 
 # The host serves readers between steps: a batch must stay as short as one write step.
 RECOVERY_BATCH = 50
-
-
 
 
 class ProcessingState:
@@ -47,15 +46,25 @@ class ProcessingState:
             # A normal restart changes almost nothing, so one read confirms a
             # batch and only publications with a pending change get their own step.
             from oko.storage.processing_batch import confirm_settled
+
             after: str | None = None
             while True:
-                query = 'SELECT id FROM publications WHERE TRUE' + (' AND id>%s' if after is not None else '') + ' ORDER BY id LIMIT %s'
-                batch = [row[0] for row in self.store.db.execute(query, (after,RECOVERY_BATCH) if after is not None else (RECOVERY_BATCH,))]
+                query = (
+                    'SELECT id FROM publications WHERE TRUE'
+                    + (' AND id>%s' if after is not None else '')
+                    + ' ORDER BY id LIMIT %s'
+                )
+                batch = [
+                    row[0]
+                    for row in self.store.db.execute(
+                        query, (after, RECOVERY_BATCH) if after is not None else (RECOVERY_BATCH,)
+                    )
+                ]
                 if not batch:
                     break
                 after = batch[-1]
                 begin_write(self.store.db)
-                changed = confirm_settled(self.store,batch)
+                changed = confirm_settled(self.store, batch)
                 yield
                 for item in changed:
                     self.reconcile_item(item)
@@ -68,17 +77,21 @@ class ProcessingState:
         query = 'SELECT DISTINCT i . id FROM publications i JOIN (SELECT id,feed_id FROM publications WHERE feed_id IS NOT NULL) m ON m.id = i . id JOIN feeds f ON f . id = m . feed_id WHERE NOT i.viewed'
         params: tuple[str, ...] = ()
         if scope in ('feed', 'folder'):
-            condition = 'f.id=%s' if scope=='feed' else 'f.folder_id=%s'
+            condition = 'f.id=%s' if scope == 'feed' else 'f.folder_id=%s'
             query += ' AND ' + condition
             # A linked source's privacy participates in its parent's AI input.
-            query += """ UNION SELECT DISTINCT parent.id FROM publications parent
+            query += (
+                """ UNION SELECT DISTINCT parent.id FROM publications parent
                 JOIN publication_links l ON l.source_publication_id=parent.id
                 JOIN (SELECT id,feed_id FROM publications WHERE feed_id IS NOT NULL) m ON m.id=l.target_publication_id
-                JOIN feeds f ON f.id=m.feed_id WHERE NOT parent.viewed AND """ + condition
-            params = (owner,owner)
+                JOIN feeds f ON f.id=m.feed_id WHERE NOT parent.viewed AND """
+                + condition
+            )
+            params = (owner, owner)
         items = [row[0] for row in self.store.db.execute(query, params).fetchall()]
         from oko.storage.processing_batch import reconcile_settings
-        reconcile_settings(self.store,items)
+
+        reconcile_settings(self.store, items)
 
     def repair(self, item: str) -> None:
         """A read can discover missing bytes without writing inside its snapshot."""
@@ -89,11 +102,14 @@ class ProcessingState:
         """Update the dependent stage in the same transaction as the filter Job."""
         from oko.storage.processing_state import ProcessingRepository
         from oko.storage.reading import reading_snapshot
+
         repository = ProcessingRepository(self.store)
         with reading_snapshot():
-            candidates = [(identity, input_hash, repository.satisfied(identity,'theses'), repository.revision(identity))
-                          for identity,input_hash in repository.candidates('theses',item=item)]
-        self.store.jobs.reconcile('theses',candidates)
+            candidates = [
+                (identity, input_hash, repository.satisfied(identity, 'theses'), repository.revision(identity))
+                for identity, input_hash in repository.candidates('theses', item=item)
+            ]
+        self.store.jobs.reconcile('theses', candidates)
         self.store.publications.status(item)
 
     def pending(self) -> bool:
@@ -115,26 +131,45 @@ class ProcessingState:
         try:
             from oko.storage import memberships, publication_links, youtube_media
             from oko.storage.reading import saved_content
+
             begin_write(self.store.db)
             self.store.db.after_rollback(lambda: self._repairs.add(item))
             memberships.lock_graph(self.store.db)
-            row = self.store.db.execute("SELECT content FROM publications WHERE id=%s", (item,)).fetchone()
-            content = saved_content(row[0],mutable=True) if row else {}
+            row = self.store.db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()
+            content = saved_content(row[0], mutable=True) if row else {}
             identity = youtube_media.subtitle_id(content)
-            media = self.store.db.execute("SELECT storage_key FROM media_files WHERE id=%s AND publication_id=%s AND status='ready'", (identity,item)).fetchone() if identity else None
-            if media and (not media[0] or existing_file(self.store.root,media[0]) is None):
-                affected=self.store.problems.processor_jobs_for_materials([item])
-                previous=self.store.problems.prepare_processor_change(affected,self.store.wall_clock())
-                self.store.db.execute("UPDATE media_files SET status='pending_download',storage_key=NULL WHERE id=%s", (identity,))
-                self.store.db.execute('UPDATE publications SET content=%s WHERE id=%s', (json.dumps(stored_content(content),ensure_ascii=False),item))
+            media = (
+                self.store.db.execute(
+                    "SELECT storage_key FROM media_files WHERE id=%s AND publication_id=%s AND status='ready'",
+                    (identity, item),
+                ).fetchone()
+                if identity
+                else None
+            )
+            if media and (not media[0] or existing_file(self.store.root, media[0]) is None):
+                affected = self.store.problems.processor_jobs_for_materials([item])
+                previous = self.store.problems.prepare_processor_change(affected, self.store.wall_clock())
+                self.store.db.execute(
+                    "UPDATE media_files SET status='pending_download',storage_key=NULL WHERE id=%s", (identity,)
+                )
+                self.store.db.execute(
+                    'UPDATE publications SET content=%s WHERE id=%s',
+                    (json.dumps(stored_content(content), ensure_ascii=False), item),
+                )
                 from oko.storage.incomplete_index import save_class
-                save_class(self.store.db,item,content)
-                job_write(self.store.db, """INSERT INTO jobs(kind,item,status) VALUES ('download_media',%s,'pending')
+
+                save_class(self.store.db, item, content)
+                job_write(
+                    self.store.db,
+                    """INSERT INTO jobs(kind,item,status) VALUES ('download_media',%s,'pending')
                     ON CONFLICT(kind,item) DO UPDATE SET status='pending',generation=jobs.generation+1
-                    WHERE jobs.status IN ('done','cancelled','failed','unavailable')""",(identity,))
-                self.store.jobs.schedule_media(item,sync_processor=False)
-                if affected:self.store.problems.finish_processor_change(affected,previous,self.store.wall_clock())
-                publication_links.notify_parents(self.store,item)
+                    WHERE jobs.status IN ('done','cancelled','failed','unavailable')""",
+                    (identity,),
+                )
+                self.store.jobs.schedule_media(item, sync_processor=False)
+                if affected:
+                    self.store.problems.finish_processor_change(affected, previous, self.store.wall_clock())
+                publication_links.notify_parents(self.store, item)
             self.reconcile_accepted_item(item)
         except BaseException:
             self._repairs.add(item)
@@ -153,16 +188,19 @@ class ProcessingState:
         """Update both processing Jobs inside the owner's acceptance transaction."""
         from oko.storage.processing_state import ProcessingRepository
         from oko.storage.reading import reading_snapshot
+
         if not self.store.db.in_transaction:
             raise RuntimeError('Accepted publication requires an owned transaction')
         repository = ProcessingRepository(self.store)
         self.store.publications.reconcile(item)
-        row=self.store.db.execute('SELECT viewed FROM publications WHERE id=%s',(item,)).fetchone()
+        row = self.store.db.execute('SELECT viewed FROM publications WHERE id=%s', (item,)).fetchone()
         if row and row['viewed']:
             return
-        for kind in ('filter','theses'):
+        for kind in ('filter', 'theses'):
             with reading_snapshot():
-                candidates = [(identity, input_hash, repository.satisfied(identity,kind), repository.revision(identity))
-                              for identity,input_hash in repository.candidates(kind,item=item)]
-            self.store.jobs.reconcile(kind,candidates,preserve_cancelled=preserve_cancelled)
+                candidates = [
+                    (identity, input_hash, repository.satisfied(identity, kind), repository.revision(identity))
+                    for identity, input_hash in repository.candidates(kind, item=item)
+                ]
+            self.store.jobs.reconcile(kind, candidates, preserve_cancelled=preserve_cancelled)
         self.store.publications.status(item)

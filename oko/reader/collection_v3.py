@@ -1,4 +1,5 @@
 from oko.execution import read_locked
+
 """Read-only collection progress boundary. Diagnostics are loaded per source."""
 from collections import Counter
 from typing import Any
@@ -16,12 +17,21 @@ def source(value: dict[str, Any]) -> dict[str, Any]:
     if row['operation']:
         row['operation'] = dict(row['operation'], last_error=None)
     history = row['history']
-    row['history'] = ('Saved history needs attention' if history.get('damaged') else f"History · loaded {history.get('loaded', 0)} · viewed {history.get('viewed', 0)}") if history else None
+    row['history'] = (
+        (
+            'Saved history needs attention'
+            if history.get('damaged')
+            else f'History · loaded {history.get("loaded", 0)} · viewed {history.get("viewed", 0)}'
+        )
+        if history
+        else None
+    )
     return row
 
 
 def register(app: FastAPI, runtime: ReaderApplication) -> None:
     from oko.reader.api_v3 import no_query
+
     router = APIRouter(route_class=SchemaRoute, dependencies=[Depends(no_query)])
 
     def snapshot(feed_id: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -35,8 +45,26 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
     async def status() -> wire.CollectionSnapshot:
         meta, rows = snapshot()
         counts = Counter(row['state'] for row in rows)
-        return wire.CollectionSnapshot.model_validate(dict(**meta, sources=[source(row) for row in rows],
-            counts={state: counts[state] for state in ('collecting','queued','waiting','error','paused','complete','never','deleting','unavailable')}))
+        return wire.CollectionSnapshot.model_validate(
+            dict(
+                **meta,
+                sources=[source(row) for row in rows],
+                counts={
+                    state: counts[state]
+                    for state in (
+                        'collecting',
+                        'queued',
+                        'waiting',
+                        'error',
+                        'paused',
+                        'complete',
+                        'never',
+                        'deleting',
+                        'unavailable',
+                    )
+                },
+            )
+        )
 
     @router.get('/api/v3/collection-status/{feed_id}', response_model=wire.CollectionDetails)
     @read_locked(runtime.execution)
@@ -45,10 +73,15 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         row = next((r for r in rows if r['feed_id'] == feed_id), None)
         if row is None:
             from oko.reader.reading_v3 import missing
+
             raise missing(wire.AffectedResource(wire.FeedResource(kind='feed', feed_id=wire.FeedId(feed_id))))
         last_error = row['last_error']
-        if last_error and any(op['last_error'] and op['last_error']['attempt_id']==last_error['attempt_id'] for op in row['operations']):
+        if last_error and any(
+            op['last_error'] and op['last_error']['attempt_id'] == last_error['attempt_id'] for op in row['operations']
+        ):
             last_error = None
-        return wire.CollectionDetails.model_validate(dict(**meta, source=source(row), operations=row['operations'], last_error=last_error))
+        return wire.CollectionDetails.model_validate(
+            dict(**meta, source=source(row), operations=row['operations'], last_error=last_error)
+        )
 
     app.include_router(router)

@@ -1,4 +1,5 @@
 from tests.support.cards import read_all_cards
+
 """Feed information through HTTP and atomic storage lifecycle boundaries."""
 from datetime import datetime, timezone
 
@@ -17,8 +18,10 @@ def stamp(value):
 
 
 def test_feed_title_folder_atomicity_noops_and_restart(tmp_path):
-    configured_sources(tmp_path, [('https://one.test/feed', 'One', 'First'), ('https://two.test/feed', 'Two', 'Second')])
-    clock = [1800000000.]
+    configured_sources(
+        tmp_path, [('https://one.test/feed', 'One', 'First'), ('https://two.test/feed', 'Two', 'Second')]
+    )
+    clock = [1800000000.0]
     app = lambda: create_app(tmp_path, token='test', api_only=True, wall_clock=lambda: clock[0])
     with TestClient(app(), headers=HEADERS) as client:
         catalog = client.get('/api/v3/subscriptions').json()
@@ -26,20 +29,24 @@ def test_feed_title_folder_atomicity_noops_and_restart(tmp_path):
         feed = one['id']
         path = '/api/v3/settings/feed/' + feed
         activity = lambda: client.get(path).json()['activity']
-        initial=activity()
-        assert initial['created'] is not None and initial['unread']==0
-        assert client.patch('/api/v3/feeds/' + feed, json={'title':'One'}).status_code == 200
-        assert activity()['modified']==initial['modified']
+        initial = activity()
+        assert initial['created'] is not None and initial['unread'] == 0
+        assert client.patch('/api/v3/feeds/' + feed, json={'title': 'One'}).status_code == 200
+        assert activity()['modified'] == initial['modified']
         # All validation precedes any write, including title and Modified.
-        bad = client.patch('/api/v3/feeds/' + feed, json={'title':'New', 'folder_id':'missing'})
+        bad = client.patch('/api/v3/feeds/' + feed, json={'title': 'New', 'folder_id': 'missing'})
         assert bad.status_code == 400
         assert client.get(path).json()['feed']['title'] == 'One'
-        assert activity()['modified']==initial['modified']
-        for title in ('', '   ', 'a'*201, None):
-            assert client.patch('/api/v3/feeds/' + feed, json={'title':title}).status_code in (400, 422)
-        assert client.patch(path, json={'originals':False}).status_code == 200
+        assert activity()['modified'] == initial['modified']
+        for title in ('', '   ', 'a' * 201, None):
+            assert client.patch('/api/v3/feeds/' + feed, json={'title': title}).status_code in (400, 422)
+        assert client.patch(path, json={'originals': False}).status_code == 200
         clock[0] += 100
-        reply = client.patch('/api/v3/feeds/' + feed, json={'title':'  Renamed  ', 'folder_id':two['folder_id']}, headers={'X-Oko-Action':'rename-move'})
+        reply = client.patch(
+            '/api/v3/feeds/' + feed,
+            json={'title': '  Renamed  ', 'folder_id': two['folder_id']},
+            headers={'X-Oko-Action': 'rename-move'},
+        )
         assert reply.status_code == 200, reply.text
         assert reply.json()['title'] == 'Renamed'
         assert reply.json()['id'] == feed
@@ -50,23 +57,31 @@ def test_feed_title_folder_atomicity_noops_and_restart(tmp_path):
         assert modified == stamp(clock[0])
         assert client.get('/api/v3/commands/rename-move').json()['context']['fields'] == ['folder_id', 'title']
         clock[0] += 100
-        assert client.patch('/api/v3/feeds/' + feed, json={'title':'Renamed', 'folder_id':two['folder_id']}).status_code == 200
-        assert client.patch(path, json={'originals':False}).status_code == 200
-        assert client.patch('/api/v3/settings/folder/'+two['folder_id'], json={'theses':True}).status_code == 200
+        assert (
+            client.patch('/api/v3/feeds/' + feed, json={'title': 'Renamed', 'folder_id': two['folder_id']}).status_code
+            == 200
+        )
+        assert client.patch(path, json={'originals': False}).status_code == 200
+        assert client.patch('/api/v3/settings/folder/' + two['folder_id'], json={'theses': True}).status_code == 200
         assert activity()['modified'] == modified
-        assert client.patch(path, json={'originals':None}).status_code == 200
+        assert client.patch(path, json={'originals': None}).status_code == 200
         assert activity()['modified'] == stamp(clock[0])
     with TestClient(app(), headers=HEADERS) as client:
         saved = client.get(path).json()
         assert saved['feed']['title'] == 'Renamed'
         assert saved['feed']['folder_id'] == two['folder_id']
-        assert saved['activity']['created']==initial['created']
+        assert saved['activity']['created'] == initial['created']
         assert saved['activity']['modified'] == stamp(clock[0])
 
 
 def test_unread_includes_hidden_and_viewed_dates_follow_actual_scope(tmp_path):
-    clock = [1800000000.]
-    with TestClient(create_app(tmp_path, token='test', source=FilterSource(), ai_transport=transport([]), wall_clock=lambda: clock[0]), headers=HEADERS) as client:
+    clock = [1800000000.0]
+    with TestClient(
+        create_app(
+            tmp_path, token='test', source=FilterSource(), ai_transport=transport([]), wall_clock=lambda: clock[0]
+        ),
+        headers=HEADERS,
+    ) as client:
         setup_filters(client)
         path = '/api/v3/settings/feed/fixture'
         activity = lambda: client.get(path).json()['activity']
@@ -85,8 +100,10 @@ def test_unread_includes_hidden_and_viewed_dates_follow_actual_scope(tmp_path):
         assert client.post('/api/v3/materials/' + card['id'] + '/viewed').status_code == 200
         assert activity()['marked_read'] == marked
         preview = client.post('/api/v3/folders/fixture/completion/preview').json()
-        assert client.post('/api/v3/folders/fixture/completion', json={'token':preview['token']}).status_code == 200
+        assert client.post('/api/v3/folders/fixture/completion', json={'token': preview['token']}).status_code == 200
         assert activity()['unread'] == 0
         assert activity()['marked_read'] == stamp(clock[0])
-    with TestClient(create_app(tmp_path, token='test', source=FilterSource(), api_only=True), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, token='test', source=FilterSource(), api_only=True), headers=HEADERS
+    ) as client:
         assert client.get(path).json()['activity']['marked_read'] == stamp(clock[0])

@@ -1,4 +1,5 @@
 """Load the database credential file without putting its value in argv or env."""
+
 from pathlib import Path
 import stat
 

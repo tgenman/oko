@@ -1,4 +1,5 @@
 """Update command uses fetched main, never unfinished development files."""
+
 import json
 import os
 from pathlib import Path
@@ -23,14 +24,14 @@ def test_retired_local_update_preserves_checkout_without_fetch_or_build(tmp_path
     git(upstream, 'config', 'user.email', 'synthetic@example.invalid')
     (upstream / 'scripts').mkdir()
     controller = upstream / 'scripts/oko-release'
-    controller.write_text('''import json, os, pathlib, subprocess, sys
+    controller.write_text("""import json, os, pathlib, subprocess, sys
 root = pathlib.Path(__file__).resolve().parents[1]
 operation = 'prepare' if 'prepare' in sys.argv else 'update'
 entry = dict(operation=operation, args=sys.argv[1:], source=(root/'source.txt').read_text(), root=str(root),
              dirty=subprocess.check_output(['git','-C',str(root),'status','--porcelain'],text=True))
 with open(os.environ['UPDATE_LOG'], 'a') as output: output.write(json.dumps(entry)+'\\n')
 if operation == 'prepare' and os.environ['FAIL_PREPARE'] == '1': sys.exit(17)
-''')
+""")
     (upstream / 'source.txt').write_text('old release')
     git(upstream, 'add', '.')
     git(upstream, 'commit', '-qm', 'old')
@@ -45,9 +46,13 @@ if operation == 'prepare' and os.environ['FAIL_PREPARE'] == '1': sys.exit(17)
     git(upstream, 'commit', '-qm', 'new main')
     expected = git(upstream, 'rev-parse', 'HEAD')
     log = tmp_path / 'updates.jsonl'
-    result = subprocess.run([sys.executable, str(working / 'scripts/update-working-oko')],
-                            cwd=tmp_path, env=dict(os.environ, UPDATE_LOG=str(log), FAIL_PREPARE='0'),
-                            capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, str(working / 'scripts/update-working-oko')],
+        cwd=tmp_path,
+        env=dict(os.environ, UPDATE_LOG=str(log), FAIL_PREPARE='0'),
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 1 and 'retired' in result.stderr
     assert not log.exists()
     assert git(working, 'rev-parse', 'origin/main') == old_head

@@ -1,4 +1,5 @@
 """Shared-reader access: password credentials and revocable sessions, never reader data."""
+
 import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
@@ -21,14 +22,18 @@ from oko.reader import api_v3
 
 MAX_AGE = 30 * 24 * 60 * 60
 ASSETS = Path(__file__).with_name('login')
-HEADERS = {'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin',
-           'X-Content-Type-Options': 'nosniff',
-           'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
+HEADERS = {
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'same-origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+}
 
 
 def password_hash(password: str, salt: str) -> str:
-    return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=131072, r=8, p=1,
-                          maxmem=160 * 1024 * 1024, dklen=32).hex()
+    return hashlib.scrypt(
+        password.encode(), salt=bytes.fromhex(salt), n=131072, r=8, p=1, maxmem=160 * 1024 * 1024, dklen=32
+    ).hex()
 
 
 def user_record(password: str) -> dict[str, str]:
@@ -55,21 +60,43 @@ class PasswordAccess:
             os.chmod(lock.name, 0o600)
             fcntl.flock(lock, fcntl.LOCK_EX)
             try:
-                value = json.loads(self.path.read_text()) if self.path.exists() else {'version': 1, 'users': {}, 'sessions': {}, 'attempts': []}
-                if value['version'] != 1 or not isinstance(value['users'], dict) or not isinstance(value['sessions'], dict) or not isinstance(value['attempts'], list):
+                value = (
+                    json.loads(self.path.read_text())
+                    if self.path.exists()
+                    else {'version': 1, 'users': {}, 'sessions': {}, 'attempts': []}
+                )
+                if (
+                    value['version'] != 1
+                    or not isinstance(value['users'], dict)
+                    or not isinstance(value['sessions'], dict)
+                    or not isinstance(value['attempts'], list)
+                ):
                     raise ValueError('Invalid access configuration')
                 for name, user in value['users'].items():
-                    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', name) or any(not re.fullmatch(pattern, user[field]) for field, pattern in [('salt', r'[a-f0-9]{32}'), ('hash', r'[a-f0-9]{64}'), ('revision', r'[a-f0-9]{32}')]):
+                    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', name) or any(
+                        not re.fullmatch(pattern, user[field])
+                        for field, pattern in [
+                            ('salt', r'[a-f0-9]{32}'),
+                            ('hash', r'[a-f0-9]{64}'),
+                            ('revision', r'[a-f0-9]{32}'),
+                        ]
+                    ):
                         raise ValueError('Invalid access configuration')
                 for session in value['sessions'].values():
-                    if not isinstance(session['user'], str) or not isinstance(session['revision'], str) or not isinstance(session['expires'], (int, float)):
+                    if (
+                        not isinstance(session['user'], str)
+                        or not isinstance(session['revision'], str)
+                        or not isinstance(session['expires'], (int, float))
+                    ):
                         raise ValueError('Invalid access configuration')
                 for attempt in value['attempts']:
                     if not isinstance(attempt['name'], str) or not isinstance(attempt['at'], (int, float)):
                         raise ValueError('Invalid access configuration')
             except (OSError, ValueError, KeyError, TypeError):
                 if write:
-                    raise ValueError('Access configuration is damaged; inspect it before changing credentials') from None
+                    raise ValueError(
+                        'Access configuration is damaged; inspect it before changing credentials'
+                    ) from None
                 value = {'users': {}, 'sessions': {}, 'attempts': []}
             yield value
             if write:
@@ -100,7 +127,9 @@ class PasswordAccess:
         with self.state() as state:
             session = state['sessions'].get(hashlib.sha256(credential.encode()).hexdigest())
             user = state['users'].get(session['user']) if session else None
-            return bool(session and user and session['revision'] == user['revision'] and session['expires'] > self.clock())
+            return bool(
+                session and user and session['revision'] == user['revision'] and session['expires'] > self.clock()
+            )
 
     def revoke(self, credential: str) -> None:
         try:
@@ -132,7 +161,10 @@ class PasswordAccess:
                         break
                 sessions = {k: v for k, v in state['sessions'].items() if v['expires'] > self.clock()}
                 sessions[hashlib.sha256(credential.encode()).hexdigest()] = {
-                    'user': name, 'revision': user['revision'], 'expires': self.clock() + MAX_AGE}
+                    'user': name,
+                    'revision': user['revision'],
+                    'expires': self.clock() + MAX_AGE,
+                }
                 state['sessions'] = sessions
             return credential, 200
         except (ValueError, OSError):
@@ -141,8 +173,15 @@ class PasswordAccess:
 
 def login_page(status: int = 200) -> HTMLResponse:
     text = (ASSETS / 'index.html').read_text()
-    message = ('Слишком много попыток. Повторите через минуту.' if status == 429 else
-               'Вход временно недоступен.' if status == 503 else 'Неверный логин или пароль.' if status != 200 else '')
+    message = (
+        'Слишком много попыток. Повторите через минуту.'
+        if status == 429
+        else 'Вход временно недоступен.'
+        if status == 503
+        else 'Неверный логин или пароль.'
+        if status != 200
+        else ''
+    )
     return HTMLResponse(text.replace('<!-- error -->', message), status_code=status, headers=HEADERS)
 
 
@@ -157,7 +196,9 @@ def install_login(app: FastAPI, access: PasswordAccess, public_url: str | None) 
 
     @app.get('/login/session', include_in_schema=False)
     async def session(request: Request) -> Response:
-        return Response(status_code=204 if access.valid(request.cookies.get(access.cookie, '')) else 401, headers=HEADERS)
+        return Response(
+            status_code=204 if access.valid(request.cookies.get(access.cookie, '')) else 401, headers=HEADERS
+        )
 
     @app.post('/login', include_in_schema=False)
     async def login(request: Request) -> Response:
@@ -180,11 +221,13 @@ def install_login(app: FastAPI, access: PasswordAccess, public_url: str | None) 
             return login_page(429)
         access.pending_logins += 1
         started = False
+
         async def authenticate() -> tuple[str | None, int]:
             nonlocal started
             async with access.hash_slots:
                 started = True
                 return await asyncio.to_thread(access.login, name, password)
+
         worker = asyncio.create_task(authenticate())
         worker.add_done_callback(lambda _: setattr(access, 'pending_logins', access.pending_logins - 1))
         try:
@@ -193,6 +236,7 @@ def install_login(app: FastAPI, access: PasswordAccess, public_url: str | None) 
             if not started:
                 worker.cancel()
                 raise
+
             async def revoke_abandoned() -> None:
                 try:
                     credential, _ = await worker
@@ -200,14 +244,22 @@ def install_login(app: FastAPI, access: PasswordAccess, public_url: str | None) 
                         await asyncio.to_thread(access.revoke, credential)
                 except Exception:
                     pass
+
             asyncio.create_task(revoke_abandoned())
             raise
         if credential is None:
             return login_page(status)
         access.revoke(request.cookies.get(access.cookie, ''))
         response = RedirectResponse('/', status_code=303, headers=HEADERS)
-        response.set_cookie(access.cookie, credential, max_age=MAX_AGE, httponly=True,
-                            secure=bool(public_url and public_url.startswith('https://')), samesite='strict', path='/')
+        response.set_cookie(
+            access.cookie,
+            credential,
+            max_age=MAX_AGE,
+            httponly=True,
+            secure=bool(public_url and public_url.startswith('https://')),
+            samesite='strict',
+            path='/',
+        )
         return response
 
     @app.post('/logout', include_in_schema=False)
@@ -218,20 +270,32 @@ def install_login(app: FastAPI, access: PasswordAccess, public_url: str | None) 
         return response
 
 
-async def access_response(access: PasswordAccess, request: Request,
-                          call_next: Callable[[Request], Awaitable[Response]],
-                          origin: str, service_bearer: bool) -> Response | None:
+async def access_response(
+    access: PasswordAccess,
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+    origin: str,
+    service_bearer: bool,
+) -> Response | None:
     path = request.url.path
     if path == '/apple-touch-icon.png' and request.method in ('GET', 'HEAD'):
         return await call_next(request)
     if path == '/login' or path == '/login/style.css' or path == '/login/session':
-        if request.method not in ('GET', 'HEAD') and (request.headers.get('origin') != origin or request.headers.get('sec-fetch-site') == 'cross-site'):
+        if request.method not in ('GET', 'HEAD') and (
+            request.headers.get('origin') != origin or request.headers.get('sec-fetch-site') == 'cross-site'
+        ):
             return JSONResponse({'detail': 'Посторонняя страница'}, status_code=403, headers=HEADERS)
         return await call_next(request)
     valid = access.valid(request.cookies.get(access.cookie, ''))
     api = path == '/api' or path.startswith('/api/')
     # Browser traffic can never bootstrap a session from a service bearer.
-    service = api and service_bearer and not request.headers.get('sec-fetch-site') and request.headers.get('sec-fetch-mode', '') in ('', 'cors') and not request.headers.get('origin')
+    service = (
+        api
+        and service_bearer
+        and not request.headers.get('sec-fetch-site')
+        and request.headers.get('sec-fetch-mode', '') in ('', 'cors')
+        and not request.headers.get('origin')
+    )
     if not valid and not service:
         if api or path == '/logout':
             result = api_v3.error_response(403, api_v3.security_error('session_required'))
@@ -241,6 +305,10 @@ async def access_response(access: PasswordAccess, request: Request,
         if request.method in ('GET', 'HEAD'):
             return RedirectResponse('/login#', status_code=303, headers=HEADERS)
         return Response(status_code=403, headers=HEADERS)
-    if valid and request.method not in ('GET', 'HEAD') and (request.headers.get('origin') != origin or request.headers.get('sec-fetch-site') == 'cross-site'):
+    if (
+        valid
+        and request.method not in ('GET', 'HEAD')
+        and (request.headers.get('origin') != origin or request.headers.get('sec-fetch-site') == 'cross-site')
+    ):
         return Response(status_code=403, headers=HEADERS)
     return None

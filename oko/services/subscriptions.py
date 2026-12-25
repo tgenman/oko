@@ -9,6 +9,7 @@ from oko.storage.subscriptions import SubscriptionRepository
 from oko.subscriptions.history import InitialHistory
 from oko.subscriptions.subscriptions import Overrides, GLOBAL_SERVICE_SETTINGS, AddFeed, FeedPatch
 
+
 @dataclass(frozen=True)
 class SettingsChange:
     value: dict[str, Any]
@@ -28,8 +29,13 @@ class SubscriptionEffects(Protocol):
 
 
 class SubscriptionService:
-    def __init__(self, *, access: Callable[[], AbstractContextManager[Any]],
-                 repository: Callable[[], SubscriptionRepository], effects: Callable[[], SubscriptionEffects]) -> None:
+    def __init__(
+        self,
+        *,
+        access: Callable[[], AbstractContextManager[Any]],
+        repository: Callable[[], SubscriptionRepository],
+        effects: Callable[[], SubscriptionEffects],
+    ) -> None:
         self._access, self._repository, self._effects = access, repository, effects
 
     @repository_access
@@ -40,15 +46,18 @@ class SubscriptionService:
         value = repository.update_settings(scope, owner, patch)
         if patch.model_fields_set & {'filter_enabled', 'prompt_filters'}:
             affected_feeds = repository.feeds(
-                owner if scope == 'feed' else None, folder=owner if scope == 'folder' else None)
-            candidates = [value] + [repository.effective('feed', feed['id'], details=False)
-                                    for feed in affected_feeds]
-            if any(settings['effective']['filter_enabled']['value'] and
-                   not settings['effective']['prompt_filters']['value'].strip() for settings in candidates):
+                owner if scope == 'feed' else None, folder=owner if scope == 'folder' else None
+            )
+            candidates = [value] + [repository.effective('feed', feed['id'], details=False) for feed in affected_feeds]
+            if any(
+                settings['effective']['filter_enabled']['value']
+                and not settings['effective']['prompt_filters']['value'].strip()
+                for settings in candidates
+            ):
                 raise ValueError('Для включённой фильтрации нужен непустой промпт')
         self._effects().checkpoint('settings_after_values')
         changed = bool(patch.model_fields_set - GLOBAL_SERVICE_SETTINGS and value != previous)
-        processing_fields = {'filter_enabled','prompt_filters','theses','prompt_theses','processor'}
+        processing_fields = {'filter_enabled', 'prompt_filters', 'theses', 'prompt_theses', 'processor'}
         if changed and patch.model_fields_set & processing_fields:
             self._effects().settings_changed(scope, owner)
         self._effects().checkpoint('settings_after_invalidation')
@@ -81,7 +90,13 @@ class SubscriptionService:
             raise LookupError('Фид не найден')
         previous = known[0]
         result = repository.update_feed(identity, value)
-        if result != previous and value.model_fields_set & {'folder_id', 'new_folder', 'importance', 'public_ai', 'transport'}:
+        if result != previous and value.model_fields_set & {
+            'folder_id',
+            'new_folder',
+            'importance',
+            'public_ai',
+            'transport',
+        }:
             self._effects().settings_changed('feed', identity)
         source_fields = value.model_fields_set - {'title', 'folder_id', 'new_folder', 'importance', 'public_ai'}
         return result, any(result.get(field) != previous.get(field) for field in source_fields)

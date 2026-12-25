@@ -1,4 +1,4 @@
-from tests.support.publications import summary,reason,body_text
+from tests.support.publications import summary, reason, body_text
 from tests.support.cards import read_all_cards
 from tests.support.presence import presence, close_presence
 from oko.processing.codex import LocalCodex
@@ -12,15 +12,26 @@ from tests.support.reader import HEADERS, setup_reader, wait_for
 
 def test_codex_reports_unavailable_before_any_content_is_sent(tmp_path: Path, monkeypatch):
     record = tmp_path / 'unexpected-command'
-    fake_cli(tmp_path, monkeypatch, f"echo \"$*\" >> '{record}'\nexit 99\n")
-    with TestClient(create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
+    fake_cli(tmp_path, monkeypatch, f'echo "$*" >> \'{record}\'\nexit 99\n')
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=LocalCodex()), headers=HEADERS
+    ) as client:
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
-        denied = wait_for(client, lambda: (m if reason((m := client.get('/api/v3/publication/' + item).json()),'theses') else None))
-        assert 'Запрещена публичная' in reason(denied,'theses')
+        denied = wait_for(
+            client, lambda: m if reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') else None
+        )
+        assert 'Запрещена публичная' in reason(denied, 'theses')
         assert not record.exists()
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        blocked = wait_for(client, lambda: (m if 'изоляция' in (reason((m := client.get('/api/v3/publication/' + item).json()),'theses') or '') else None))
+        blocked = wait_for(
+            client,
+            lambda: (
+                m
+                if 'изоляция' in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
+                else None
+            ),
+        )
         assert summary(blocked) is None
         assert body_text(blocked).startswith('Это тестовая публикация.')
         assert not list(tmp_path.glob('content/*/1/theses.md'))
@@ -42,7 +53,10 @@ def fake_cli(tmp_path, monkeypatch, body):
 
 def test_connection_check_sanitizes_cli_output_and_never_launches_inference(tmp_path, monkeypatch):
     record = tmp_path / 'commands'
-    fake_cli(tmp_path, monkeypatch, f"""
+    fake_cli(
+        tmp_path,
+        monkeypatch,
+        f"""
 echo "$*" >> '{record}'
 case "$*" in
   --version) echo 'codex-cli 0.136.0' ;;
@@ -50,29 +64,33 @@ case "$*" in
   'login status') echo 'Logged in using ChatGPT'; echo 'secret-canary' >&2 ;;
   *) exit 99 ;;
 esac
-""")
+""",
+    )
     with TestClient(create_app(tmp_path / 'store', token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
         presence(client, 'reader')
         response = client.post('/api/v3/processors/codex/check')
         assert response.status_code == 200
         status = response.json()
-        assert status['state']=='unavailable'
+        assert status['state'] == 'unavailable'
         assert status['version'] == '0.136.0'
         assert status['auth'] == 'chatgpt'
         assert 'изоляция' in status['message']
         assert status['limits_checked'] is False
         assert 'secret-canary' not in response.text
         assert record.read_text().splitlines() == ['--version', 'exec --help', 'login status']
-        assert client.get('/api/v3/processors/codex').json()['availability']['state']=='unavailable'
+        assert client.get('/api/v3/processors/codex').json()['availability']['state'] == 'unavailable'
 
 
 def test_missing_cli_is_a_visible_blocker_without_local_model_fallback(tmp_path, monkeypatch):
     monkeypatch.setenv('PATH', str(tmp_path))
     monkeypatch.setenv('OKO_CODEX_BINARY', str(tmp_path / 'missing-codex'))
-    with TestClient(create_app(tmp_path / 'store', source=SyntheticSource(), token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path / 'store', source=SyntheticSource(), token='test', codex_client=LocalCodex()),
+        headers=HEADERS,
+    ) as client:
         setup_reader(client, theses=True)
         result = client.post('/api/v3/processors/codex/check').json()
-        assert result['state']=='unavailable'
+        assert result['state'] == 'unavailable'
         assert 'CLI не найден' in result['message']
         assert result['auth'] == 'unchecked'
 
@@ -83,10 +101,14 @@ def test_stop_cancels_only_the_owned_connection_probe(tmp_path, monkeypatch):
     import time
 
     marker = tmp_path / 'pid'
-    fake_cli(tmp_path, monkeypatch, f"""
+    fake_cli(
+        tmp_path,
+        monkeypatch,
+        f"""
 echo $$ > '{marker}'
 exec /bin/sleep 30
-""")
+""",
+    )
     with TestClient(create_app(tmp_path / 'store', token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
         presence(client, 'reader')
         with concurrent.futures.ThreadPoolExecutor() as pool:
@@ -107,27 +129,35 @@ exec /bin/sleep 30
 
 
 def test_probe_output_limit_does_not_expose_diagnostics(tmp_path, monkeypatch):
-    fake_cli(tmp_path, monkeypatch, "/usr/bin/head -c 20000 /dev/zero\n")
+    fake_cli(tmp_path, monkeypatch, '/usr/bin/head -c 20000 /dev/zero\n')
     with TestClient(create_app(tmp_path / 'store', token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
         presence(client, 'reader')
         response = client.post('/api/v3/processors/codex/check')
         assert response.status_code == 200
         assert 'Проверка Codex не завершена' in response.json()['message']
         assert len(response.content) < 1000
-        assert response.json()['state']=='unavailable'
+        assert response.json()['state'] == 'unavailable'
 
 
 def test_allowed_codex_theses_use_contract_and_are_retained(tmp_path):
     service = CodexService()
-    with TestClient(create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS) as client:
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
+    ) as client:
         configure_codex(client)
         item = setup_reader(client, theses=True)
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True, 'prompt_theses': 'Один тезис'})
-        denied = wait_for(client, lambda: (m if reason((m := client.get('/api/v3/publication/' + item).json()),'theses') else None))
-        assert 'Запрещена публичная' in reason(denied,'theses')
+        client.patch(
+            '/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True, 'prompt_theses': 'Один тезис'}
+        )
+        denied = wait_for(
+            client, lambda: m if reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') else None
+        )
+        assert 'Запрещена публичная' in reason(denied, 'theses')
         assert not service.inputs
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        material = wait_for(client, lambda: (m if summary((m := client.get('/api/v3/publication/' + item).json())) else None))
+        material = wait_for(
+            client, lambda: m if summary((m := client.get('/api/v3/publication/' + item).json())) else None
+        )
         assert summary(material)['points'][0]['text'] == 'Просмотрено удаляет содержимое.'
         assert 'Один тезис' in service.inputs[0]
         assert '"generation":' in service.inputs[0]
@@ -140,12 +170,23 @@ def test_codex_refuses_unknown_source_and_keeps_original(tmp_path):
     class BadSource(CodexService):
         async def complete(self, prompt, schema, directory, choice):
             return '{"points":[{"text":"Чужой тезис","sources":[{"id":"alien","url":"https://alien.example"}]}]}'
-    with TestClient(create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=BadSource()), headers=HEADERS) as client:
+
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=BadSource()), headers=HEADERS
+    ) as client:
         configure_codex(client)
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
         client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
-        material = wait_for(client, lambda: (m if 'неизвестный источник' in (reason((m := client.get('/api/v3/publication/' + item).json()),'theses') or '') else None))
+        material = wait_for(
+            client,
+            lambda: (
+                m
+                if 'неизвестный источник'
+                in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
+                else None
+            ),
+        )
         assert summary(material) is None
         assert body_text(material)
         assert not list(tmp_path.glob('content/*/1/theses.md'))
@@ -154,122 +195,192 @@ def test_codex_refuses_unknown_source_and_keeps_original(tmp_path):
 def test_late_codex_result_after_permission_change_is_not_published(tmp_path):
     import asyncio
     import threading
+
     entered, release = threading.Event(), threading.Event()
+
     class Held(CodexService):
         async def complete(self, prompt, schema, directory, choice):
             entered.set()
             try:
                 while not release.is_set():
-                    await asyncio.sleep(.01)
+                    await asyncio.sleep(0.01)
             except asyncio.CancelledError:
                 while not release.is_set():
-                    await asyncio.sleep(.01)
+                    await asyncio.sleep(0.01)
             return await super().complete(prompt, schema, directory, choice)
-    service=Held()
-    with TestClient(create_app(tmp_path,source=SyntheticSource(),token='test',codex_client=service),headers=HEADERS) as client:
+
+    service = Held()
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
+    ) as client:
         configure_codex(client)
-        item=setup_reader(client, theses=True)
-        client.patch('/api/v3/feeds/fixture',json={'public_ai':True})
-        client.patch('/api/v3/settings/oko/global',json={'processor':'codex','theses':True})
+        item = setup_reader(client, theses=True)
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
+        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
         assert entered.wait(2)
         try:
-            client.patch('/api/v3/feeds/fixture',json={'public_ai':False})
-            before=summary(client.get('/api/v3/publication/'+item).json())
+            client.patch('/api/v3/feeds/fixture', json={'public_ai': False})
+            before = summary(client.get('/api/v3/publication/' + item).json())
         finally:
             release.set()
-        denied=wait_for(client, lambda: (m if 'Запрещена публичная' in (reason((m := client.get('/api/v3/publication/' + item).json()),'theses') or '') else None))
+        denied = wait_for(
+            client,
+            lambda: (
+                m
+                if 'Запрещена публичная'
+                in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
+                else None
+            ),
+        )
         assert before is None and summary(denied) is None
 
 
 def test_completed_codex_theses_survive_restart_without_another_call(tmp_path):
-    service=CodexService()
-    with TestClient(create_app(tmp_path,source=SyntheticSource(),token='test',codex_client=service),headers=HEADERS) as client:
+    service = CodexService()
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
+    ) as client:
         configure_codex(client)
-        item=setup_reader(client, theses=True)
-        client.patch('/api/v3/feeds/fixture',json={'public_ai':True})
-        client.patch('/api/v3/settings/oko/global',json={'processor':'codex','theses':True})
-        wait_for(client,lambda: all(summary(client.get('/api/v3/publication/'+c['id']).json()) for c in read_all_cards(client, '/api/v3/cards')))
-        count=len(service.inputs)
-    with TestClient(create_app(tmp_path,source=SyntheticSource(),token='test',codex_client=service),headers=HEADERS) as client:
+        item = setup_reader(client, theses=True)
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
+        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        wait_for(
+            client,
+            lambda: all(
+                summary(client.get('/api/v3/publication/' + c['id']).json())
+                for c in read_all_cards(client, '/api/v3/cards')
+            ),
+        )
+        count = len(service.inputs)
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
+    ) as client:
         presence(client, 'reader')
-        assert summary(client.get('/api/v3/publication/'+item).json())
-        assert len(service.inputs)==count
+        assert summary(client.get('/api/v3/publication/' + item).json())
+        assert len(service.inputs) == count
 
 
-
-def test_missing_login_is_reported_as_authorization_in_material(tmp_path,monkeypatch):
-    fake_cli(tmp_path,monkeypatch,"""
+def test_missing_login_is_reported_as_authorization_in_material(tmp_path, monkeypatch):
+    fake_cli(
+        tmp_path,
+        monkeypatch,
+        """
 case "$*" in
   --version) echo 'codex-cli 0.136.0' ;;
   'exec --help') echo '--ephemeral --ignore-user-config --ignore-rules --output-schema' ;;
   'login status') exit 1 ;;
   *) exit 99 ;;
 esac
-""")
-    with TestClient(create_app(tmp_path/'store',source=SyntheticSource(),token='test', codex_client=LocalCodex()),headers=HEADERS) as client:
-        item=setup_reader(client, theses=True)
-        client.patch('/api/v3/feeds/fixture',json={'public_ai':True})
-        client.patch('/api/v3/settings/oko/global',json={'processor':'codex','theses':True})
-        material=wait_for(client, lambda: (m if 'Авторизация' in (reason((m := client.get('/api/v3/publication/' + item).json()),'theses') or '') else None))
+""",
+    )
+    with TestClient(
+        create_app(tmp_path / 'store', source=SyntheticSource(), token='test', codex_client=LocalCodex()),
+        headers=HEADERS,
+    ) as client:
+        item = setup_reader(client, theses=True)
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
+        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        material = wait_for(
+            client,
+            lambda: (
+                m
+                if 'Авторизация' in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
+                else None
+            ),
+        )
         assert summary(material) is None
 
 
 def test_codex_unknown_quota_prevents_source_transfer(tmp_path):
     class UnknownQuota(CodexService):
         async def check(self):
-            return dict(available=True,local=False,auth='chatgpt',version='0.136.0',reason='',limits_checked=False)
-    service=UnknownQuota()
-    with TestClient(create_app(tmp_path,source=SyntheticSource(),token='test',codex_client=service),headers=HEADERS) as client:
-        item=setup_reader(client, theses=True)
-        client.patch('/api/v3/feeds/fixture',json={'public_ai':True})
-        client.patch('/api/v3/settings/oko/global',json={'processor':'codex','theses':True})
-        material=wait_for(client, lambda: (m if 'Лимиты' in (reason((m := client.get('/api/v3/publication/' + item).json()),'theses') or '') else None))
+            return dict(available=True, local=False, auth='chatgpt', version='0.136.0', reason='', limits_checked=False)
+
+    service = UnknownQuota()
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
+    ) as client:
+        item = setup_reader(client, theses=True)
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
+        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        material = wait_for(
+            client,
+            lambda: (
+                m
+                if 'Лимиты' in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
+                else None
+            ),
+        )
         assert not service.inputs and summary(material) is None
 
 
 def test_codex_exhausted_quota_is_visible_without_source_transfer(tmp_path):
     class Exhausted(CodexService):
         async def check(self):
-            return dict(available=False,local=False,auth='chatgpt',version='0.136.0',reason='Лимит Codex исчерпан; ожидание сброса',limits_checked=True)
-    service=Exhausted()
-    with TestClient(create_app(tmp_path,source=SyntheticSource(),token='test',codex_client=service),headers=HEADERS) as client:
-        item=setup_reader(client, theses=True)
-        client.patch('/api/v3/feeds/fixture',json={'public_ai':True})
-        client.patch('/api/v3/settings/oko/global',json={'processor':'codex','theses':True})
-        material=wait_for(client, lambda: (m if 'Лимит Codex исчерпан' in (reason((m := client.get('/api/v3/publication/' + item).json()),'theses') or '') else None))
+            return dict(
+                available=False,
+                local=False,
+                auth='chatgpt',
+                version='0.136.0',
+                reason='Лимит Codex исчерпан; ожидание сброса',
+                limits_checked=True,
+            )
+
+    service = Exhausted()
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
+    ) as client:
+        item = setup_reader(client, theses=True)
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
+        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        material = wait_for(
+            client,
+            lambda: (
+                m
+                if 'Лимит Codex исчерпан'
+                in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
+                else None
+            ),
+        )
         assert not service.inputs and summary(material) is None
 
 
-def test_large_cli_output_cannot_block_connection_check(tmp_path,monkeypatch):
+def test_large_cli_output_cannot_block_connection_check(tmp_path, monkeypatch):
     import concurrent.futures
-    fake_cli(tmp_path,monkeypatch,"/usr/bin/head -c 10000000 /dev/zero\n")
-    with TestClient(create_app(tmp_path/'store',token='test', codex_client=LocalCodex()),headers=HEADERS) as client:
+
+    fake_cli(tmp_path, monkeypatch, '/usr/bin/head -c 10000000 /dev/zero\n')
+    with TestClient(create_app(tmp_path / 'store', token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
         presence(client, 'r')
         with concurrent.futures.ThreadPoolExecutor() as pool:
-            pending=pool.submit(client.post,'/api/v3/processors/codex/check')
+            pending = pool.submit(client.post, '/api/v3/processors/codex/check')
             try:
-                response=pending.result(timeout=3)
+                response = pending.result(timeout=3)
             finally:
                 if not pending.done():
                     client.post('/api/v3/stop')
                     pending.result(timeout=3)
-            assert response.status_code==200
+            assert response.status_code == 200
             assert 'Проверка Codex не завершена' in response.json()['message']
 
 
 def test_current_cli_prerelease_version_is_reported_without_losing_patch_suffix(tmp_path, monkeypatch):
     from oko.processing.codex import LocalCodex
-    fake_cli(tmp_path, monkeypatch, """
+
+    fake_cli(
+        tmp_path,
+        monkeypatch,
+        """
 case "$*" in
   --version) echo 'codex-cli 0.162.0-alpha.17.2' ;;
   'exec --help') echo '--ephemeral --ignore-user-config --ignore-rules --output-schema' ;;
   'login status') echo 'Logged in using ChatGPT' ;;
   *) exit 99 ;;
 esac
-""")
+""",
+    )
     with TestClient(create_app(tmp_path / 'store', token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
         presence(client, 'reader')
         response = client.post('/api/v3/processors/codex/check')
         assert response.status_code == 200
         assert response.json()['version'] == '0.162.0-alpha.17.2', response.json()
-        assert response.json()['state']=='unavailable'  # Synthetic binary is not approved.
+        assert response.json()['state'] == 'unavailable'  # Synthetic binary is not approved.
