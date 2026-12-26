@@ -17,7 +17,14 @@ from tests.support.youtube_action import youtube_action
 
 def test_second_refusal_extends_the_same_youtube_pause(tmp_path, postgres_url):
     clock = [100.0]
-    app = create_app(tmp_path, token='test', database_url=postgres_url, api_only=True, wall_clock=lambda: clock[0])
+    app = create_app(
+        tmp_path,
+        token='test',
+        database_url=postgres_url,
+        api_only=True,
+        clock=lambda: clock[0],
+        wall_clock=lambda: clock[0],
+    )
     with TestClient(app, headers=HEADERS) as client:
 
         def block():
@@ -58,7 +65,14 @@ def test_second_refusal_extends_the_same_youtube_pause(tmp_path, postgres_url):
 
 def test_http_etag_stays_stable_when_admission_and_subtitle_materialize(tmp_path, postgres_url):
     clock = [100.0]
-    app = create_app(tmp_path, token='test', database_url=postgres_url, api_only=True, wall_clock=lambda: clock[0])
+    app = create_app(
+        tmp_path,
+        token='test',
+        database_url=postgres_url,
+        api_only=True,
+        clock=lambda: clock[0],
+        wall_clock=lambda: clock[0],
+    )
     with TestClient(app, headers=HEADERS) as client:
 
         def setup():
@@ -91,7 +105,14 @@ def test_http_etag_stays_stable_when_admission_and_subtitle_materialize(tmp_path
 
 def test_event_owned_subtitle_etag_changes_exactly_at_deadline(tmp_path, postgres_url):
     clock = [100.0]
-    app = create_app(tmp_path, token='test', database_url=postgres_url, api_only=True, wall_clock=lambda: clock[0])
+    app = create_app(
+        tmp_path,
+        token='test',
+        database_url=postgres_url,
+        api_only=True,
+        clock=lambda: clock[0],
+        wall_clock=lambda: clock[0],
+    )
     with TestClient(app, headers=HEADERS) as client:
 
         def setup():
