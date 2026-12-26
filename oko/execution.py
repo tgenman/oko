@@ -3,12 +3,12 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any, TypeVar
-from typing import ParamSpec
 from functools import wraps
-from oko.storage.store import Store
+from typing import Any, ParamSpec, TypeVar
+
 from oko.diagnostics import Journal
 from oko.domain.errors import ActionError as ActionError
+from oko.storage.store import Store
 
 T = TypeVar('T')
 P = ParamSpec('P')
@@ -44,7 +44,7 @@ class Execution:
         self.enabled = True
         self.diagnostics: Journal | None = None
         self.reader_finish: Callable[[], Awaitable[None]] | None = None
-        self.reader_advance: Callable[[], None] | None = None
+        self.check_storage: Callable[[], None] | None = None
 
     @property
     def stopped(self) -> bool:

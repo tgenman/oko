@@ -31,19 +31,13 @@ def test_catalog_failure_has_processor_error_and_preserves_configuration(tmp_pat
         create_app(tmp_path, token='test', api_only=True, codex_client=Unavailable()), headers=HEADERS
     ) as client:
         before = client.get('/api/v3/processors/codex').json()
-        response = client.request(
-            method, path, headers={'X-Oko-Action': 'catalog-failure'}, **({'json': body} if body else {})
-        )
+        response = client.request(method, path, **({'json': body} if body else {}))
         assert response.status_code == 503
         assert response.json()['code'] == 'processor_unavailable'
         assert client.get('/api/v3/processors/codex').json() == before
-        if method == 'PUT':
-            receipt = client.get('/api/v3/commands/catalog-failure').json()
-            assert receipt['outcome'] == 'failed'
-            assert receipt['error'] == response.json()
 
 
-def test_interrupted_codex_check_has_processor_error_and_failed_receipt(tmp_path):
+def test_interrupted_codex_check_has_processor_error(tmp_path):
     class Interrupted(CodexService):
         async def check(self):
             raise asyncio.CancelledError()
@@ -52,10 +46,7 @@ def test_interrupted_codex_check_has_processor_error_and_failed_receipt(tmp_path
         create_app(tmp_path, token='test', api_only=True, codex_client=Interrupted()), headers=HEADERS
     ) as client:
         before = client.get('/api/v3/processors/codex').json()
-        response = client.post('/api/v3/processors/codex/check', headers={'X-Oko-Action': 'interrupted-check'})
+        response = client.post('/api/v3/processors/codex/check')
         assert response.status_code == 503
         assert response.json()['code'] == 'processor_unavailable'
         assert client.get('/api/v3/processors/codex').json() == before
-        receipt = client.get('/api/v3/commands/interrupted-check').json()
-        assert receipt['outcome'] == 'failed'
-        assert receipt['error'] == response.json()

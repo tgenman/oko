@@ -1,13 +1,10 @@
-from oko.collection.contracts import DiscoveryResult
-
-from tests.support.presence import presence
 from fastapi.testclient import TestClient
 
+from oko.collection.contracts import DiscoveryResult, SourceError
 from tests.support.app import create_app
 from tests.support.codex import CodexService, configure_codex
-from tests.support.reader import HEADERS
-from tests.support.reader import wait_for
-from oko.collection.contracts import SourceError
+from tests.support.presence import presence
+from tests.support.reader import HEADERS, wait_for
 from tests.support.source import publication
 from tests.support.synthetic_material import material as Material
 
@@ -80,86 +77,25 @@ def test_missing_model_is_one_current_problem_and_settings_fix_it(tmp_path):
         assert fixed['count'] == 0
 
 
-def test_settings_error_is_durable_and_successful_retry_completes_it(tmp_path):
-    options = dict(token='test', codex_client=CodexService())
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
+def test_invalid_settings_are_reported_once_and_do_not_change_status(tmp_path):
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, codex_client=CodexService()), headers=HEADERS
+    ) as client:
         configure_codex(client)
-        response = client.patch('/api/v3/settings/oko/global', json={'theses': 'invalid'})
-        assert response.status_code == 422
-        client.post(
-            '/api/v3/command-observations',
-            json={
-                'id': 'invalid-setting',
-                'context': {
-                    'operation': 'settings_patch',
-                    'target': {'scope': 'oko', 'owner': 'global'},
-                    'keys': ['theses'],
-                },
-                'result': 'failed',
-            },
-        )
-        problems = client.get('/api/v3/status/details').json()['problems']
-        assert problems['count'] == 1
-        problem = problems['current'][0]
-        assert problem['code'] == 'command_failed'
-        assert problem['recovery'] == [
-            {'kind': 'change_setting', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': ['theses']}
-        ]
-        assert client.delete('/api/v3/diagnostics').status_code == 200
-        assert client.get('/api/v3/status/details').json()['problems']['count'] == 1
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        assert client.get('/api/v3/status/details').json()['problems']['current'][0]['id'] == problem['id']
+        for path in ('/api/v3/status', '/api/v3/status/details'):
+            before = client.get(path)
+            response = client.patch('/api/v3/settings/oko/global', json={'theses': 'invalid'})
+            assert response.status_code == 422
+            assert response.json()['code'] == 'request_invalid'
+            assert set(response.json()) == {'code', 'message', 'details', 'diagnostic_id'}
+            assert client.get(path, headers={'If-None-Match': before.headers['etag']}).status_code == 304
         assert client.patch('/api/v3/settings/oko/global', json={'theses': False}).status_code == 200
-        result = client.get('/api/v3/status/details').json()['problems']
-        assert result['count'] == 0
-
-
-def test_lost_successful_reply_is_reconciled_and_only_failed_draft_can_be_abandoned(tmp_path):
-    with TestClient(create_app(tmp_path, token='test', codex_client=CodexService()), headers=HEADERS) as client:
-        configure_codex(client)
-        assert (
-            client.patch(
-                '/api/v3/settings/oko/global', json={'theses': False}, headers={'X-Oko-Action': 'lost-reply'}
-            ).status_code
-            == 200
-        )
-        response = client.post(
-            '/api/v3/command-observations',
-            json={
-                'id': 'lost-reply',
-                'context': {
-                    'operation': 'settings_patch',
-                    'target': {'scope': 'oko', 'owner': 'global'},
-                    'keys': ['theses'],
-                },
-                'result': 'unknown',
-            },
-        )
-        assert response.status_code == 200
-        assert response.json()['outcome'] == 'succeeded'
         assert client.get('/api/v3/status/details').json()['problems']['count'] == 0
-        client.patch('/api/v3/settings/oko/global', json={'theses': 'invalid'})
-        client.post(
-            '/api/v3/command-observations',
-            json={
-                'id': 'bad-setting',
-                'context': {
-                    'operation': 'settings_patch',
-                    'target': {'scope': 'oko', 'owner': 'global'},
-                    'keys': ['theses'],
-                },
-                'result': 'failed',
-            },
-        )
-        failed = client.get('/api/v3/status/details').json()['problems']['current'][0]
-        assert client.post('/api/v3/problems/' + failed['id'] + '/abandon').status_code == 200
-        result = client.get('/api/v3/status/details').json()['problems']
-        assert result['count'] == 0
 
 
 def test_viewing_preserves_scoped_diagnostic_content_on_server_and_disk(tmp_path):
-    from tests.support.synthetic_source import SyntheticSource
     from tests.support.reader import setup_reader
+    from tests.support.synthetic_source import SyntheticSource
 
     with TestClient(create_app(tmp_path, token='test', source=SyntheticSource()), headers=HEADERS) as client:
         item = setup_reader(client, theses=False)

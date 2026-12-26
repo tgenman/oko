@@ -8,13 +8,12 @@ import type {
   RuntimeStatus,
   StatusSummary,
 } from '../api/generated/types.gen';
-import type {ReaderActions, VisibleProblem} from './actions';
+import {errorMessage} from '../api/errors';
 import {problemConsequence, problemTitle, recoveryLabel, section, workText, isNavigation} from './recovery';
 type Options = {
   onOpen?(): void;
   onSummary?(value: StatusSummary | undefined, count: number, online: boolean | null, stopped: boolean): void;
   debug: {show(open: boolean): void};
-  actions: ReaderActions;
   onSettings(target: RecoveryIntent | AffectedResource, trigger: HTMLElement): Promise<void>;
   onMaterial(id: string): void;
   onRetry(target: RecoveryIntent, problem: Problem): Promise<void>;
@@ -35,14 +34,8 @@ function resourceLabel(resource: AffectedResource): string {
       return 'Item';
     case 'feed':
       return 'Feed Settings';
-    case 'folder':
-      return 'Folder Settings';
     case 'processor':
       return resource.processor_id;
-    case 'telegram_profile':
-      return 'Telegram Profile';
-    case 'settings':
-      return 'Oko Settings';
     default:
       return 'Oko Status';
   }
@@ -53,18 +46,8 @@ function resourceKey(r: AffectedResource): string {
       return 'material:' + r.material_id;
     case 'feed':
       return 'feed:' + r.feed_id;
-    case 'folder':
-      return 'folder:' + r.folder_id;
     case 'processor':
       return 'processor:' + r.processor_id;
-    case 'telegram_profile':
-      return 'telegram_profile:' + r.role;
-    case 'settings':
-      return 'settings:' + r.target.scope + '/' + r.target.owner;
-    case 'problem':
-      return 'problem:' + r.problem_id;
-    case 'command':
-      return 'command:' + r.command_id;
     case 'runtime':
       return 'runtime';
   }
@@ -77,7 +60,7 @@ function Card({
   resourceName,
   commandsAllowed,
 }: {
-  problem: VisibleProblem;
+  problem: Problem;
   disabled: boolean;
   onAction(target: RecoveryIntent, trigger: HTMLElement): void;
   onResource(target: AffectedResource, trigger: HTMLElement): void;
@@ -87,7 +70,7 @@ function Card({
   const [expanded, setExpanded] = useState(false),
     bucket = section(problem);
   const consequence = problemConsequence(problem);
-  const tag = problem.saved === false ? 'Not Saved' : problem.state === 'retrying' ? 'Retrying…' : '';
+  const tag = problem.state === 'retrying' ? 'Retrying…' : '';
   return (
     <div className="status-problem" data-problem-id={problem.id} data-section={bucket}>
       <span className="status-icon" aria-hidden="true">
@@ -114,35 +97,27 @@ function Card({
         </p>
         <p>{consequence}</p>
         <p className="status-next">
-          {problem.code === 'command_outcome_unknown'
-            ? 'This action is not retried automatically.'
-            : problem.recovery.length
-              ? 'Choose a recovery action.'
-              : 'State is saved; bindings are not changed automatically.'}
+          {problem.recovery.length
+            ? 'Choose a recovery action.'
+            : 'State is saved; bindings are not changed automatically.'}
           {'retry_at' in problem && problem.retry_at
             ? ' · ' + new Date(problem.retry_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
             : ''}
         </p>
-        {problem.recovery
-          .filter((intent) => intent.kind !== 'configure_telegram_profile')
-          .map((intent, index) => (
-            <button
-              key={index}
-              className="status-action"
-              disabled={
-                disabled ||
-                problem.state === 'retrying' ||
-                (!commandsAllowed && (!isNavigation(intent) || intent.kind === 'connect_source'))
-              }
-              onClick={(event) => {
-                if (intent.kind === 'inspect_materials') {
-                  setExpanded(true);
-                } else onAction(intent, event.currentTarget);
-              }}
-            >
-              {recoveryLabel(intent)}
-            </button>
-          ))}
+        {problem.recovery.map((intent, index) => (
+          <button
+            key={index}
+            className="status-action"
+            disabled={disabled || problem.state === 'retrying' || (!commandsAllowed && !isNavigation(intent))}
+            onClick={(event) => {
+              if (intent.kind === 'inspect_materials') {
+                setExpanded(true);
+              } else onAction(intent, event.currentTarget);
+            }}
+          >
+            {recoveryLabel(intent)}
+          </button>
+        ))}
         <details className="status-details" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
           <summary>Details</summary>
           <p>{problem.message}</p>
@@ -153,7 +128,7 @@ function Card({
                 key={resourceKey(resource)}
                 data-resource-key={resourceKey(resource)}
                 className="status-object"
-                disabled={disabled || ['runtime', 'problem', 'command', 'telegram_profile'].includes(resource.kind)}
+                disabled={disabled || resource.kind === 'runtime'}
                 onClick={(event) => onResource(resource, event.currentTarget)}
               >
                 {resourceName?.(resource) || resourceLabel(resource)}
@@ -167,7 +142,6 @@ function Card({
 }
 export function createStatusPanel({
   debug,
-  actions,
   onSettings,
   onMaterial,
   onRetry,
@@ -188,6 +162,7 @@ export function createStatusPanel({
     opener: HTMLElement | null = null,
     work = '';
   let summaryState: StatusSummary | undefined,
+    retryError = '',
     detailError = '',
     observedAt = 0;
   byId('status-journal').append(byId('debug-panel'));
@@ -203,9 +178,7 @@ export function createStatusPanel({
     onMaterial(id);
   }
   async function act(target: RecoveryIntent, problem: Problem, trigger: HTMLElement) {
-    if (
-      ['configure_processor', 'configure_telegram_profile', 'change_setting', 'connect_source'].includes(target.kind)
-    ) {
+    if (['configure_processor', 'change_setting'].includes(target.kind)) {
       await onSettings(target, trigger);
       document.querySelector('dialog[open]')?.addEventListener(
         'close',
@@ -216,9 +189,12 @@ export function createStatusPanel({
       );
     } else
       try {
+        retryError = '';
+        render();
         await onRetry(target, problem);
-      } catch {
-        /* The command owner tracks its outcome. */
+      } catch (error) {
+        retryError = errorMessage(error);
+        render();
       }
   }
   function resource(target: AffectedResource, trigger: HTMLElement) {
@@ -239,10 +215,8 @@ export function createStatusPanel({
     byId('status-journal-back').focus();
   }
   function render() {
-    const shown = actions.merge(snapshot);
-    const count = summaryState
-      ? new Set([...summaryState.problems.map((p) => p.id), ...actions.merge(empty).current.map((p) => p.id)]).size
-      : shown.count;
+    const shown = snapshot;
+    const count = summaryState?.problems.length ?? shown.count;
     const all = shown.current,
       wanted = new Set(all.map((p) => p.id));
     for (const id of owners.keys()) if (!wanted.has(id)) owners.delete(id);
@@ -312,6 +286,9 @@ export function createStatusPanel({
             {key === 'wait' && <p className="status-work">{work}</p>}
           </div>
         ))}
+        <p role="alert" hidden={!retryError}>
+          {retryError}
+        </p>
         <p role="status" hidden={!detailError}>
           {detailError}
         </p>
@@ -326,11 +303,11 @@ export function createStatusPanel({
     statePage();
     opener = trigger;
     detailError = '';
+    retryError = '';
     panel.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
-    const current = actions
-      .merge(snapshot)
-      .current.slice()
+    const current = snapshot.current
+      .slice()
       .sort(
         (a, b) =>
           (b.created_at ? Date.parse(b.created_at) : -Infinity) - (a.created_at ? Date.parse(a.created_at) : -Infinity),
@@ -392,7 +369,6 @@ export function createStatusPanel({
     open,
     close: () => close(false),
     redraw: render,
-    discardDraft: (path: string, field: string, _method?: string) => actions.discard(path, field, snapshot),
     update(value: ProblemSnapshot, state: RuntimeStatus) {
       detailError = '';
       snapshot = value;

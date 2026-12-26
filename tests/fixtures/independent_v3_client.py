@@ -5,9 +5,9 @@ import http.client
 import json
 import sys
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
 
 config = json.load(sys.stdin)
 origin, token = config['url'], config['token']
@@ -19,11 +19,9 @@ assert '/api/v3/status' in client_contract['paths']
 requests = []
 
 
-def send(method, path, body=None, action=None):
+def send(method, path, body=None):
     requests.append((method, path))
     headers = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}
-    if action:
-        headers['X-Oko-Action'] = action
     request = Request(
         origin + path, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers
     )
@@ -42,13 +40,11 @@ if status['api_version'].split('.')[0] != str(config.get('major', client_contrac
     sys.exit(0)
 code, initial = send('GET', '/api/v3/settings/oko/global')
 assert code == 200
-code, settings = send(
-    'PATCH', '/api/v3/settings/oko/global', {'theses': False, 'prompt_filters': ''}, 'independent-settings'
-)
+code, settings = send('PATCH', '/api/v3/settings/oko/global', {'theses': False, 'prompt_filters': ''})
 assert code == 200 and settings['effective']['theses']['value'] is False
 assert send('PATCH', '/api/v3/settings/oko/global', {'theses': 'false'})[0] == 422
 assert send('GET', '/api/v3/settings/oko/global')[1] == settings
-assert send('POST', '/api/v3/collect', {'scope': 'all'}, 'independent-collect')[0] == 200
+assert send('POST', '/api/v3/collect', {'scope': 'all'})[0] == 200
 for _ in range(100):
     code, page = send('GET', '/api/v3/cards')
     cards = page['items']
@@ -74,29 +70,13 @@ connection.request(
     headers={
         'Authorization': 'Bearer ' + token,
         'Content-Type': 'application/json',
-        'X-Oko-Action': 'independent-lost',
     },
 )
 response = connection.getresponse()
 response.close()
 connection.close()
-code, receipt = send(
-    'POST',
-    '/api/v3/command-observations',
-    {
-        'id': 'independent-lost',
-        'context': {
-            'operation': 'settings_patch',
-            'target': {'scope': 'oko', 'owner': 'global'},
-            'keys': ['originals'],
-        },
-        'result': 'unknown',
-    },
-)
-assert code == 200 and receipt['outcome'] == 'succeeded'
-assert send('GET', '/api/v3/commands/independent-lost')[1]['outcome'] == 'succeeded'
 assert send('GET', '/api/v3/settings/oko/global')[1]['effective']['originals']['value'] is False
-assert send('POST', '/api/v3/stop', action='independent-stop')[0] == 200
+assert send('POST', '/api/v3/stop')[0] == 200
 assert all(path.startswith('/api/v3/') and 'client-sessions' not in path for _, path in requests)
 print(
     json.dumps(

@@ -9,16 +9,15 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
-from oko.domain.reader import WorkSummary
-from oko.storage.problems import CommandRecord
-from oko.storage.reader_facts import ReaderFacts
-from oko.processing.config import ProcessorConfig
-from oko.storage.composition import Navigation, ReadingComposition
-from oko.storage.subscriptions import SubscriptionRepository
-from oko.storage.media import MediaFiles
-from oko.storage.reader_versions import ReaderVersions
 
+from oko.domain.reader import WorkSummary
+from oko.processing.config import ProcessorConfig
 from oko.services.access import repository_access
+from oko.storage.composition import Navigation, ReadingComposition
+from oko.storage.media import MediaFiles
+from oko.storage.reader_facts import ReaderFacts
+from oko.storage.reader_versions import ReaderVersions
+from oko.storage.subscriptions import SubscriptionRepository
 
 
 class VersionQueries:
@@ -49,8 +48,8 @@ class VersionQueries:
         return self._versions().time_boundaries()
 
     @repository_access
-    def advance(self) -> None:
-        self._versions().advance()
+    def check_connection(self) -> None:
+        self._versions().check_connection()
 
 
 class ReadingQueries:
@@ -163,14 +162,6 @@ class ReadingQueries:
     @repository_access
     def processor_config(self) -> ProcessorConfig | None:
         return self._facts.processor_config()
-
-    @repository_access
-    def command_record(self, identity: str) -> CommandRecord | None:
-        return self._facts.command_record(identity)
-
-    @repository_access
-    def command_succeeded(self, context: str) -> bool:
-        return self._facts.command_succeeded(context)
 
     @repository_access
     def work_summary(self) -> list[WorkSummary]:

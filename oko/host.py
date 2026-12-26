@@ -2,24 +2,22 @@
 
 import asyncio
 import errno
+import time
 from collections.abc import Callable
 from pathlib import Path
-from oko.storage.database import DATABASE_ERRORS
-import time
 
 import httpx
 import psycopg
 
 from oko.collection.adapters import FeedAdapter
-from oko.processing.codex import CodexClient, LocalCodex
-from oko.storage.store import Store
-from oko.storage.transaction import transaction
 from oko.collection.contracts import CaptionsClient
 from oko.collection.youtube.history import HistoryClient
 from oko.diagnostics import Journal, active_journal, record_caught
-
-from oko.execution import Execution, ActionError
-
+from oko.execution import ActionError, Execution
+from oko.processing.codex import CodexClient, LocalCodex
+from oko.storage.database import DATABASE_ERRORS
+from oko.storage.store import Store
+from oko.storage.transaction import transaction
 from oko.workers.collection import CollectionWorker
 from oko.workers.processing import FilterWorker, SummaryWorker
 
@@ -94,7 +92,7 @@ class Host:
         self._root, self._source, self._source_feed = root, source, source_feed
         self._fault, self._clock, self._wall_clock = fault, clock, wall_clock
         self._shutdown = shutdown
-        self._reader_advanced = float('-inf')
+        self._last_storage_check = float('-inf')
         self._closed = False
 
     def _refuse_storage(self, error: BaseException, message: str = STORAGE_UNAVAILABLE) -> None:
@@ -195,11 +193,11 @@ class Host:
                     if (
                         self.execution._store
                         and self.execution._error is None
-                        and self.execution.reader_advance
-                        and now - self._reader_advanced >= 0.25
+                        and self.execution.check_storage
+                        and now - self._last_storage_check >= 0.25
                     ):
-                        self.execution.reader_advance()
-                        self._reader_advanced = now
+                        self.execution.check_storage()
+                        self._last_storage_check = now
                 await asyncio.sleep(0.001 if recovering else 0.02)
         finally:
             self.execution._stop_requested.set()

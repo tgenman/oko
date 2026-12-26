@@ -3,12 +3,12 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
-from oko.storage.store import Store
+
 from oko.domain.reader import WorkSummary
 from oko.processing.config import ProcessorConfig
-from oko.storage.problems import CommandRecord
 from oko.storage import material_read
 from oko.storage.reading import reader_now
+from oko.storage.store import Store
 
 
 class ReaderFacts:
@@ -47,18 +47,6 @@ class ReaderFacts:
 
     def work_summary(self) -> list[WorkSummary]:
         return self.storage().work_summary()
-
-    def command_record(self, identity: str) -> CommandRecord | None:
-        return self.storage().problems.command_record(identity)
-
-    def command_succeeded(self, context: str) -> bool:
-        return bool(
-            self.storage()
-            .db.execute(
-                "SELECT 1 FROM reader_action_results WHERE identity=%s AND result='succeeded' LIMIT 1", (context,)
-            )
-            .fetchone()
-        )
 
     def item(self, identity: str) -> dict[str, Any] | None:
         row = material_read.item(self.storage().db, identity)
@@ -134,7 +122,7 @@ class ReaderFacts:
             {
                 row['id']: row['feed_id']
                 for row in self.storage().db.execute(
-                    f'SELECT i.id , i.feed_id AS feed_id FROM publications i WHERE i.id IN ( {",".join(("%s" for _ in identities))} )',
+                    f'SELECT i.id , i.feed_id AS feed_id FROM publications i WHERE i.id IN ( {",".join("%s" for _ in identities)} )',
                     tuple(identities),
                 )
             }

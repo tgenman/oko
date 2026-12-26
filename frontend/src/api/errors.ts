@@ -11,7 +11,6 @@ const messages: Partial<Record<ErrorEnvelope['code'], string>> = {
   origin_not_allowed: 'Page not allowed',
   media_unavailable: 'Media unavailable',
   version_unavailable: 'Version unavailable',
-  command_context_mismatch: 'Command context mismatch',
   folder_name_conflict: 'A folder with this name already exists',
   folder_not_empty: 'Move or delete all feeds before deleting this folder',
   verification_expired: 'Check the current feed URL first',
@@ -20,7 +19,6 @@ export class ReaderError extends Error {
   detail: unknown;
   code: string | null = null;
   confirmed = false;
-  actionId: string | null = null;
   diagnosticId: string | null = null;
   materialIds: string[] = [];
 }
@@ -51,11 +49,8 @@ export async function decodeJson(response: Response): Promise<unknown> {
     if (envelope && 'code' in envelope && typeof envelope.code === 'string') error.code = envelope.code;
     if (envelope && 'diagnostic_id' in envelope && typeof envelope.diagnostic_id === 'string')
       error.diagnosticId = envelope.diagnostic_id;
-    if (envelope && 'command_id' in envelope && typeof envelope.command_id === 'string')
-      error.actionId = envelope.command_id;
     error.detail = envelope && 'details' in envelope ? envelope.details : detail;
     error.confirmed = true;
-    error.actionId = response.headers.get('X-Oko-Action') ?? error.actionId;
     error.diagnosticId = response.headers.get('X-Oko-Error') ?? error.diagnosticId;
     if (response.headers.get('X-Oko-Expected')) error.name = 'AbortError';
     throw error;

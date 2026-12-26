@@ -34,7 +34,7 @@ test('Telegram web connection sends exact history', async () => {
     await r.page.evaluate(() =>
       readerTransport.release(
         '/api/v3/telegram/connect',
-        {code: 'source_unavailable', message: 'Недоступен', details: {retry_at: null}},
+        {code: 'source_unavailable', message: 'Недоступен', details: null},
         503,
       ),
     );
@@ -89,7 +89,7 @@ test('late Telegram connect failure cannot replace the new form context', async 
     await r.page.evaluate(() =>
       readerTransport.release(
         '/api/v3/telegram/connect',
-        {code: 'source_unavailable', message: 'Старый ответ', details: {retry_at: null}},
+        {code: 'source_unavailable', message: 'Старый ответ', details: null},
         503,
       ),
     );

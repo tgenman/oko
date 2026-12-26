@@ -1,18 +1,18 @@
 """Deliver the checkout's frontend through the reader's existing HTTP origin."""
 
-import mimetypes
 import hashlib
 import json
+import mimetypes
 import re
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
 from starlette.routing import Match
 from starlette.types import Scope
-from fastapi.responses import FileResponse
-from oko.reader.generated.revision import CONTRACT_DIGEST
 
+from oko.reader.generated.revision import CONTRACT_DIGEST
 
 FRONTEND_ROOT = Path(__file__).resolve().parents[1] / 'frontend_build'
 

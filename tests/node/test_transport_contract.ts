@@ -163,3 +163,58 @@ test('transport preserves error detail and diagnostic identity without retrying 
   expect(errors.errors[4].message).toBe('Network unavailable');
   expect(errors.errors[5].message).toBe('Check your settings');
 });
+
+test('settings response loss prompts a read without replaying the save', async () => {
+  const requests: string[] = [];
+  const failures: string[] = [];
+  let saved = false;
+  const api = createReaderApi({
+    token: 'synthetic',
+    origin: 'http://oko.test',
+    fetch: async (path, init) => {
+      requests.push(init!.method + ' ' + path);
+      if (String(path).endsWith('/status')) return Response.json({api_version: '3.0.0'});
+      if (init?.method === 'PATCH') {
+        saved = true;
+        throw new TypeError('lost');
+      }
+      return Response.json({saved});
+    },
+    onWriteFailure: (error, lost) => {
+      failures.push(String(error));
+      if (lost) void api.status();
+    },
+  });
+  await expect(
+    operations.settingsPatch({client: api.client, path: {scope: 'oko', owner: 'global'}, body: {theses: true}}),
+  ).rejects.toThrow('Connection to Oko lost');
+  expect(requests).toEqual(['GET /api/v3/status', 'PATCH /api/v3/settings/oko/global', 'GET /api/v3/status']);
+  expect(failures).toHaveLength(1);
+  expect(saved).toBe(true);
+});
+
+test('server rejection stays local with its message and diagnostic identity', async () => {
+  let failure: unknown, lost: boolean | undefined;
+  const api = createReaderApi({
+    token: 'synthetic',
+    origin: 'http://oko.test',
+    fetch: async (path) =>
+      String(path).endsWith('/status')
+        ? Response.json({api_version: '3.0.0'})
+        : Response.json(
+            {code: 'source_unavailable', message: 'Source is offline', details: null, diagnostic_id: 'feed-diagnostic'},
+            {status: 503},
+          ),
+    onWriteFailure: (error, disconnected) => {
+      failure = error;
+      lost = disconnected;
+    },
+  });
+  await expect(api.collect()).rejects.toThrow('Source is offline');
+  expect(failure).toMatchObject({
+    message: 'Source is offline',
+    code: 'source_unavailable',
+    diagnosticId: 'feed-diagnostic',
+  });
+  expect(lost).toBe(false);
+});

@@ -23,7 +23,6 @@ test('a typed action error is presented independently of the server wording', {t
         message: ++count === 1 ? 'Старая формулировка' : 'Изменённая формулировка',
         details: null,
         diagnostic_id: null,
-        command_id: null,
       }),
     }),
   );
@@ -73,77 +72,68 @@ test('hide read hides folders without unviewed feeds even when selected', {timeo
   expect((await api('v3/subscriptions')).feeds).toHaveLength(2);
 });
 
-test('v3 reading uses real media and reconciles a lost viewed response without replay', {timeout: 25000}, async (t) => {
-  const {page, api, origin, token} = await productionReader(t);
-  await api('settings/oko/global', 'PATCH', {theses: false, prompt_filters: ''});
-  await addSources(api, [
-    ['https://a.test/feed', 'Альфа', 'Наука'],
-    ['https://b.test/feed', 'Бета', 'Наука'],
-  ]);
-  const invalid: string[] = [];
-  page.on('response', async (response) => {
-    if (!response.ok()) return;
-    const path = new URL(response.url()).pathname;
-    const schema =
-      path === '/api/v3/cards'
-        ? 'cards_v3'
-        : path === '/api/v3/reading-composition'
-          ? 'navigation_v3'
-          : /^\/api\/v3\/materials\/[^/]+$/.test(path)
-            ? 'material_v3'
-            : null;
-    if (schema)
-      try {
-        validate(schema, await response.json());
-      } catch (error) {
-        invalid.push(String(error));
-      }
-  });
-  await page.goto(origin + '/#token=' + token);
-  await expect(page.locator('#cards button')).toHaveCount(2);
-  await page.locator('#cards button').first().click();
-  await expect(page.locator('#text')).toContainText('Открылась библиотека');
-  await expect(page.locator('#images img')).toHaveCount(1);
-  await expect(page.locator('#cards .card-kind').filter({hasText: 'Loading'})).toHaveCount(0);
-  await expect(page.locator('#cards img')).toHaveCount(2);
-  const desktop = artifactPath('reading-v3-desktop.png');
-  await page.screenshot({path: desktop, fullPage: true});
-  await page.setViewportSize({width: 390, height: 844});
-  const mobile = artifactPath('reading-v3-mobile.png');
-  await page.locator('#material').screenshot({path: mobile});
-  console.log('Reading screenshots: ' + desktop + ' ' + mobile);
-  await page.setViewportSize({width: 1280, height: 900});
-  let sent = 0,
-    command = '';
-  await page.route('**/api/v3/materials/*/viewed', async (route) => {
-    sent++;
-    command = route.request().headers()['x-oko-action'];
-    await route.fetch();
-    await route.abort();
-  });
-  await openReading(page);
-  await page.locator('#viewed').click();
-  await expect(page.locator('#cards button')).toHaveCount(1);
-  await openReading(page);
-  await page.locator('#cards button').click();
-  await expect(page.locator('#text')).toContainText('Открылась библиотека');
-  await expect
-    .poll(async () => {
-      if (!command) return '';
-      const response = await page.request.get(origin + '/api/v3/commands/' + command, {
-        headers: {Authorization: 'Bearer ' + token},
-      });
-      return (await response.json()).outcome;
-    })
-    .toBe('succeeded');
-  await openAdmin(page);
-  await page.locator('#status-toggle').click();
-  await expect(page.locator('#status-panel')).not.toContainText('Action outcome unknown');
-  expect(sent).toBe(1);
-  expect(invalid).toEqual([]);
-});
+test(
+  'v3 reading uses real media and reloads cards after a lost viewed response without replay',
+  {timeout: 25000},
+  async (t) => {
+    const {page, api, origin, token} = await productionReader(t);
+    await api('settings/oko/global', 'PATCH', {theses: false, prompt_filters: ''});
+    await addSources(api, [
+      ['https://a.test/feed', 'Альфа', 'Наука'],
+      ['https://b.test/feed', 'Бета', 'Наука'],
+    ]);
+    const invalid: string[] = [];
+    page.on('response', async (response) => {
+      if (!response.ok()) return;
+      const path = new URL(response.url()).pathname;
+      const schema =
+        path === '/api/v3/cards'
+          ? 'cards_v3'
+          : path === '/api/v3/reading-composition'
+            ? 'navigation_v3'
+            : /^\/api\/v3\/materials\/[^/]+$/.test(path)
+              ? 'material_v3'
+              : null;
+      if (schema)
+        try {
+          validate(schema, await response.json());
+        } catch (error) {
+          invalid.push(String(error));
+        }
+    });
+    await page.goto(origin + '/#token=' + token);
+    await expect(page.locator('#cards button')).toHaveCount(2);
+    await page.locator('#cards button').first().click();
+    await expect(page.locator('#text')).toContainText('Открылась библиотека');
+    await expect(page.locator('#images img')).toHaveCount(1);
+    await expect(page.locator('#cards .card-kind').filter({hasText: 'Loading'})).toHaveCount(0);
+    await expect(page.locator('#cards img')).toHaveCount(2);
+    const desktop = artifactPath('reading-v3-desktop.png');
+    await page.screenshot({path: desktop, fullPage: true});
+    await page.setViewportSize({width: 390, height: 844});
+    const mobile = artifactPath('reading-v3-mobile.png');
+    await page.locator('#material').screenshot({path: mobile});
+    console.log('Reading screenshots: ' + desktop + ' ' + mobile);
+    await page.setViewportSize({width: 1280, height: 900});
+    let sent = 0;
+    await page.route('**/api/v3/materials/*/viewed', async (route) => {
+      sent++;
+      await route.fetch();
+      await route.abort();
+    });
+    await openReading(page);
+    await page.locator('#viewed').click();
+    await expect(page.locator('#cards button')).toHaveCount(1);
+    await expect(page.locator('.reader-failure')).toContainText('Connection to Oko lost');
+    await openReading(page);
+    await page.locator('#cards button').click();
+    await expect(page.locator('#text')).toContainText('Открылась библиотека');
+    expect(sent).toBe(1);
+    expect(invalid).toEqual([]);
+  },
+);
 
-test('unconfirmed commands for two materials remain separate and do not replay', {timeout: 45000}, async (t) => {
+test('connection loss for each publication is local and does not replay', {timeout: 45000}, async (t) => {
   const {page, api, origin, token} = await productionReader(t);
   await api('settings/oko/global', 'PATCH', {theses: false, prompt_filters: ''});
   await addSources(api, [
@@ -151,7 +141,6 @@ test('unconfirmed commands for two materials remain separate and do not replay',
     ['https://b.test/feed', 'Бета', 'Наука'],
   ]);
   let sent = 0;
-  await page.route('**/api/v3/command-observations', (route) => route.abort());
   await page.route('**/api/v3/materials/*/viewed', (route) => {
     sent++;
     return route.abort();
@@ -163,11 +152,11 @@ test('unconfirmed commands for two materials remain separate and do not replay',
     await expect(page.locator('#text')).toContainText('Открылась библиотека');
     await openReading(page);
     await page.locator('#viewed').click();
-    await expect(page.locator('#message')).not.toBeEmpty();
+    await expect(page.locator('#message')).toContainText('Connection to Oko lost');
   }
   await openAdmin(page);
   await page.locator('#status-toggle').click();
-  await expect(page.locator('.status-problem').filter({hasText: 'Action outcome unknown'})).toHaveCount(2);
+  await expect(page.locator('.status-problem')).toHaveCount(0);
   expect(sent).toBe(2);
 });
 

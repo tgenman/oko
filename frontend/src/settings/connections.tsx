@@ -184,19 +184,16 @@ class RSSOwner {
     this.status = 'Adding…';
     this.change();
     try {
-      const {data} = await this.owner.api.command({operation: 'add_feed'}, (headers) =>
-        connections.addFeed({
-          headers,
-          client: this.owner.api.client,
-          body: {
-            url: preview.candidate.url,
-            verification: preview.verification,
-            title: this.title.trim(),
-            folder: (this.folder || this.newFolder).trim(),
-            initial_history: history,
-          },
-        }),
-      );
+      const {data} = await connections.addFeed({
+        client: this.owner.api.client,
+        body: {
+          url: preview.candidate.url,
+          verification: preview.verification,
+          title: this.title.trim(),
+          folder: (this.folder || this.newFolder).trim(),
+          initial_history: history,
+        },
+      });
       if (stamp !== this.generation || this.owner.stopped) return;
       const newer =
         this.title !== sent.title ||

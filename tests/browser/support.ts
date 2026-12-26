@@ -152,12 +152,10 @@ async function reader() {
               'ai-permission': 'public_ai_not_allowed',
               'source-connection': 'source_unavailable',
               'material-incomplete': 'material_incomplete',
-              'action-failed': 'command_failed',
-              'action-unknown': 'command_outcome_unknown',
               'youtube-admission': 'youtube_rate_limited',
               'storage-unavailable': 'storage_unavailable',
             };
-            const code = codes[p.code] || 'legacy_problem';
+            const code = codes[p.code] || 'source_unavailable';
             let affected = p.objects.map<import('../../frontend/src/api/generated/types.gen').AffectedResource>((o) =>
               o.kind === 'material'
                 ? {kind: 'material', material_id: o.id}
@@ -168,7 +166,7 @@ async function reader() {
             const recovery: import('../../frontend/src/api/generated/types.gen').RecoveryIntent[] = [];
             const action = p.action,
               ids = p.objects.filter((o) => o.kind === 'material').map((o) => o.id);
-            if (code !== 'legacy_problem' && action) {
+            if (action) {
               if (action.kind === 'settings' && (action.page === 'codex' || action.page === 'llamacpp')) {
                 recovery.push({kind: 'configure_processor', processor_id: action.page});
                 affected = [{kind: 'processor', processor_id: action.page}];
@@ -204,8 +202,6 @@ async function reader() {
             return {
               id: p.id,
               code,
-              ...(code === 'legacy_problem' ? {raw_code: p.code} : {}),
-              command_id: p.request_id || null,
               title: p.title,
               message: p.reason || p.next_step,
               consequence: p.consequence,
@@ -357,7 +353,7 @@ async function reader() {
               ? {state: 'persistence_failure', message: 'persistence_error' in body ? body.persistence_error : ''}
               : 'entry' in body && body.entry
                 ? {state: 'accepted', entry: entry(body.entry)}
-                : {state: 'ignored', reason: 'material_viewed'};
+                : {state: 'ignored', reason: 'material_missing'};
         }
         return body;
       };

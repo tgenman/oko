@@ -1,14 +1,16 @@
-from tests.support.youtube_action import youtube_action
-from tests.support.storage_action import storage_action
-from tests.support.job_claim import retry_job
 import json
+
 from oko.domain.job import Job
 from oko.storage.transaction import transaction
+from tests.support.job_claim import retry_job
 from tests.support.storage import Store
+from tests.support.storage_action import storage_action
+from tests.support.youtube_action import youtube_action
 
 
 def test_processor_change_invalidates_http_etag_and_rollback_preserves_it(tmp_path, postgres_url):
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
 
@@ -102,6 +104,7 @@ def test_mark_viewed_through_store_keeps_processor_without_status_get(tmp_path, 
 
 def test_http_etag_after_caption_deadline_without_host_tick(tmp_path, postgres_url):
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
 
@@ -121,7 +124,7 @@ def test_http_etag_after_caption_deadline_without_host_tick(tmp_path, postgres_u
                 ).fetchone()[0]
             retry_job(store, Job(job_id, 'download_media', 'm', 1), 1, 'missing', code='processor-config')
             youtube_action(store, 'blocked', clock[0], 900)
-            app.state.host.execution.reader_advance = None
+            app.state.host.execution.check_storage = None
 
         client.portal.call(setup)
         paused = client.get('/api/v3/status/details')
@@ -132,7 +135,6 @@ def test_http_etag_after_caption_deadline_without_host_tick(tmp_path, postgres_u
         problem = next(p for p in after.json()['problems']['current'] if p['code'] == 'processor_not_configured')
 
         assert problem['created_at']
-        client.portal.call(lambda: app.state.host.require_store().read_versions.advance(wall=clock[0]))
         assert client.get('/api/v3/status/details', headers={'If-None-Match': after.headers['etag']}).status_code == 304
         committed = client.get('/api/v3/status/details')
         assert committed.headers['etag'] == after.headers['etag']

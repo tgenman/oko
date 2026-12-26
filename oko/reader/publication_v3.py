@@ -1,16 +1,18 @@
 """Unified publication projection and HTTP conditional delivery."""
 
 import hashlib
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
-from oko.execution import read_locked
-from oko.storage.reading import reading_snapshot
-from oko.storage.transaction import read_snapshot
+
 from oko.application.reader import ReaderApplication
+from oko.execution import read_locked
+from oko.reader import projection_v3 as project
 from oko.reader.api_v3 import no_query
 from oko.reader.generated import models as wire
-from oko.reader import projection_v3 as project
 from oko.reader.reading_v3 import identity, missing
+from oko.storage.reading import reading_snapshot
+from oko.storage.transaction import read_snapshot
 
 
 def register(app: FastAPI, runtime: ReaderApplication) -> None:
@@ -23,7 +25,10 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         if expected is not None and expected != storage:
             return JSONResponse(
                 dict(
-                    code='storage_changed', message='Storage changed', details=None, diagnostic_id=None, command_id=None
+                    code='storage_changed',
+                    message='Сменилось хранилище',
+                    details=None,
+                    diagnostic_id=None,
                 ),
                 status_code=409,
             )
@@ -31,7 +36,7 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
             current = runtime.queries
             row = current.item(item)
             if row is None or row['feed_id'] is None or not current.feeds(row['feed_id']):
-                raise missing(wire.AffectedResource(wire.MaterialResource(kind='material', material_id=identity(item))))
+                raise missing()
             body = dict(
                 id=row['id'],
                 title=row['title'] or '',

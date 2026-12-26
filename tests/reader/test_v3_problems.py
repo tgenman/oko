@@ -1,13 +1,10 @@
 """Domain problem/recovery contracts at the reader HTTP boundary."""
 
-from tests.support.storage import database
-from oko.collection.contracts import DiscoveryResult
-
+from oko.collection.contracts import DiscoveryResult, SourceError
 from tests.support.app import create_app
-from tests.support.v3 import TestClient
 from tests.support.reader import wait_for
-from oko.collection.contracts import SourceError
 from tests.support.source import publication
+from tests.support.v3 import TestClient
 
 HEADERS = {'Authorization': 'Bearer test'}
 
@@ -15,34 +12,12 @@ HEADERS = {'Authorization': 'Bearer test'}
 def test_live_model_producer_has_domain_code_and_recovery_without_server_navigation(tmp_path):
     with TestClient(create_app(tmp_path, token='test', api_only=True), headers=HEADERS) as client:
         client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        problem = client.get('/api/v3/status/details').json()['problems']['current'][0]
+        details = client.get('/api/v3/status/details')
+        assert details.status_code == 200, details.text
+        problem = details.json()['problems']['current'][0]
         assert problem['code'] == 'processor_not_configured'
         assert problem['recovery'] == [{'kind': 'configure_processor', 'processor_id': 'codex'}]
         assert problem['affected'] == [{'kind': 'processor', 'processor_id': 'codex'}]
-        response = client.post(
-            '/api/v3/command-observations',
-            json={
-                'id': 'setting-failed',
-                'context': {
-                    'operation': 'settings_patch',
-                    'target': {'scope': 'oko', 'owner': 'global'},
-                    'keys': ['prompt_theses'],
-                },
-                'result': 'failed',
-            },
-        )
-        assert response.status_code == 200, response.text
-        observed = next(
-            p
-            for p in client.get('/api/v3/status/details').json()['problems']['current']
-            if p['command_id'] == 'setting-failed'
-        )
-        assert observed['recovery'] == [
-            {'kind': 'change_setting', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': ['prompt_theses']}
-        ]
-    with database(tmp_path) as db:
-        for (body,) in db.execute('SELECT body FROM reader_action_results'):
-            assert '"page"' not in body and '"reconnect"' not in body
 
 
 class Unavailable:
@@ -114,17 +89,8 @@ def test_collection_recovery_target_is_admitted_and_only_schedules_that_feed(tmp
         feeds = wait_for(client, complete_feeds)
         target = next(f['id'] for f in feeds if f['title'] == 'one.test')
         calls.clear()
-        assert (
-            client.post(
-                '/api/v3/collect', json={'scope': 'feed', 'feed_id': target}, headers={'X-Oko-Action': 'one-feed'}
-            ).status_code
-            == 200
-        )
+        assert client.post('/api/v3/collect', json={'scope': 'feed', 'feed_id': target}).status_code == 200
         wait_for(client, lambda: calls)
         assert set(calls) == {'one.test'}
-        assert client.get('/api/v3/commands/one-feed').json()['context'] == {
-            'operation': 'collect',
-            'target': {'scope': 'feed', 'feed_id': target},
-        }
         assert client.post('/api/v3/collect', json={'scope': 'feed', 'feed_id': 'missing'}).status_code == 404
         assert client.post('/api/v3/collect', json={'scope': 'folder', 'folder_id': 'all'}).status_code == 404

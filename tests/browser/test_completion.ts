@@ -45,7 +45,6 @@ async function release(r: ReaderFixture, scope: Scope, status = 200) {
                   code: 'storage_unavailable',
                   message: 'Cleanup not finished',
                   details: {},
-                  command_id: null,
                   diagnostic_id: null,
                 },
             status,
@@ -82,7 +81,6 @@ for (const scope of ['folder', 'feed'] as const) {
             code: 'composition_changed',
             message: 'Composition changed',
             details: {preview: {token: 'next', cards_count: 2, publications_count: 2}},
-            command_id: null,
             diagnostic_id: null,
           },
         });
@@ -169,7 +167,7 @@ for (const scope of ['folder', 'feed'] as const) {
     );
 }
 
-test('unknown folder completion cannot reuse its old token and remains visible in Status', async () => {
+test('lost folder completion shows the network error and invalidates its old token', async () => {
   const r = await reader();
   try {
     await r.start([material('a')]);
@@ -188,12 +186,12 @@ test('unknown folder completion cannot reuse its old token and remains visible i
       readerTransport.pending.delete(url);
       readerTransport.held.delete(url);
     }, url);
-    await expect(c.dialog).toContainText('Action outcome unknown');
+    await expect(c.dialog).toContainText('Connection to Oko lost');
     await expect(c.confirm).toBeDisabled();
     await c.cancel.click();
     await openAdmin(r.page);
     await r.page.locator('#status-toggle').click();
-    await expect(r.page.locator('#status-panel')).toContainText('Action outcome unknown');
+    await expect(r.page.locator('.status-problem')).toHaveCount(0);
     await r.page.keyboard.press('Escape');
     await openReading(r.page);
     await r.page.evaluate(

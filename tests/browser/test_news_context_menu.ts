@@ -133,8 +133,7 @@ test('failed batch reports an error and keeps all selected items', async () => {
         body: {
           code: 'storage_unavailable',
           message: 'Disk unavailable',
-          details: {retry_at: null},
-          command_id: null,
+          details: null,
           diagnostic_id: null,
         },
       }),
@@ -142,7 +141,7 @@ test('failed batch reports an error and keeps all selected items', async () => {
     await r.page.locator('[data-card="d"]').click({button: 'right'});
     await r.page.getByRole('menuitem', {name: 'Mark Above as Read', exact: true}).click();
     await r.page.locator('#news-read-confirm').click();
-    await expect(r.page.locator('#news-read-dialog [role=status]')).toContainText('Retrying is safe');
+    await expect(r.page.locator('#news-read-dialog [role=status]')).toContainText('Storage unavailable');
     await expect(r.page.locator('#news-read-confirm')).toBeEnabled();
     await expect(r.page.locator('#cards [data-card]')).toHaveCount(4);
     expect(

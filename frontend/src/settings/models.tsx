@@ -150,9 +150,7 @@ class ModelState {
       revision = this.llamaRevision,
       body = {...this.llama};
     try {
-      await this.owner.api.command({operation: 'processor_save'}, (headers) =>
-        sdk.processorSave({client: this.owner.api.client, body, headers}),
-      );
+      await sdk.processorSave({client: this.owner.api.client, body});
       this.savedLlama = body;
       action.commit(() => {
         this.llamaMessage =
@@ -169,19 +167,11 @@ class ModelState {
     }
   }
   async discardLlama() {
-    const action = this.operations.begin('llama-discard');
     this.llamaRevision++;
     this.llamaDirty = false;
+    this.llamaMessage = '';
     this.llama = this.savedLlama ? {...this.savedLlama} : {endpoint: '', model: '', local_execution: false};
     this.changed();
-    try {
-      await this.owner.discard('processors/llamacpp', '', 'PUT');
-    } catch (error) {
-      action.commit(() => {
-        this.llamaMessage = message(error);
-        this.changed();
-      });
-    }
   }
   async save() {
     if (!this.owner.workAllowed) return;
@@ -192,9 +182,7 @@ class ModelState {
     this.saving = true;
     this.changed();
     try {
-      await this.owner.api.command({operation: 'codex_save'}, (headers) =>
-        sdk.codexSave({client: this.owner.api.client, body, headers}),
-      );
+      await sdk.codexSave({client: this.owner.api.client, body});
       this.saved = body;
       action.commit(() => {
         this.choiceMessage =
@@ -215,20 +203,11 @@ class ModelState {
   }
   async discard() {
     if (this.saving) return;
-    const action = this.operations.begin('codex-discard');
     this.revision++;
     this.config = structuredClone(this.saved);
     this.choiceMessage = '';
     this.changed();
     if (!this.config) await this.catalog();
-    try {
-      await this.owner.discard('processors/codex', '', 'PUT');
-    } catch (error) {
-      action.commit(() => {
-        this.choiceMessage = message(error);
-        this.changed();
-      });
-    }
   }
   async checkLlama() {
     if (!this.owner.workAllowed) return;
@@ -236,9 +215,7 @@ class ModelState {
     this.llamaCheck = 'Checking…';
     this.changed();
     try {
-      const {data} = await this.owner.api.command({operation: 'processor_check'}, (headers) =>
-        sdk.processorCheck({client: this.owner.api.client, headers}),
-      );
+      const {data} = await sdk.processorCheck({client: this.owner.api.client});
       action.commit(() => {
         this.llamaCheck = (data.locality === 'local' ? 'Local Model' : 'Remote Processing') + ' · ' + data.model;
         this.llamaModels = data.models;
@@ -258,9 +235,7 @@ class ModelState {
     this.codexCheck = 'Checking CLI and sign-in…';
     this.changed();
     try {
-      const {data} = await this.owner.api.command({operation: 'codex_check'}, (headers) =>
-        sdk.codexCheck({client: this.owner.api.client, headers}),
-      );
+      const {data} = await sdk.codexCheck({client: this.owner.api.client});
       action.commit(() => {
         const auth: Record<string, string> = {
           chatgpt: 'signed in with ChatGPT',

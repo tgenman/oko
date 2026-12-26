@@ -192,7 +192,7 @@ test('server name conflict keeps the draft and a lost response cannot repeat cre
   expect((await api('subscriptions')).feeds.find((f) => f.id === alpha.id)?.folder_id).toBe(alpha.folder_id);
   await page.locator('#feed-new-folder-name').fill('Accepted');
   await page.locator('#feed-action-confirm').click();
-  await expect(page.locator('#feed-new-folder-message')).toContainText('Action outcome unknown');
+  await expect(page.locator('#feed-new-folder-message')).toContainText('Connection to Oko lost');
   await expect(page.locator('#feed-action-confirm')).toBeDisabled();
   await expect(page.locator('#feed-new-folder-name')).toBeDisabled();
   expect(requests).toBe(2);

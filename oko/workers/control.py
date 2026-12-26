@@ -1,18 +1,19 @@
 """Task ownership shared by current execution and application commands."""
 
-from oko.collection.request_observation import Capture
 import asyncio
-from dataclasses import dataclass
 from collections.abc import Callable
 from contextlib import nullcontext
-from typing import Any, Literal, TYPE_CHECKING
-from oko.storage.store import Store
-from oko.domain.job import Job
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
+
+from oko.collection.request_observation import Capture
 from oko.diagnostics import Journal
+from oko.domain.job import Job
 from oko.execution import Execution
-from oko.storage.job_repository import JobRepository
-from oko.workers.processing_service import processing_service
 from oko.services.feed_refresh import FeedRefresh
+from oko.storage.job_repository import JobRepository
+from oko.storage.store import Store
+from oko.workers.processing_service import processing_service
 
 if TYPE_CHECKING:
     from oko.observability import Metrics
@@ -146,15 +147,12 @@ class JobControl:
     def retry_theses(self, identity: str) -> bool:
         return self._retry_processing(identity, 'theses')
 
-    def refresh_feed(self, identity: str) -> None:
+    def refresh_feeds(self, identities: list[str]) -> None:
         store = self.execution.require_store()
         with store.jobs.transaction(self.execution._live):
-            FeedRefresh(store.media, store.subscriptions, store.jobs).refresh(identity)
-
-    def enqueue_discovery(self, identity: str) -> None:
-        store = self.execution.require_store()
-        with store.jobs.transaction(self.execution._live):
-            store.jobs.enqueue_discovery(identity)
+            refresh = FeedRefresh(store.media, store.subscriptions, store.jobs)
+            for identity in identities:
+                refresh.refresh(identity)
 
     def _retry_processing(self, identity: str, kind: Literal['filter', 'theses']) -> bool:
         store = self.execution.require_store()

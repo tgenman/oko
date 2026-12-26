@@ -9,10 +9,9 @@ test('known error codes do not depend on server wording and keep diagnostic deta
     let error: unknown;
     try {
       await decodeJson(
-        new Response(
-          JSON.stringify({code: 'runtime_stopped', message, details: null, diagnostic_id: 'd', command_id: null}),
-          {status: 409},
-        ),
+        new Response(JSON.stringify({code: 'runtime_stopped', message, details: null, diagnostic_id: 'd'}), {
+          status: 409,
+        }),
       );
     } catch (value) {
       error = value;
@@ -36,7 +35,6 @@ test('problem consequence uses known code and preserves unknown details', () => 
   const base = {
     id: 'p',
     code: 'material_incomplete',
-    command_id: null,
     title: 'x',
     message: 'details',
     consequence: 'Произвольный текст',
@@ -48,11 +46,4 @@ test('problem consequence uses known code and preserves unknown details', () => 
   assert.equal(problemConsequence(base), 'The available portion can still be read.');
   assert.equal(problemConsequence({...base, consequence: 'Иной текст'}), 'The available portion can still be read.');
   assert.equal(problemConsequence({...base, code: 'processing_failed'}), base.consequence);
-  const local = {
-    ...base,
-    code: 'command_outcome_unknown' as const,
-    saved: false,
-    consequence: 'Check the action status.',
-  };
-  assert.equal(problemConsequence(local), 'Check the action status.');
 });

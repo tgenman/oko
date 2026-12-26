@@ -27,8 +27,8 @@ def accepts(name, value):
 
 
 def test_v3_exact_history_and_absence_are_distinct():
-    assert accepts('HistorySelection', {'mode': 'count', 'count': '9007199254740993'})
-    assert not accepts('HistorySelection', {'mode': 'date', 'date': '2026-10-14', 'timezone': 'Europe/Moscow'})
+    assert accepts('HistoryCountSelection', {'mode': 'count', 'count': '9007199254740993'})
+    assert not accepts('HistoryCountSelection', {'mode': 'date', 'date': '2026-10-14', 'timezone': 'Europe/Moscow'})
     for invalid in [
         {},
         None,
@@ -37,7 +37,7 @@ def test_v3_exact_history_and_absence_are_distinct():
         {'mode': 'count', 'count': '020'},
         {'mode': 'count', 'count': '20', 'date': None},
     ]:
-        assert not accepts('HistorySelection', invalid)
+        assert not accepts('HistoryCountSelection', invalid)
     assert accepts('HistoryState', {'state': 'absent'})
     assert not accepts('HistoryState', {'state': 'absent', 'selection': {'mode': 'count', 'count': '20'}})
 
@@ -139,18 +139,9 @@ def test_saved_subscription_transport_and_unresolved_connection_are_preserved():
     assert 'TelegramLegacyClientSubscriptionFeed' not in contract()['components']['schemas']
 
 
-def test_command_context_covers_checks_and_empty_patches():
-    assert accepts('CommandContext', {'operation': 'codex_check'})
-    assert accepts('CommandContext', {'operation': 'processor_check'})
-    assert accepts('CommandContext', {'operation': 'verify_feed'})
-    assert accepts('CommandContext', {'operation': 'preview_completion', 'folder_id': 'fixture'})
-    assert accepts(
-        'CommandContext', {'operation': 'settings_patch', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': []}
-    )
-    assert accepts('CommandContext', {'operation': 'feed_patch', 'feed_id': 'fixture', 'fields': []})
-
-
-def test_command_problem_correlation_is_explicit():
+def test_error_envelope_and_problem_contract():
+    assert accepts('ErrorEnvelope', dict(code='action_invalid', message='Invalid', details=None, diagnostic_id=None))
+    assert not accepts('ErrorEnvelope', dict(code='other', message='Invalid', details=None, diagnostic_id=None))
     unavailable = {
         'state': 'unavailable',
         'local': None,
@@ -162,7 +153,7 @@ def test_command_problem_correlation_is_explicit():
         'message': 'Availability has not been checked',
     }
     assert accepts('CodexAvailability', unavailable)
-    problem = dict(contract()['components']['schemas']['CurrentProblem']['examples'][0], command_id='lost-request-1')
+    problem = dict(contract()['components']['schemas']['CurrentProblem']['examples'][0])
     assert accepts('CurrentProblem', problem)
     assert 'updated_at' not in problem
     assert 'count' not in problem

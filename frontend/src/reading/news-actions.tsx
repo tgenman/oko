@@ -99,7 +99,7 @@ export function createNewsActions({
         store.set({
           ...store.get(),
           busy: false,
-          message: `Could not confirm whether the items were marked. Retrying is safe. ${errorMessage(error)}`,
+          message: errorMessage(error),
         });
     } finally {
       if (run === operation) run = null;
@@ -114,9 +114,7 @@ export function createNewsActions({
     inFlight.add(target.card.id);
     store.set({...state, busy: true, message: ''});
     try {
-      await readerApi.command({operation: 'rebuild_publication', material_id: target.card.id}, (headers) =>
-        rebuildPublication({client: readerApi.client, headers, path: {item: target.card.id}}),
-      );
+      await rebuildPublication({client: readerApi.client, path: {item: target.card.id}});
       if (current(state)) {
         close();
         store.set({...store.get(), notice: 'Publication reload queued'});

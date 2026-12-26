@@ -40,6 +40,21 @@ test('YouTube settings start N history and waiting resumes manually without chan
     await r.page.locator('#feed-tree [data-owner="feed/yt"]').click();
     await feedOptions(r.page);
     await r.page.locator('#youtube-history-count').fill('60');
+    const savedHistory = await r.page.evaluate(() => readerTransport.replies.get('POST /api/v3/feeds/yt/history')!);
+    await r.page.evaluate(() => {
+      readerTransport.replies.set('POST /api/v3/feeds/yt/history', {
+        status: 409,
+        body: {code: 'history_conflict', message: 'Synthetic history conflict', details: null, diagnostic_id: null},
+      });
+    });
+    await r.page.locator('#youtube-history-start').click();
+    await expect(r.page.locator('#settings-message')).toContainText('Synthetic history conflict');
+    await r.page.waitForTimeout(300);
+    await expect(r.page.locator('.reader-failure')).toHaveCount(0);
+    await expect(r.page.locator('#youtube-history-count')).toHaveValue('60');
+    await r.page.evaluate((reply) => {
+      readerTransport.replies.set('POST /api/v3/feeds/yt/history', reply);
+    }, savedHistory);
     await r.page.locator('#youtube-history-start').click();
     await r.page.waitForFunction(() =>
       readerTransport.requests.some(

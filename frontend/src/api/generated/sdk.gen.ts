@@ -2,7 +2,7 @@
 
 import type { Client, Options as Options2, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbandonProblemData, AbandonProblemErrors, AbandonProblemResponses, AddFeedData, AddFeedErrors, AddFeedResponses, AttachmentData, AttachmentErrors, AttachmentResponses, CardsData, CardsErrors, CardsResponses, ClearDiagnosticsData, ClearDiagnosticsErrors, ClearDiagnosticsResponses, CodexCheckData, CodexCheckErrors, CodexCheckResponses, CodexModelsData, CodexModelsErrors, CodexModelsResponses, CodexSaveData, CodexSaveErrors, CodexSaveResponses, CodexStateData, CodexStateErrors, CodexStateResponses, CollectData, CollectErrors, CollectionSourceStatusData, CollectionSourceStatusErrors, CollectionSourceStatusResponses, CollectionStatusData, CollectionStatusErrors, CollectionStatusResponses, CollectResponses, CommandReceiptData, CommandReceiptErrors, CommandReceiptResponses, CompleteFeedData, CompleteFeedErrors, CompleteFeedResponses, CompleteFolderData, CompleteFolderErrors, CompleteFolderResponses, DiagnosticEntriesData, DiagnosticEntriesErrors, DiagnosticEntriesResponses, EffectiveSettingsData, EffectiveSettingsErrors, EffectiveSettingsResponses, FeedAvatarData, FeedAvatarErrors, FeedAvatarResponses, FeedPatchData, FeedPatchErrors, FeedPatchResponses, FeedRefreshSettingsData, FeedRefreshSettingsErrors, FeedRefreshSettingsResponses, FoldersData, FoldersErrors, FoldersResponses, HistoryCancelData, HistoryCancelErrors, HistoryCancelResponses, HistoryStartData, HistoryStartErrors, HistoryStartResponses, ImageData, ImageErrors, ImageResponses, NavigationData, NavigationErrors, NavigationResponses, ObserveCommandData, ObserveCommandErrors, ObserveCommandResponses, PreviewCompletionData, PreviewCompletionErrors, PreviewCompletionResponses, PreviewFeedCompletionData, PreviewFeedCompletionErrors, PreviewFeedCompletionResponses, ProcessorCheckData, ProcessorCheckErrors, ProcessorCheckResponses, ProcessorConfigData, ProcessorConfigErrors, ProcessorConfigResponses, ProcessorSaveData, ProcessorSaveErrors, ProcessorSaveResponses, PublicationData, PublicationErrors, PublicationResponses, ReadCardsData, ReadCardsErrors, ReadCardsResponses, ReadingCompositionData, ReadingCompositionErrors, ReadingCompositionResponses, RebuildPublicationData, RebuildPublicationErrors, RebuildPublicationResponses, RegenerateData, RegenerateErrors, RegenerateResponses, RemoveFeedData, RemoveFeedErrors, RemoveFeedResponses, RemoveFolderData, RemoveFolderErrors, RemoveFolderResponses, RenameFolderData, RenameFolderErrors, RenameFolderResponses, ReportClientDiagnosticData, ReportClientDiagnosticErrors, ReportClientDiagnosticResponses, RetryFilterData, RetryFilterErrors, RetryFilterResponses, RetryMaterialData, RetryMaterialErrors, RetryMaterialResponses, RetrySettingsData, RetrySettingsErrors, RetrySettingsResponses, RetryThesesData, RetryThesesErrors, RetryThesesResponses, RevokeBrowserSessionData, RevokeBrowserSessionErrors, RevokeBrowserSessionResponses, SetPowerData, SetPowerErrors, SetPowerResponses, SettingsPatchData, SettingsPatchErrors, SettingsPatchResponses, StatusData, StatusDetailsData, StatusDetailsErrors, StatusDetailsResponses, StatusErrors, StatusResponses, StopData, StopErrors, StopResponses, SubscriptionListData, SubscriptionListErrors, SubscriptionListResponses, TelegramConnectData, TelegramConnectErrors, TelegramConnectResponses, TelegramHttpSettingsData, TelegramHttpSettingsErrors, TelegramHttpSettingsResponses, UnreadCardsData, UnreadCardsErrors, UnreadCardsResponses, VerifyFeedData, VerifyFeedErrors, VerifyFeedResponses, ViewedData, ViewedErrors, ViewedResponses, YoutubeConfigureData, YoutubeConfigureErrors, YoutubeConfigureResponses, YoutubeSettingsData, YoutubeSettingsErrors, YoutubeSettingsResponses } from './types.gen';
+import type { AddFeedData, AddFeedErrors, AddFeedResponses, AttachmentData, AttachmentErrors, AttachmentResponses, CardsData, CardsErrors, CardsResponses, ClearDiagnosticsData, ClearDiagnosticsErrors, ClearDiagnosticsResponses, CodexCheckData, CodexCheckErrors, CodexCheckResponses, CodexModelsData, CodexModelsErrors, CodexModelsResponses, CodexSaveData, CodexSaveErrors, CodexSaveResponses, CodexStateData, CodexStateErrors, CodexStateResponses, CollectData, CollectErrors, CollectionSourceStatusData, CollectionSourceStatusErrors, CollectionSourceStatusResponses, CollectionStatusData, CollectionStatusErrors, CollectionStatusResponses, CollectResponses, CompleteFeedData, CompleteFeedErrors, CompleteFeedResponses, CompleteFolderData, CompleteFolderErrors, CompleteFolderResponses, DiagnosticEntriesData, DiagnosticEntriesErrors, DiagnosticEntriesResponses, EffectiveSettingsData, EffectiveSettingsErrors, EffectiveSettingsResponses, FeedAvatarData, FeedAvatarErrors, FeedAvatarResponses, FeedPatchData, FeedPatchErrors, FeedPatchResponses, FeedRefreshSettingsData, FeedRefreshSettingsErrors, FeedRefreshSettingsResponses, FoldersData, FoldersErrors, FoldersResponses, HistoryCancelData, HistoryCancelErrors, HistoryCancelResponses, HistoryStartData, HistoryStartErrors, HistoryStartResponses, ImageData, ImageErrors, ImageResponses, NavigationData, NavigationErrors, NavigationResponses, PreviewCompletionData, PreviewCompletionErrors, PreviewCompletionResponses, PreviewFeedCompletionData, PreviewFeedCompletionErrors, PreviewFeedCompletionResponses, ProcessorCheckData, ProcessorCheckErrors, ProcessorCheckResponses, ProcessorConfigData, ProcessorConfigErrors, ProcessorConfigResponses, ProcessorSaveData, ProcessorSaveErrors, ProcessorSaveResponses, PublicationData, PublicationErrors, PublicationResponses, ReadCardsData, ReadCardsErrors, ReadCardsResponses, ReadingCompositionData, ReadingCompositionErrors, ReadingCompositionResponses, RebuildPublicationData, RebuildPublicationErrors, RebuildPublicationResponses, RegenerateData, RegenerateErrors, RegenerateResponses, RemoveFeedData, RemoveFeedErrors, RemoveFeedResponses, RemoveFolderData, RemoveFolderErrors, RemoveFolderResponses, RenameFolderData, RenameFolderErrors, RenameFolderResponses, ReportClientDiagnosticData, ReportClientDiagnosticErrors, ReportClientDiagnosticResponses, RetryFilterData, RetryFilterErrors, RetryFilterResponses, RetryMaterialData, RetryMaterialErrors, RetryMaterialResponses, RetrySettingsData, RetrySettingsErrors, RetrySettingsResponses, RetryThesesData, RetryThesesErrors, RetryThesesResponses, RevokeBrowserSessionData, RevokeBrowserSessionErrors, RevokeBrowserSessionResponses, SetPowerData, SetPowerErrors, SetPowerResponses, SettingsPatchData, SettingsPatchErrors, SettingsPatchResponses, StatusData, StatusDetailsData, StatusDetailsErrors, StatusDetailsResponses, StatusErrors, StatusResponses, StopData, StopErrors, StopResponses, SubscriptionListData, SubscriptionListErrors, SubscriptionListResponses, TelegramConnectData, TelegramConnectErrors, TelegramConnectResponses, TelegramHttpSettingsData, TelegramHttpSettingsErrors, TelegramHttpSettingsResponses, UnreadCardsData, UnreadCardsErrors, UnreadCardsResponses, VerifyFeedData, VerifyFeedErrors, VerifyFeedResponses, ViewedData, ViewedErrors, ViewedResponses, YoutubeConfigureData, YoutubeConfigureErrors, YoutubeConfigureResponses, YoutubeSettingsData, YoutubeSettingsErrors, YoutubeSettingsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -63,7 +63,7 @@ export const unreadCards = <ThrowOnError extends boolean = true>(options: Option
 /**
  * Collect
  *
- * Schedule collection of admissible sources; acknowledgement does not promise completed downloads. Repeated commands are not execution-deduplicated. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Schedule collection of admissible sources; acknowledgement does not promise completed downloads. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const collect = <ThrowOnError extends boolean = true>(options?: Options<CollectData, ThrowOnError>) => (options?.client ?? client).post<CollectResponses, CollectErrors, ThrowOnError>({
     url: '/api/v3/collect',
@@ -89,44 +89,23 @@ export const collectionStatus = <ThrowOnError extends boolean = true>(options?: 
 export const collectionSourceStatus = <ThrowOnError extends boolean = true>(options: Options<CollectionSourceStatusData, ThrowOnError>) => (options.client ?? client).get<CollectionSourceStatusResponses, CollectionSourceStatusErrors, ThrowOnError>({ url: '/api/v3/collection-status/{feed_id}', ...options });
 
 /**
- * Observe command
- *
- * Record failed or unknown client observation against typed command context. Repeated observation delivery is safe; confirmed server outcomes cannot be overwritten. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
- */
-export const observeCommand = <ThrowOnError extends boolean = true>(options: Options<ObserveCommandData, ThrowOnError>) => (options.client ?? client).post<ObserveCommandResponses, ObserveCommandErrors, ThrowOnError>({
-    url: '/api/v3/command-observations',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Command receipt
- *
- * Reconcile an outcome without executing a command. An unknown ID returns unknown, creates no command and never proves the request was absent. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
- */
-export const commandReceipt = <ThrowOnError extends boolean = true>(options: Options<CommandReceiptData, ThrowOnError>) => (options.client ?? client).get<CommandReceiptResponses, CommandReceiptErrors, ThrowOnError>({ url: '/api/v3/commands/{identity}', ...options });
-
-/**
  * Clear diagnostics
  *
- * Clear only the diagnostic journal; report a persistence failure without claiming successful removal. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Clear only the diagnostic journal; report a persistence failure without claiming successful removal. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const clearDiagnostics = <ThrowOnError extends boolean = true>(options?: Options<ClearDiagnosticsData, ThrowOnError>) => (options?.client ?? client).delete<ClearDiagnosticsResponses, ClearDiagnosticsErrors, ThrowOnError>({ url: '/api/v3/diagnostics', ...options });
 
 /**
  * Diagnostic entries
  *
- * Read grouped masked diagnostics without starting work. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read grouped masked diagnostics without starting work. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const diagnosticEntries = <ThrowOnError extends boolean = true>(options?: Options<DiagnosticEntriesData, ThrowOnError>) => (options?.client ?? client).get<DiagnosticEntriesResponses, DiagnosticEntriesErrors, ThrowOnError>({ url: '/api/v3/diagnostics', ...options });
 
 /**
  * Report client diagnostic
  *
- * Append a masked client diagnostic. Persistence failure is an explicit success-envelope variant, not a false accepted receipt. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Append a masked diagnostic. The response reports whether it could be saved.
  */
 export const reportClientDiagnostic = <ThrowOnError extends boolean = true>(options: Options<ReportClientDiagnosticData, ThrowOnError>) => (options.client ?? client).post<ReportClientDiagnosticResponses, ReportClientDiagnosticErrors, ThrowOnError>({
     url: '/api/v3/diagnostics',
@@ -140,7 +119,7 @@ export const reportClientDiagnostic = <ThrowOnError extends boolean = true>(opti
 /**
  * Add feed
  *
- * Create a single RSS/YouTube subscription using its verified candidate token. Omitted initial_history means count 20; explicit null is invalid. Preserve source uniqueness and perform no OPML import. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Create a single RSS/YouTube subscription using its verified candidate token. Omitted initial_history means count 20; explicit null is invalid. Preserve source uniqueness and perform no OPML import. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const addFeed = <ThrowOnError extends boolean = true>(options: Options<AddFeedData, ThrowOnError>) => (options.client ?? client).post<AddFeedResponses, AddFeedErrors, ThrowOnError>({
     url: '/api/v3/feeds',
@@ -154,7 +133,7 @@ export const addFeed = <ThrowOnError extends boolean = true>(options: Options<Ad
 /**
  * Verify feed
  *
- * Verify one RSS/YouTube URL and return a new candidate token or the existing subscription. Verification itself does not create a subscription. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Verify one RSS/YouTube URL and return a new candidate token or the existing subscription. Verification itself does not create a subscription. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const verifyFeed = <ThrowOnError extends boolean = true>(options: Options<VerifyFeedData, ThrowOnError>) => (options.client ?? client).post<VerifyFeedResponses, VerifyFeedErrors, ThrowOnError>({
     url: '/api/v3/feeds/verify',
@@ -175,7 +154,7 @@ export const feedAvatar = <ThrowOnError extends boolean = true>(options: Options
 /**
  * Complete feed
  *
- * Complete the exact feed composition identified by the token, including hidden publications. Composition changes return a fresh preview without completing the old composition. Success deletes completed local content and permits safe Telegram read acknowledgement. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Complete the exact feed composition identified by the token, including hidden publications. Composition changes return a fresh preview without completing the old composition. Success deletes completed local content and permits safe Telegram read acknowledgement. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const completeFeed = <ThrowOnError extends boolean = true>(options: Options<CompleteFeedData, ThrowOnError>) => (options.client ?? client).post<CompleteFeedResponses, CompleteFeedErrors, ThrowOnError>({
     url: '/api/v3/feeds/{feed}/completion',
@@ -189,21 +168,21 @@ export const completeFeed = <ThrowOnError extends boolean = true>(options: Optio
 /**
  * Preview completion
  *
- * Capture the exact current reading composition into a completion token without deleting or marking anything viewed. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Capture the exact current reading composition into a completion token without deleting or marking anything viewed. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const previewFeedCompletion = <ThrowOnError extends boolean = true>(options: Options<PreviewFeedCompletionData, ThrowOnError>) => (options.client ?? client).post<PreviewFeedCompletionResponses, PreviewFeedCompletionErrors, ThrowOnError>({ url: '/api/v3/feeds/{feed}/completion/preview', ...options });
 
 /**
  * Remove feed
  *
- * Hide the feed with its publications and stop new discovery. Saved content, media, settings and results are kept; adding the same source again restores this feed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Hide the feed with its publications and stop new discovery. Saved content, media, settings and results are kept; adding the same source again restores this feed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const removeFeed = <ThrowOnError extends boolean = true>(options: Options<RemoveFeedData, ThrowOnError>) => (options.client ?? client).delete<RemoveFeedResponses, RemoveFeedErrors, ThrowOnError>({ url: '/api/v3/feeds/{identity}', ...options });
 
 /**
  * Feed patch
  *
- * Patch source configuration after resource-dependent admission. The five non-null fields reject null. Telegram Telegram source identity is immutable. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Patch source configuration after resource-dependent admission. The five non-null fields reject null. Telegram Telegram source identity is immutable. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const feedPatch = <ThrowOnError extends boolean = true>(options: Options<FeedPatchData, ThrowOnError>) => (options.client ?? client).patch<FeedPatchResponses, FeedPatchErrors, ThrowOnError>({
     url: '/api/v3/feeds/{identity}',
@@ -217,14 +196,14 @@ export const feedPatch = <ThrowOnError extends boolean = true>(options: Options<
 /**
  * History cancel
  *
- * Cancel existing archive work, preserving collected publications. Late results cannot restart the cancelled generation. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Cancel existing archive work, preserving collected publications. Late results cannot restart the cancelled generation. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const historyCancel = <ThrowOnError extends boolean = true>(options: Options<HistoryCancelData, ThrowOnError>) => (options.client ?? client).delete<HistoryCancelResponses, HistoryCancelErrors, ThrowOnError>({ url: '/api/v3/feeds/{identity}/history', ...options });
 
 /**
  * History start
  *
- * Start an explicit count-only YouTube archive backfill. A selection is required; exact decimal count is preserved without rounding. No Telegram backfill operation is introduced. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Start an explicit count-only YouTube archive backfill. A selection is required; exact decimal count is preserved without rounding. No Telegram backfill operation is introduced. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const historyStart = <ThrowOnError extends boolean = true>(options: Options<HistoryStartData, ThrowOnError>) => (options.client ?? client).post<HistoryStartResponses, HistoryStartErrors, ThrowOnError>({
     url: '/api/v3/feeds/{identity}/history',
@@ -238,21 +217,21 @@ export const historyStart = <ThrowOnError extends boolean = true>(options: Optio
 /**
  * Folders
  *
- * Read ordered folders and counts of individual source publications. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read ordered folders and counts of individual source publications. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const folders = <ThrowOnError extends boolean = true>(options?: Options<FoldersData, ThrowOnError>) => (options?.client ?? client).get<FoldersResponses, FoldersErrors, ThrowOnError>({ url: '/api/v3/folders', ...options });
 
 /**
  * Remove empty folder
  *
- * Remove a folder and its settings only when it contains no feeds, including unavailable feeds. Emptiness is checked atomically with deletion. No feeds are moved or removed. All operations require bearer or persistent browser session authorization, allowed Host and matching Origin when present. Unknown query keys return 422. A lost response must be reconciled through the tracked command receipt, never automatically replayed.
+ * Remove a folder and its settings only when it contains no feeds, including unavailable feeds. Emptiness is checked atomically with deletion. No feeds are moved or removed. All operations require bearer or persistent browser session authorization, allowed Host and matching Origin when present. Unknown query keys return 422. After a lost response reload state without replaying the request.
  */
 export const removeFolder = <ThrowOnError extends boolean = true>(options: Options<RemoveFolderData, ThrowOnError>) => (options.client ?? client).delete<RemoveFolderResponses, RemoveFolderErrors, ThrowOnError>({ url: '/api/v3/folders/{folder}', ...options });
 
 /**
  * Rename folder
  *
- * Rename a folder without changing its stable ID, feeds, settings or reading state. Titles are trimmed and case-sensitive unique. All operations require bearer or persistent browser session authorization, allowed Host and matching Origin when present. Unknown query keys return 422. A lost response must be reconciled through the tracked command receipt, never automatically replayed.
+ * Rename a folder without changing its stable ID, feeds, settings or reading state. Titles are trimmed and case-sensitive unique. All operations require bearer or persistent browser session authorization, allowed Host and matching Origin when present. Unknown query keys return 422. After a lost response reload state without replaying the request.
  */
 export const renameFolder = <ThrowOnError extends boolean = true>(options: Options<RenameFolderData, ThrowOnError>) => (options.client ?? client).patch<RenameFolderResponses, RenameFolderErrors, ThrowOnError>({
     url: '/api/v3/folders/{folder}',
@@ -266,7 +245,7 @@ export const renameFolder = <ThrowOnError extends boolean = true>(options: Optio
 /**
  * Complete folder
  *
- * Complete the exact folder composition identified by the token, including hidden publications. Composition changes return a fresh preview without completing the old composition. Success deletes completed local content and permits safe Telegram read acknowledgement. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Complete the exact folder composition identified by the token, including hidden publications. Composition changes return a fresh preview without completing the old composition. Success deletes completed local content and permits safe Telegram read acknowledgement. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const completeFolder = <ThrowOnError extends boolean = true>(options: Options<CompleteFolderData, ThrowOnError>) => (options.client ?? client).post<CompleteFolderResponses, CompleteFolderErrors, ThrowOnError>({
     url: '/api/v3/folders/{folder}/completion',
@@ -280,77 +259,77 @@ export const completeFolder = <ThrowOnError extends boolean = true>(options: Opt
 /**
  * Preview completion
  *
- * Capture the exact current reading composition into a completion token without deleting or marking anything viewed. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Capture the exact current reading composition into a completion token without deleting or marking anything viewed. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const previewCompletion = <ThrowOnError extends boolean = true>(options: Options<PreviewCompletionData, ThrowOnError>) => (options.client ?? client).post<PreviewCompletionResponses, PreviewCompletionErrors, ThrowOnError>({ url: '/api/v3/folders/{folder}/completion/preview', ...options });
 
 /**
  * Retry filter
  *
- * Schedule an admissible filtering retry with current settings. Preserve prior accepted filtering while a fresh attempt runs. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Schedule an admissible filtering retry with current settings. Preserve prior accepted filtering while a fresh attempt runs. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const retryFilter = <ThrowOnError extends boolean = true>(options: Options<RetryFilterData, ThrowOnError>) => (options.client ?? client).post<RetryFilterResponses, RetryFilterErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/filter/retry', ...options });
 
 /**
  * Image
  *
- * Return saved image bytes for the current publication. Names are opaque single segments; do not construct local file paths. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Return saved image bytes for the current publication. Names are opaque single segments; do not construct local file paths. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const image = <ThrowOnError extends boolean = true>(options: Options<ImageData, ThrowOnError>) => (options.client ?? client).get<ImageResponses, ImageErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/images/{name}', ...options });
 
 /**
  * Attachment
  *
- * Return saved attachment bytes with actual MIME type and content disposition; preserve audio/video/circle/file playback. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Return saved attachment bytes with actual MIME type and content disposition; preserve audio/video/circle/file playback. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const attachment = <ThrowOnError extends boolean = true>(options: Options<AttachmentData, ThrowOnError>) => (options.client ?? client).get<AttachmentResponses, AttachmentErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/media/{name}', ...options });
 
 /**
  * Rebuild publication
  *
- * Rebuild the publication and its direct linked content and media. Keep the previous copy visible until the replacement is complete. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Rebuild the publication and its direct linked content and media. Keep the previous copy visible until the replacement is complete. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const rebuildPublication = <ThrowOnError extends boolean = true>(options: Options<RebuildPublicationData, ThrowOnError>) => (options.client ?? client).post<RebuildPublicationResponses, RebuildPublicationErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/rebuild', ...options });
 
 /**
  * Regenerate
  *
- * Schedule regeneration of applicable publication results. Keep previously accepted results during a new attempt and discard stale generations. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Schedule regeneration of applicable publication results. Keep previously accepted results during a new attempt and discard stale generations. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const regenerate = <ThrowOnError extends boolean = true>(options: Options<RegenerateData, ThrowOnError>) => (options.client ?? client).post<RegenerateResponses, RegenerateErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/regenerate', ...options });
 
 /**
  * Retry material
  *
- * Schedule another content fetch for the identified publication. Preserve any saved incomplete copy while retrying and do not mark viewed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Schedule another content fetch for the identified publication. Preserve any saved incomplete copy while retrying and do not mark viewed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const retryMaterial = <ThrowOnError extends boolean = true>(options: Options<RetryMaterialData, ThrowOnError>) => (options.client ?? client).post<RetryMaterialResponses, RetryMaterialErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/retry', ...options });
 
 /**
  * Retry theses
  *
- * Schedule an admissible theses retry for the identified publication; it does not mark the publication viewed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Schedule an admissible theses retry for the identified publication; it does not mark the publication viewed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const retryTheses = <ThrowOnError extends boolean = true>(options: Options<RetryThesesData, ThrowOnError>) => (options.client ?? client).post<RetryThesesResponses, RetryThesesErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/theses/retry', ...options });
 
 /**
  * Viewed
  *
- * Explicitly complete the whole identified publication reading composition. Its content, media and results are kept and the mark can be undone. A repeat may return 404; never automatically replay after unknown outcome. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Explicitly complete the whole identified publication reading composition. Its content, media and results are kept and the mark can be undone. A repeat may return 404; never automatically replay after unknown outcome. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const viewed = <ThrowOnError extends boolean = true>(options: Options<ViewedData, ThrowOnError>) => (options.client ?? client).post<ViewedResponses, ViewedErrors, ThrowOnError>({ url: '/api/v3/materials/{item}/viewed', ...options });
 
 /**
  * Navigation folders and feeds
  *
- * Read domain membership, counts and order for publication reading. This is a subject projection with no layout or navigation commands. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read domain membership, counts and order for publication reading. This is a subject projection with no layout or navigation commands. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const navigation = <ThrowOnError extends boolean = true>(options?: Options<NavigationData, ThrowOnError>) => (options?.client ?? client).get<NavigationResponses, NavigationErrors, ThrowOnError>({ url: '/api/v3/navigation', ...options });
 
 /**
  * Set work power
  *
- * Persist enabled work state without terminating the reader. Disabled Oko keeps local reading and settings available. Absolute desired state shared by all clients. A lost response must be reconciled through status or command receipt.
+ * Persist enabled work state without terminating the reader. Disabled Oko keeps local reading and settings available. Absolute desired state shared by all clients. After a lost response reload state without replaying the request.
  */
 export const setPower = <ThrowOnError extends boolean = true>(options: Options<SetPowerData, ThrowOnError>) => (options.client ?? client).put<SetPowerResponses, SetPowerErrors, ThrowOnError>({
     url: '/api/v3/power',
@@ -362,23 +341,16 @@ export const setPower = <ThrowOnError extends boolean = true>(options: Options<S
 });
 
 /**
- * Abandon problem
- *
- * Abandon an eligible unsuccessful editing problem. This does not cancel or undo a committed command. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
- */
-export const abandonProblem = <ThrowOnError extends boolean = true>(options: Options<AbandonProblemData, ThrowOnError>) => (options.client ?? client).post<AbandonProblemResponses, AbandonProblemErrors, ThrowOnError>({ url: '/api/v3/problems/{identity}/abandon', ...options });
-
-/**
  * Codex state
  *
- * Read saved configuration separately from processor availability and observed quota; unknown quota is not zero. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read saved configuration separately from processor availability and observed quota; unknown quota is not zero. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const codexState = <ThrowOnError extends boolean = true>(options?: Options<CodexStateData, ThrowOnError>) => (options?.client ?? client).get<CodexStateResponses, CodexStateErrors, ThrowOnError>({ url: '/api/v3/processors/codex', ...options });
 
 /**
  * Codex save
  *
- * Replace the full filter/theses configuration after validating choices against the current model catalogue. Persist locally; future processing uses the accepted choice. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Replace the full filter/theses configuration after validating choices against the current model catalogue. Persist locally; future processing uses the accepted choice. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const codexSave = <ThrowOnError extends boolean = true>(options: Options<CodexSaveData, ThrowOnError>) => (options.client ?? client).put<CodexSaveResponses, CodexSaveErrors, ThrowOnError>({
     url: '/api/v3/processors/codex',
@@ -392,28 +364,28 @@ export const codexSave = <ThrowOnError extends boolean = true>(options: Options<
 /**
  * Codex check
  *
- * Check processor admission and quota without changing settings or starting material processing. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Check processor admission and quota without changing settings or starting material processing. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const codexCheck = <ThrowOnError extends boolean = true>(options?: Options<CodexCheckData, ThrowOnError>) => (options?.client ?? client).post<CodexCheckResponses, CodexCheckErrors, ThrowOnError>({ url: '/api/v3/processors/codex/check', ...options });
 
 /**
  * Codex models
  *
- * Read dynamic supported models, effort choices and fast support; clients do not hard-code the catalogue. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read dynamic supported models, effort choices and fast support; clients do not hard-code the catalogue. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const codexModels = <ThrowOnError extends boolean = true>(options?: Options<CodexModelsData, ThrowOnError>) => (options?.client ?? client).get<CodexModelsResponses, CodexModelsErrors, ThrowOnError>({ url: '/api/v3/processors/codex/models', ...options });
 
 /**
  * Processor config
  *
- * Read an explicitly absent or present local processor configuration. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read an explicitly absent or present local processor configuration. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const processorConfig = <ThrowOnError extends boolean = true>(options?: Options<ProcessorConfigData, ThrowOnError>) => (options?.client ?? client).get<ProcessorConfigResponses, ProcessorConfigErrors, ThrowOnError>({ url: '/api/v3/processors/llamacpp', ...options });
 
 /**
  * Processor save
  *
- * Replace the full processor configuration; validate endpoint and model before accepting the local settings change. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Replace the full processor configuration; validate endpoint and model before accepting the local settings change. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const processorSave = <ThrowOnError extends boolean = true>(options: Options<ProcessorSaveData, ThrowOnError>) => (options.client ?? client).put<ProcessorSaveResponses, ProcessorSaveErrors, ThrowOnError>({
     url: '/api/v3/processors/llamacpp',
@@ -427,7 +399,7 @@ export const processorSave = <ThrowOnError extends boolean = true>(options: Opti
 /**
  * Processor check
  *
- * Probe the configured processor and report execution locality by code, without starting material processing. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Probe the configured processor and report execution locality by code, without starting material processing. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const processorCheck = <ThrowOnError extends boolean = true>(options?: Options<ProcessorCheckData, ThrowOnError>) => (options?.client ?? client).post<ProcessorCheckResponses, ProcessorCheckErrors, ThrowOnError>({ url: '/api/v3/processors/llamacpp/check', ...options });
 
@@ -441,42 +413,42 @@ export const publication = <ThrowOnError extends boolean = true>(options: Option
 /**
  * Reading composition
  *
- * Read domain membership, counts and order for publication reading. This is a subject projection with no layout or navigation commands. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read domain membership, counts and order for publication reading. This is a subject projection with no layout or navigation commands. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const readingComposition = <ThrowOnError extends boolean = true>(options?: Options<ReadingCompositionData, ThrowOnError>) => (options?.client ?? client).get<ReadingCompositionResponses, ReadingCompositionErrors, ThrowOnError>({ url: '/api/v3/reading-composition', ...options });
 
 /**
  * Feed refresh settings
  *
- * Read the global feed refresh interval in minutes and its origin. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read the global feed refresh interval in minutes and its origin. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const feedRefreshSettings = <ThrowOnError extends boolean = true>(options?: Options<FeedRefreshSettingsData, ThrowOnError>) => (options?.client ?? client).get<FeedRefreshSettingsResponses, FeedRefreshSettingsErrors, ThrowOnError>({ url: '/api/v3/settings/feed-refresh', ...options });
 
 /**
  * Pipeline retry delays
  *
- * Read global initial and maximum retry delays in seconds. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read global initial and maximum retry delays in seconds. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const retrySettings = <ThrowOnError extends boolean = true>(options?: Options<RetrySettingsData, ThrowOnError>) => (options?.client ?? client).get<RetrySettingsResponses, RetrySettingsErrors, ThrowOnError>({ url: '/api/v3/settings/retries', ...options });
 
 /**
  * Telegram HTTP request limit
  *
- * Read the global Telegram HTTP requests per second limit and its origin. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read the global Telegram HTTP requests per second limit and its origin. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const telegramHttpSettings = <ThrowOnError extends boolean = true>(options?: Options<TelegramHttpSettingsData, ThrowOnError>) => (options?.client ?? client).get<TelegramHttpSettingsResponses, TelegramHttpSettingsErrors, ThrowOnError>({ url: '/api/v3/settings/telegram-http', ...options });
 
 /**
  * Effective settings
  *
- * Read effective settings and explicit overrides. Scope is oko/folder/feed; oko requires owner global, folder/feed require an existing resource. Feed metadata exists only in the feed snapshot. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read effective settings and explicit overrides. Scope is oko/folder/feed; oko requires owner global, folder/feed require an existing resource. Feed metadata exists only in the feed snapshot. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const effectiveSettings = <ThrowOnError extends boolean = true>(options: Options<EffectiveSettingsData, ThrowOnError>) => (options.client ?? client).get<EffectiveSettingsResponses, EffectiveSettingsErrors, ThrowOnError>({ url: '/api/v3/settings/{scope}/{owner}', ...options });
 
 /**
  * Settings patch
  *
- * Patch the five publication settings. An omitted property keeps its override, null removes its override and a value sets it. No client presence is needed for this local settings write. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Patch the five publication settings. An omitted property keeps its override, null removes its override and a value sets it. No client presence is needed for this local settings write. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const settingsPatch = <ThrowOnError extends boolean = true>(options: Options<SettingsPatchData, ThrowOnError>) => (options.client ?? client).patch<SettingsPatchResponses, SettingsPatchErrors, ThrowOnError>({
     url: '/api/v3/settings/{scope}/{owner}',
@@ -490,35 +462,35 @@ export const settingsPatch = <ThrowOnError extends boolean = true>(options: Opti
 /**
  * Status
  *
- * Read runtime, lifetime and typed concurrent work snapshots.  All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read runtime, lifetime and typed concurrent work snapshots.  All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const status = <ThrowOnError extends boolean = true>(options?: Options<StatusData, ThrowOnError>) => (options?.client ?? client).get<StatusResponses, StatusErrors, ThrowOnError>({ url: '/api/v3/status', ...options });
 
 /**
  * Status details on demand
  *
- * Read runtime, lifetime and typed concurrent work snapshots.  All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read runtime, lifetime and typed concurrent work snapshots.  All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const statusDetails = <ThrowOnError extends boolean = true>(options?: Options<StatusDetailsData, ThrowOnError>) => (options?.client ?? client).get<StatusDetailsResponses, StatusDetailsErrors, ThrowOnError>({ url: '/api/v3/status/details', ...options });
 
 /**
  * Stop
  *
- * Accept the global prohibition of new work and begin shutdown. The response may precede process exit; losing it does not prove the instance remained running. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Accept the global prohibition of new work and begin shutdown. The response may precede process exit; losing it does not prove the instance remained running. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const stop = <ThrowOnError extends boolean = true>(options?: Options<StopData, ThrowOnError>) => (options?.client ?? client).post<StopResponses, StopErrors, ThrowOnError>({ url: '/api/v3/stop', ...options });
 
 /**
  * Subscription list
  *
- * Read saved folders and source subscriptions. Removed feeds are not listed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read saved folders and source subscriptions. Removed feeds are not listed. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const subscriptionList = <ThrowOnError extends boolean = true>(options?: Options<SubscriptionListData, ThrowOnError>) => (options?.client ?? client).get<SubscriptionListResponses, SubscriptionListErrors, ThrowOnError>({ url: '/api/v3/subscriptions', ...options });
 
 /**
  * Telegram connect
  *
- * Create one whole-source Telegram subscription after verifying the chosen web/client binding. Omitted access means web; omitted initial_history means count 20. No topics, joins, alternate-account fallback, account replacement or hidden upsert. Access and real source identity are immutable. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Create one whole-source Telegram subscription after verifying the chosen web/client binding. Omitted access means web; omitted initial_history means count 20. No topics, joins, alternate-account fallback, account replacement or hidden upsert. Access and real source identity are immutable. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const telegramConnect = <ThrowOnError extends boolean = true>(options: Options<TelegramConnectData, ThrowOnError>) => (options.client ?? client).post<TelegramConnectResponses, TelegramConnectErrors, ThrowOnError>({
     url: '/api/v3/telegram/connect',
@@ -532,14 +504,14 @@ export const telegramConnect = <ThrowOnError extends boolean = true>(options: Op
 /**
  * Youtube settings
  *
- * Read public YouTube transport settings and admission state without returning credentials. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Read public YouTube transport settings and admission state without returning credentials. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const youtubeSettings = <ThrowOnError extends boolean = true>(options?: Options<YoutubeSettingsData, ThrowOnError>) => (options?.client ?? client).get<YoutubeSettingsResponses, YoutubeSettingsErrors, ThrowOnError>({ url: '/api/v3/youtube', ...options });
 
 /**
  * Youtube configure
  *
- * Patch YouTube transport settings. Omitted credentials remain unchanged; keep, clear and replace are explicit disjoint operations. Malformed structure is 422; a structurally valid impossible configuration is 400. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reconcile tracked commands instead of replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
+ * Patch YouTube transport settings. Omitted credentials remain unchanged; keep, clear and replace are explicit disjoint operations. Malformed structure is 422; a structurally valid impossible configuration is 400. All operations require bearer or persistent browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query parameters return 422.
  */
 export const youtubeConfigure = <ThrowOnError extends boolean = true>(options: Options<YoutubeConfigureData, ThrowOnError>) => (options.client ?? client).patch<YoutubeConfigureResponses, YoutubeConfigureErrors, ThrowOnError>({
     url: '/api/v3/youtube',

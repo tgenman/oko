@@ -769,7 +769,6 @@ export type Problem = {
   /**
    * Request Id
    */
-  request_id?: string;
   /**
    * Section
    */

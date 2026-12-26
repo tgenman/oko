@@ -1,7 +1,8 @@
-from tests.support.youtube_action import youtube_action
 from fastapi.testclient import TestClient
+
 from tests.support.app import create_app
 from tests.support.reader import HEADERS
+from tests.support.youtube_action import youtube_action
 
 
 def test_virtual_expiry_http_etag_and_xmin_across_tick(tmp_path, postgres_url):
@@ -12,7 +13,7 @@ def test_virtual_expiry_http_etag_and_xmin_across_tick(tmp_path, postgres_url):
         def setup():
             store = app.state.host.require_store()
             youtube_action(store, 'blocked', 100, 900)
-            app.state.host.execution.reader_advance = None
+            app.state.host.execution.check_storage = None
 
         client.portal.call(setup)
 
@@ -24,7 +25,6 @@ def test_virtual_expiry_http_etag_and_xmin_across_tick(tmp_path, postgres_url):
         due = client.get('/api/v3/status/details', headers={'If-None-Match': before.headers['etag']})
         assert due.status_code == 200, due.text
         assert not [p for p in due.json()['problems']['current'] if p['code'] == 'youtube_rate_limited']
-        client.portal.call(lambda: app.state.host.require_store().read_versions.advance(wall=clock[0]))
         after = client.get('/api/v3/status/details', headers={'If-None-Match': due.headers['etag']})
         assert after.status_code == 304, after.text
         reread = client.get('/api/v3/status/details')
@@ -40,7 +40,7 @@ def test_pause_extension_keeps_occurrence_and_replaces_boundary(tmp_path, postgr
         def block():
             store = app.state.host.require_store()
             youtube_action(store, 'blocked', clock[0], 900)
-            app.state.host.execution.reader_advance = None
+            app.state.host.execution.check_storage = None
 
         client.portal.call(block)
         first = client.get('/api/v3/status/details')

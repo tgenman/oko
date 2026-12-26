@@ -97,14 +97,10 @@ export function createFeedActions({
         const result = await removeFeed(id);
         if (!result) throw new Error('Deletion failed');
       } else if (action === 'new_folder') {
-        await readerApi.command({operation: 'feed_patch', feed_id: id, fields: ['new_folder']}, (headers) =>
-          feedPatch({client: readerApi.client, headers, path: {identity: id}, body: {new_folder: title}}),
-        );
+        await feedPatch({client: readerApi.client, path: {identity: id}, body: {new_folder: title}});
         await onMove(id);
       } else {
-        await readerApi.command({operation: 'feed_patch', feed_id: id, fields: ['folder_id']}, (headers) =>
-          feedPatch({client: readerApi.client, headers, path: {identity: id}, body: {folder_id: folder!}}),
-        );
+        await feedPatch({client: readerApi.client, path: {identity: id}, body: {folder_id: folder!}});
         await onMove(id);
       }
       if (current(state)) close();
@@ -116,7 +112,7 @@ export function createFeedActions({
           ...store.get(),
           busy: false,
           uncertain,
-          message: uncertain ? 'Action outcome unknown. Check Status before trying again.' : errorMessage(error),
+          message: errorMessage(error),
         });
       }
     } finally {

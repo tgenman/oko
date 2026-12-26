@@ -1,16 +1,14 @@
 """Independent execution observed through the reader HTTP interface."""
 
-from tests.support.cards import read_all_cards
-from oko.collection.contracts import DiscoveryResult
-
 import time
-import pytest
 
+import pytest
 from fastapi.testclient import TestClient
 
-from tests.support.synthetic_source import SyntheticSource
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
 from tests.support.reader import Clock, wait_for
+from tests.support.synthetic_source import SyntheticSource
 
 HEADERS = {'Authorization': 'Bearer test'}
 
@@ -44,10 +42,10 @@ def test_explicit_execution_collects_without_presence_until_stop(tmp_path, api_o
 def test_api_only_process_runs_without_frontend_or_node_and_reuses_own_profile(tmp_path):
     import json
     import os
-    from pathlib import Path
     import shutil
     import subprocess
     import sys
+    from pathlib import Path
 
     from tests.support.processes import ServerProcess, cleanup, connect, wait_cards
 
@@ -86,7 +84,7 @@ def test_api_only_process_runs_without_frontend_or_node_and_reuses_own_profile(t
         cleanup(process)
 
 
-def test_v3_explicit_status_security_and_header_validation_do_not_execute_stop(tmp_path):
+def test_v3_explicit_status_security_and_query_validation_preserve_runtime(tmp_path):
     with TestClient(create_app(tmp_path, token='test', api_only=True)) as client:
         assert client.get('/api/v3/status').json()['code'] == 'session_required'
         assert (
@@ -96,27 +94,31 @@ def test_v3_explicit_status_security_and_header_validation_do_not_execute_stop(t
         state = client.get('/api/v3/status', headers=HEADERS)
         assert state.status_code == 200, state.text
         assert state.json()['lifetime'] == {'kind': 'explicit'}
-        response = client.post('/api/v3/stop', headers={**HEADERS, 'X-Oko-Action': 'secret value'})
+        response = client.post('/api/v3/stop?extra=secret%20value', headers=HEADERS)
         assert response.status_code == 422
         assert 'secret value' not in response.text
         assert client.get('/api/v3/status', headers=HEADERS).json()['runtime_state'] == 'running'
-        response = client.post('/api/v3/stop', headers={**HEADERS, 'X-Oko-Action': 'stop-command'})
+        response = client.post('/api/v3/stop', headers=HEADERS)
         assert response.status_code == 200
-        assert response.json() == {'ok': True, 'command_id': 'stop-command'}
+        assert response.json() == {'ok': True}
         assert client.get('/api/v3/status', headers=HEADERS).json()['runtime_state'] == 'stopped'
+        for owner in ('feeds', 'folders'):
+            response = client.post(f'/api/v3/{owner}/fixture/completion', headers=HEADERS, json={'token': 'late'})
+            assert (response.status_code, response.json()['code']) == (409, 'runtime_stopped')
 
 
 def test_standalone_client_reads_configures_reconciles_lost_reply_and_stops(tmp_path):
     import json
-    from pathlib import Path
     import subprocess
     import sys
-    from tests.support.processes import launch, connect, cleanup
+    from pathlib import Path
+
     from oko.reader.generated.revision import CONTRACT_DIGEST
+    from tests.support.processes import cleanup, connect, launch
 
     process = launch(tmp_path, api_only=True)
     try:
-        with connect(tmp_path, process) as client:
+        with connect(tmp_path, process):
             metadata = json.loads((tmp_path / 'runtime.json').read_text())
             script = Path(__file__).parents[1] / 'fixtures/independent_v3_client.py'
             contract = json.loads((Path(__file__).parents[2] / 'oko/reader/generated/openapi.json').read_text())

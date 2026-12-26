@@ -814,7 +814,6 @@ test('HTTP 404 after opening retains the already displayed publication', async (
           message: 'Publication not found',
           details: {resource: {kind: 'material', material_id: 'gone'}},
           diagnostic_id: null,
-          command_id: null,
         },
       }),
     );

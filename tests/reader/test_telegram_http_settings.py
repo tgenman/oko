@@ -4,8 +4,8 @@ import time
 
 import httpx
 
-from tests.support.synthetic_source import SyntheticSource
 from tests.support.app import create_app
+from tests.support.synthetic_source import SyntheticSource
 from tests.support.telegram_web import page
 from tests.support.v3 import TestClient
 
@@ -21,12 +21,8 @@ def test_rate_setting_defaults_validates_scope_persists_and_resets(tmp_path):
         for invalid in [0, -0.1, 10.1, 0.09, True, '2', [], {}]:
             assert client.patch(WRITE, json={'telegram_http_rps': invalid}).status_code == 422
         original = client.get(WRITE).json()
-        assert (
-            client.patch(WRITE, json={'telegram_http_rps': 0.5}, headers={'X-Oko-Action': 'rate-save'}).status_code
-            == 200
-        )
+        assert client.patch(WRITE, json={'telegram_http_rps': 0.5}).status_code == 200
         assert client.get(READ).json() == {'value': 0.5, 'origin': {'scope': 'oko', 'owner': 'global'}}
-        assert client.get('/api/v3/commands/rate-save').json()['context']['keys'] == []
         assert client.get(WRITE).json() == original
         feed = client.get('/api/v3/subscriptions').json()['feeds'][0]
         for target in ('folder/' + feed['folder_id'], 'feed/' + feed['id']):

@@ -1,8 +1,10 @@
 import json
+
 from fastapi.testclient import TestClient
+
+from oko.storage.transaction import transaction
 from tests.support.app import create_app
 from tests.support.reader import HEADERS
-from oko.storage.transaction import transaction
 
 
 def test_caption_next_at_boundary_invalidates_status_etag(tmp_path, postgres_url):
@@ -29,7 +31,7 @@ def test_caption_next_at_boundary_invalidates_status_etag(tmp_path, postgres_url
                     "INSERT INTO jobs(kind,item,status,reason_message,reason_code) VALUES ('download_media','m','pending','failed',NULL)"
                 )
                 store.db.execute('UPDATE youtube_access SET next_at=200,blocked_until=0 WHERE id=1')
-            app.state.host.execution.reader_advance = None
+            app.state.host.execution.check_storage = None
 
         client.portal.call(setup)
         before = client.get('/api/v3/status/details')

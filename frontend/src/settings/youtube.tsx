@@ -64,21 +64,18 @@ class YouTubeOwner {
     };
     this.change();
     try {
-      const {data} = await this.owner.api.command({operation: 'youtube_configure'}, (headers) =>
-        sdk.youtubeConfigure({
-          client: this.owner.api.client,
-          headers,
-          body: {
-            mode: sent.mode,
-            address: sent.address,
-            credentials: sent.clear
-              ? {action: 'clear'}
-              : sent.username || sent.password
-                ? {action: 'replace', username: sent.username, password: sent.password}
-                : {action: 'keep'},
-          },
-        }),
-      );
+      const {data} = await sdk.youtubeConfigure({
+        client: this.owner.api.client,
+        body: {
+          mode: sent.mode,
+          address: sent.address,
+          credentials: sent.clear
+            ? {action: 'clear'}
+            : sent.username || sent.password
+              ? {action: 'replace', username: sent.username, password: sent.password}
+              : {action: 'keep'},
+        },
+      });
       this.owner.invalidateStatus();
       this.owner.youtube = data;
       this.saved = data;
@@ -106,20 +103,12 @@ class YouTubeOwner {
   }
   async discard() {
     if (this.saving || !this.saved) return;
-    const action = this.operations.begin('discard');
     this.dirty.clear();
     this.username = this.password = '';
     this.clear = false;
+    this.status = '';
     this.fill(this.saved);
     this.change();
-    try {
-      await this.owner.discard('youtube', '', 'PATCH');
-    } catch (error) {
-      action.commit(() => {
-        this.status = message(error);
-        this.change();
-      });
-    }
   }
 }
 export function YouTubeSummary({owner}: {owner: MenusOwner}) {
