@@ -1,6 +1,5 @@
 import {openAdmin, openReading} from './admin-navigation';
 import {material, reader, expect} from './support.ts';
-import {artifactPath} from './artifacts.ts';
 import {test} from 'node:test';
 
 test('add URL uses one form and automatically shows YouTube connection', async () => {
@@ -176,8 +175,8 @@ test('offline browser errors group, retain material scroll, and retry the same d
     await r.page.evaluate(() => {
       document.querySelector('article')!.scrollTop = 500;
       readerTransport.replies.set('POST /api/v3/diagnostics', {status: 503, body: {detail: 'offline'}});
-      for (let i = 0; i < 3; i++)
-        window.dispatchEvent(new ErrorEvent('error', {error: new Error('offline-js'), message: 'offline-js'}));
+      const message = 'offline-js password="correct horse battery staple" Authorization: Basic dXNlcjpwYXNz';
+      for (let i = 0; i < 3; i++) window.dispatchEvent(new ErrorEvent('error', {error: new Error(message), message}));
     });
     const scroll = await r.page.locator('article').evaluate((node) => node.scrollTop);
     await openAdmin(r.page);
@@ -187,6 +186,14 @@ test('offline browser errors group, retain material scroll, and retry the same d
     await expect(r.page.locator('#debug-errors')).toContainText('×3');
     await expect(r.page.locator('#debug-errors')).toContainText('not saved');
     await expect(r.page.locator('#title')).toHaveText('one');
+    await expect(r.page.locator('#debug-errors')).toContainText('[hidden]');
+    await expect(r.page.locator('#debug-errors')).not.toContainText('horse');
+    await expect(r.page.locator('#debug-errors')).not.toContainText('dXNlcjpwYXNz');
+    const body = await r.page.evaluate(
+      () => readerTransport.requests.find((r) => r.url === '/api/v3/diagnostics' && r.method === 'POST')!.body,
+    );
+    expect(JSON.stringify(body)).not.toContain('horse');
+    expect(JSON.stringify(body)).not.toContain('dXNlcjpwYXNz');
     const event = await r.page.evaluate(
       () =>
         readerTransport.requests.find((r) => r.url === '/api/v3/diagnostics' && r.method === 'POST')!.body!.event_id,
@@ -206,31 +213,6 @@ test('offline browser errors group, retain material scroll, and retry the same d
     await r.page.locator('#status-close').click();
     await openReading(r.page);
     expect(await r.page.locator('article').evaluate((node) => node.scrollTop)).toBe(scroll);
-  } finally {
-    await r.close();
-  }
-});
-
-test('browser pending diagnostics mask quoted passwords and Basic credentials', async () => {
-  const r = await reader();
-  try {
-    await r.start([]);
-    await r.page.evaluate(() => {
-      readerTransport.replies.set('POST /api/v3/diagnostics', {status: 503, body: {detail: 'offline'}});
-      const message = 'password="correct horse battery staple" Authorization: Basic dXNlcjpwYXNz';
-      window.dispatchEvent(new ErrorEvent('error', {error: new Error(message), message}));
-    });
-    await openAdmin(r.page);
-    await r.page.locator('#status-toggle').click();
-    await r.page.locator('#status-journal-open').click();
-    await expect(r.page.locator('#debug-errors')).toContainText('[hidden]');
-    await expect(r.page.locator('#debug-errors')).not.toContainText('horse');
-    await expect(r.page.locator('#debug-errors')).not.toContainText('dXNlcjpwYXNz');
-    const body = await r.page.evaluate(
-      () => readerTransport.requests.find((r) => r.url === '/api/v3/diagnostics' && r.method === 'POST')!.body,
-    );
-    expect(JSON.stringify(body)).not.toContain('horse');
-    expect(JSON.stringify(body)).not.toContain('dXNlcjpwYXNz');
   } finally {
     await r.close();
   }

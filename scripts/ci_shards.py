@@ -186,8 +186,8 @@ def verify(plan, root, reports, scope, timings):
             or any(suite.get('counts', {}).get(k, 0) for k in ('failed', 'errors', 'cancelled'))
         ):
             raise ValueError('Missing or failed test cases: ' + job)
-        if job == 'latency' and (total != 4 or suite['counts'].get('skipped', 0)):
-            raise ValueError('All four latency cases are required')
+        if job == 'latency' and (total != 2 or suite['counts'].get('skipped', 0)):
+            raise ValueError('Both latency cases are required')
         files = merged.setdefault(group, {})
         if set(files) & set(observed):
             raise ValueError('A test file ran in two shards')

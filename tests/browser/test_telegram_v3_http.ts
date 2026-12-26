@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
-import {artifactPath} from './artifacts';
 import {feedOptions} from './settings-actions';
 
 test('real HTTP Telegram web: connection, duplicate, local removal and restoration', {timeout: 45000}, async (t) => {
@@ -17,15 +16,13 @@ test('real HTTP Telegram web: connection, duplicate, local removal and restorati
       await picker.selectOption({label: 'News'});
     else await page.locator('#telegram-folder-new').fill('News');
   };
-  await api('v3/settings/oko/global', 'PATCH', {theses: false, prompt_filters: ''});
+  await api('v3/settings/oko/global', 'PATCH', {theses: false, prompt_filters: '', telegram_http_rps: 10});
   await page.goto(origin + '/#token=' + token);
   await page.locator('#add-open').click();
   await page.locator('#add-telegram-tab').click();
   await page.locator('#telegram-peer').fill('@fixture');
-  await page.screenshot({path: artifactPath('telegram-connect-desktop.png')});
   await page.setViewportSize({width: 390, height: 844});
   await page.locator('#telegram-add').scrollIntoViewIfNeeded();
-  await page.screenshot({path: artifactPath('telegram-connect-mobile.png')});
   await page.setViewportSize({width: 1280, height: 900});
   const created = page.waitForResponse(
     (r) => r.url().endsWith('/api/v3/telegram/connect') && r.request().method() === 'POST',
@@ -35,6 +32,7 @@ test('real HTTP Telegram web: connection, duplicate, local removal and restorati
   const connected = await created;
   expect(connected.status(), await connected.text()).toBe(200);
   const old = (await connected.json()).feed_id;
+  const title = (await api('subscriptions')).feeds.find((feed) => feed.id === old)!.title;
   await expect(page.locator('#feeds-dialog')).toBeVisible();
   await feedOptions(page);
   await expect(page.locator('#feed-options')).toContainText('Web Access');
@@ -52,15 +50,15 @@ test('real HTTP Telegram web: connection, duplicate, local removal and restorati
   await page.locator('#telegram-add').click();
   await expect(page.getByRole('dialog', {name: 'Source already added'})).toBeVisible();
   await expect(page.locator('#telegram-duplicate')).toContainText('Web Access');
-  await page.screenshot({path: artifactPath('telegram-duplicate-mobile.png')});
+  await expect(page.locator('#telegram-duplicate')).toContainText(title);
   await page.locator('#telegram-duplicate-close').click();
+  await expect(page.locator('#telegram-peer')).toHaveValue('https://t.me/s/fixture/11');
   await page.locator('#add-close').click();
   await page.locator('#feeds-open').click();
   await page.locator('#feed-tree [data-owner="feed/' + old + '"]').click();
   await feedOptions(page);
   await page.locator('#feed-delete').click();
   await expect(page.locator('#feed-delete-confirm')).toContainText('Nothing changes in Telegram');
-  await page.screenshot({path: artifactPath('telegram-delete-mobile.png')});
   await page.locator('#feed-delete-confirm-action').click();
   await expect(page.locator('#feed-tree [data-owner="feed/' + old + '"]')).toHaveCount(0);
   await page.locator('#feeds-close').click();

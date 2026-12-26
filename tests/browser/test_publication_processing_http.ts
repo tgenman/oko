@@ -2,7 +2,6 @@ import {syntheticChoices} from './settings-actions.ts';
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
-import {artifactPath} from './artifacts';
 import {editSetting} from './settings-actions';
 
 test(
@@ -54,7 +53,6 @@ test(
       .toBe('pending');
     await expect(summary).toHaveText(accepted!);
     await summary.scrollIntoViewIfNeeded();
-    await r.page.screenshot({path: artifactPath('publication-processing-failed-regeneration.png')});
     await r.page.locator('#settings-open').click();
     await editSetting(r.page, 'prompt_filters');
     await r.page.locator('#setting-prompt_filters').fill('');
@@ -64,6 +62,5 @@ test(
     await expect(summary).toHaveText(accepted!);
     await expect(r.page.locator('#filter-status')).toContainText('Filter out of date');
     await expect(r.page.locator('#filter-status')).toContainText('Реклама');
-    await r.page.screenshot({path: artifactPath('publication-processing-settings-retained.png')});
   },
 );

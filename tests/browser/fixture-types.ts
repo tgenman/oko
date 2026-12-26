@@ -79,7 +79,6 @@ declare global {
   var testVideo: HTMLVideoElement;
   interface Window {
     readerTransport: ReaderTransport;
-    readingFixtureReply(url: string, method: string, body: unknown, status: number): unknown;
     browserResources: typeof browserResources;
     testVideo: HTMLVideoElement;
     readerFixtures: {
@@ -102,6 +101,5 @@ declare global {
     interruptedCatalogReply(value: Response): void;
     lateYouTubeReply(value: Response): void;
     closingRequests: {url: string; method?: string; keepalive?: boolean; authorization: string | null}[];
-    refreshProbe: {enabled: boolean; oldStarted: boolean; feedRequests: number};
   }
 }

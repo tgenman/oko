@@ -1,4 +1,4 @@
-import {material, reader, expect} from './support.ts';
+import {reader, expect} from './support.ts';
 import {test} from 'node:test';
 import {models} from './settings-fixtures.ts';
 

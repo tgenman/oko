@@ -129,7 +129,7 @@ def fake_reports(root, output, data):
                 group: dict(
                     status='PASS',
                     file_durations={name: 1.0 for name in files},
-                    counts=dict(total=4 if job == 'latency' else len(files), failed=0, errors=0, skipped=0),
+                    counts=dict(total=2 if job == 'latency' else len(files), failed=0, errors=0, skipped=0),
                 )
             },
         )

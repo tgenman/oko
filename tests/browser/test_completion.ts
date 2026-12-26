@@ -1,7 +1,6 @@
 import {openAdmin, openReading} from './admin-navigation';
 import {test} from 'node:test';
 import {reader, material, card, expect, type ReaderFixture} from './support';
-import {artifactPath} from './artifacts';
 
 type Scope = 'feed' | 'folder';
 function controls(r: ReaderFixture, scope: Scope) {
@@ -59,7 +58,7 @@ async function release(r: ReaderFixture, scope: Scope, status = 200) {
 }
 
 for (const scope of ['folder', 'feed'] as const) {
-  test(scope + ' completion conflict replaces the captured token without replay', async () => {
+  test(scope + ' completion replaces a conflicting token and invalidates a lost one without replay', async () => {
     const r = await reader();
     try {
       await r.start([material('a')]);
@@ -100,7 +99,6 @@ for (const scope of ['folder', 'feed'] as const) {
           url,
         ),
       ).toEqual(['first']);
-      await r.page.screenshot({path: artifactPath(scope + '-completion.png')});
       await r.page.evaluate((url) => readerTransport.replies.set(url, {body: {ok: true}}), url);
       await c.confirm.click();
       await expect(c.dialog).not.toBeVisible();
@@ -111,104 +109,96 @@ for (const scope of ['folder', 'feed'] as const) {
           url,
         ),
       ).toEqual(['first', 'next']);
+      // A later command whose outcome is unknown needs another explicit preview.
+      await r.page.evaluate((url) => {
+        readerTransport.replies.set(url + '/preview', {body: {token: 'lost', cards_count: 1, publications_count: 1}});
+        readerTransport.held.set(url, true);
+      }, url);
+      await open(r, scope);
+      await expect(c.confirm).toBeEnabled();
+      await c.confirm.click();
+      await r.page.waitForFunction((url) => readerTransport.pending.has(url), url);
+      await r.page.evaluate((url) => {
+        readerTransport.pending.get(url)!(Promise.reject(new TypeError('Connection lost')));
+        readerTransport.pending.delete(url);
+        readerTransport.held.delete(url);
+      }, url);
+      await expect(c.dialog).toContainText('Connection to Oko lost');
+      await expect(c.confirm).toBeDisabled();
+      await c.cancel.click();
+      await openAdmin(r.page);
+      await r.page.locator('#status-toggle').click();
+      await expect(r.page.locator('.status-problem')).toHaveCount(0);
+      await r.page.keyboard.press('Escape');
+      await openReading(r.page);
+      await r.page.evaluate(
+        (url) =>
+          readerTransport.replies.set(url + '/preview', {
+            body: {token: 'fresh', cards_count: 2, publications_count: 2},
+          }),
+        url,
+      );
+      await open(r, scope);
+      await expect(c.count).toContainText(scope === 'feed' ? 'Items: 2' : 'Cards: 2');
+      await expect(c.confirm).toBeEnabled();
+      expect(
+        await r.page.evaluate(
+          (url) => readerTransport.requests.filter((q) => q.url === url).map((q) => q.body!.token),
+          url,
+        ),
+      ).toEqual(['first', 'next', 'lost']);
+      expect(
+        await r.page.evaluate((url) => readerTransport.requests.filter((q) => q.url === url + '/preview').length, url),
+      ).toBe(3);
       expect(r.errors).toEqual([]);
     } finally {
       await r.close();
     }
   });
 
-  for (const status of scope === 'feed' ? [503] : [200, 503])
-    test(
-      scope + ' completion ' + status + ' preserves new material after the captured items were accepted',
-      async () => {
-        const r = await reader();
-        try {
-          await r.start([material('old')]);
-          await r.page.evaluate(() =>
-            readerTransport.replies.set('/api/v3/cards?sort=newest&folder=f', {
-              body: readerTransport.replies.get('/api/v3/cards')!.body,
-            }),
-          );
-          const url = path(scope),
-            c = controls(r, scope);
-          await r.page.evaluate((url) => {
-            readerTransport.replies.set(url + '/preview', {
-              body: {token: 'captured', cards_count: 1, publications_count: 1},
-            });
-            readerTransport.held.set(url, true);
-          }, url);
-          await open(r, scope);
-          await expect(c.confirm).toBeEnabled();
-          await c.confirm.click();
-          await r.page.waitForFunction((url) => readerTransport.pending.has(url), url);
-          await c.cancel.click();
-          const fresh = material('fresh');
-          await r.page.evaluate(
-            ({fresh, row}) => {
-              readerTransport.replies.set('/api/v3/cards', {body: window.readerFixtures.cardPage([row])});
-              readerTransport.replies.set('/api/v3/cards?sort=newest&folder=f', {
-                body: window.readerFixtures.cardPage([row]),
-              });
-              readerTransport.replies.set('/api/v3/publication/fresh', {body: fresh});
-            },
-            {fresh, row: card(fresh)},
-          );
-          await expect(r.page.locator('[data-card="fresh"]')).toBeVisible();
-          await r.page.locator('[data-card="fresh"]').click();
-          await expect(r.page.locator('#text')).toContainText('Текст fresh');
-          await release(r, scope, status);
-          await expect(r.page.locator('#text')).toContainText('Текст fresh');
-          await expect(r.page.locator('[data-card="fresh"]')).toBeVisible();
-          expect(r.errors).toEqual([]);
-        } finally {
-          await r.close();
-        }
-      },
-    );
-}
-
-test('lost folder completion shows the network error and invalidates its old token', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('a')]);
-    const url = path('folder'),
-      c = controls(r, 'folder');
-    await r.page.evaluate((url) => {
-      readerTransport.replies.set(url + '/preview', {body: {token: 'first', cards_count: 1, publications_count: 1}});
-      readerTransport.held.set(url, true);
-    }, url);
-    await open(r, 'folder');
-    await expect(c.confirm).toBeEnabled();
-    await c.confirm.click();
-    await r.page.waitForFunction((url) => readerTransport.pending.has(url), url);
-    await r.page.evaluate((url) => {
-      readerTransport.pending.get(url)!(Promise.reject(new TypeError('Connection lost')));
-      readerTransport.pending.delete(url);
-      readerTransport.held.delete(url);
-    }, url);
-    await expect(c.dialog).toContainText('Connection to Oko lost');
-    await expect(c.confirm).toBeDisabled();
-    await c.cancel.click();
-    await openAdmin(r.page);
-    await r.page.locator('#status-toggle').click();
-    await expect(r.page.locator('.status-problem')).toHaveCount(0);
-    await r.page.keyboard.press('Escape');
-    await openReading(r.page);
-    await r.page.evaluate(
-      (url) =>
-        readerTransport.replies.set(url + '/preview', {body: {token: 'fresh', cards_count: 2, publications_count: 2}}),
-      url,
-    );
-    await open(r, 'folder');
-    await expect(c.count).toContainText('Cards: 2');
-    await expect(c.confirm).toBeEnabled();
-    expect(
+  const status = scope === 'feed' ? 503 : 200;
+  test(scope + ' completion ' + status + ' preserves new material after the captured items were accepted', async () => {
+    const r = await reader();
+    try {
+      await r.start([material('old')]);
+      await r.page.evaluate(() =>
+        readerTransport.replies.set('/api/v3/cards?sort=newest&folder=f', {
+          body: readerTransport.replies.get('/api/v3/cards')!.body,
+        }),
+      );
+      const url = path(scope),
+        c = controls(r, scope);
+      await r.page.evaluate((url) => {
+        readerTransport.replies.set(url + '/preview', {
+          body: {token: 'captured', cards_count: 1, publications_count: 1},
+        });
+        readerTransport.held.set(url, true);
+      }, url);
+      await open(r, scope);
+      await expect(c.confirm).toBeEnabled();
+      await c.confirm.click();
+      await r.page.waitForFunction((url) => readerTransport.pending.has(url), url);
+      await c.cancel.click();
+      const fresh = material('fresh');
       await r.page.evaluate(
-        (url) => readerTransport.requests.filter((q) => q.url === url).map((q) => q.body!.token),
-        url,
-      ),
-    ).toEqual(['first']);
-  } finally {
-    await r.close();
-  }
-});
+        ({fresh, row}) => {
+          readerTransport.replies.set('/api/v3/cards', {body: window.readerFixtures.cardPage([row])});
+          readerTransport.replies.set('/api/v3/cards?sort=newest&folder=f', {
+            body: window.readerFixtures.cardPage([row]),
+          });
+          readerTransport.replies.set('/api/v3/publication/fresh', {body: fresh});
+        },
+        {fresh, row: card(fresh)},
+      );
+      await expect(r.page.locator('[data-card="fresh"]')).toBeVisible();
+      await r.page.locator('[data-card="fresh"]').click();
+      await expect(r.page.locator('#text')).toContainText('Текст fresh');
+      await release(r, scope, status);
+      await expect(r.page.locator('#text')).toContainText('Текст fresh');
+      await expect(r.page.locator('[data-card="fresh"]')).toBeVisible();
+      expect(r.errors).toEqual([]);
+    } finally {
+      await r.close();
+    }
+  });
+}

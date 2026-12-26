@@ -1,3 +1,4 @@
+import {openAdmin, openReading} from './admin-navigation';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {expect} from 'playwright/test';
@@ -21,6 +22,7 @@ test(
       if (['/api/v3/status', '/api/v3/navigation'].includes(path))
         frames.push({path, status: response.status(), validator: response.request().headers()['if-none-match']});
     });
+    await page.clock.install();
     await page.goto(origin + '/#token=' + token);
     await expect(page.locator('#cards button')).toHaveCount(1);
     await expect
@@ -31,6 +33,7 @@ test(
       .toBe(true);
     await expect(page.locator('#cards .card-kind')).toHaveCount(0);
     const before = frames.length;
+    await page.clock.fastForward(1100);
     // Each subject independently confirms two unchanged conditional polls.
     await expect
       .poll(() =>
@@ -41,8 +44,23 @@ test(
         ),
       )
       .toBe(true);
+    await expect(page.getByText('Folder', {exact: true})).toBeVisible();
     assert.ok(paths.includes('/api/v3/cards'));
     assert.ok(!paths.includes('/api/v3/reading-composition'));
+    const detailCount = () => paths.filter((path) => path === '/api/v3/status/details').length;
+    await expect(page.locator('#status-toggle')).toHaveText('Problems · 0');
+    expect(detailCount()).toBe(0);
+    await openAdmin(page);
+    await page.locator('#status-toggle').click();
+    await expect.poll(detailCount).toBeGreaterThan(0);
+    await expect(page.locator('#status-summary')).toHaveText('No problems · ready to read');
+    await page.locator('#status-close').click();
+    const closed = detailCount();
+    await page.clock.fastForward(1500);
+    await page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v3/status');
+    expect(detailCount()).toBe(closed);
+    expect(paths).not.toContain('/api/v3/reading/check');
+    await openReading(page);
     // A hung periodic request must not delay a direct open or its first paint.
     let release: (() => void) | undefined;
     await page.route('**/api/v3/status', async (route) => {
@@ -86,32 +104,18 @@ test('tabs recover missed reading changes and reconcile a local viewed action', 
   await page.unroute('**/api/v3/status');
   await expect(page.locator('#cards button')).toHaveCount(1);
   await expect(page.locator('#cards button')).toContainText('Renamed during disconnect');
-  await other.locator('#cards button').click();
-  await expect(other.locator('#text')).toContainText('Открылась библиотека');
-  await other.locator('#viewed').click();
-  await expect(page.locator('#cards button')).toHaveCount(0);
-  await expect(other.locator('#cards button')).toHaveCount(0);
-});
-
-test('viewed in another tab preserves server content and the loaded tab', {timeout: 25000}, async (t) => {
-  const {page, context, api, origin, token} = await productionReader(t);
-  await api('settings/oko/global', 'PATCH', {theses: false, prompt_filters: ''});
-  await addSources(api, [['https://a.test/feed', 'Alpha', 'Folder']]);
-  await page.goto(origin + '/#token=' + token);
-  await expect(page.locator('#cards button')).toHaveCount(1);
   const id = await page.locator('#cards button').getAttribute('data-card');
   await page.locator('#cards button').click();
   await expect(page.locator('#text')).toContainText('Открылась библиотека');
   await expect(page.locator('#images img')).toHaveAttribute('src', /^blob:/);
   const text = await page.locator('#text').textContent(),
     image = await page.locator('#images img').getAttribute('src');
-  const other = await context.newPage();
-  await other.goto(origin + '/#token=' + token);
-  await expect(other.locator('#cards button')).toHaveCount(1);
   await other.locator('#cards button').click();
+  await expect(other.locator('#text')).toContainText('Открылась библиотека');
   await expect(other.locator('#text')).toHaveText(text!);
   await other.locator('#viewed').click();
   await expect(page.locator('#cards button')).toHaveCount(0);
+  await expect(other.locator('#cards button')).toHaveCount(0);
   await expect(page.locator('#material-retained')).toBeHidden();
   await expect(page.locator('#text')).toHaveText(text!);
   await expect(page.locator('#images img')).toHaveAttribute('src', image!);

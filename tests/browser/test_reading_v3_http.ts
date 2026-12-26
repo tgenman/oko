@@ -6,34 +6,6 @@ import {productionReader} from './http-reader';
 import {artifactPath} from './artifacts';
 import {validate} from './contracts';
 
-test('a typed action error is presented independently of the server wording', {timeout: 20000}, async (t) => {
-  const {page, api, origin, token} = await productionReader(t);
-  await api('settings/oko/global', 'PATCH', {theses: false, prompt_filters: ''});
-  await addSources(api, [['https://a.test/feed', 'Альфа', 'Наука']]);
-  await page.goto(origin + '/#token=' + token);
-  await page.locator('#cards button').first().click();
-  await expect(page.locator('#text')).toContainText('Открылась библиотека');
-  let count = 0;
-  await page.route('**/api/v3/materials/*/viewed', (route) =>
-    route.fulfill({
-      status: 409,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        code: 'runtime_stopped',
-        message: ++count === 1 ? 'Старая формулировка' : 'Изменённая формулировка',
-        details: null,
-        diagnostic_id: null,
-      }),
-    }),
-  );
-  for (let i = 0; i < 2; i++) {
-    await openReading(page);
-    await page.locator('#viewed').click();
-    await expect(page.locator('#message')).toHaveText('Oko stopped');
-  }
-  expect(count).toBe(2);
-});
-
 test('hide read hides folders without unviewed feeds even when selected', {timeout: 25000}, async (t) => {
   const {page, api, origin, token} = await productionReader(t);
   const catalog = await addSources(api, [
@@ -140,12 +112,34 @@ test('connection loss for each publication is local and does not replay', {timeo
     ['https://a.test/feed', 'Альфа', 'Наука'],
     ['https://b.test/feed', 'Бета', 'Наука'],
   ]);
+  await page.goto(origin + '/#token=' + token);
+  await page.locator('#cards button').first().click();
+  await expect(page.locator('#text')).toContainText('Открылась библиотека');
+  let count = 0;
+  await page.route('**/api/v3/materials/*/viewed', (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'runtime_stopped',
+        message: ++count === 1 ? 'Старая формулировка' : 'Изменённая формулировка',
+        details: null,
+        diagnostic_id: null,
+      }),
+    }),
+  );
+  for (let i = 0; i < 2; i++) {
+    await openReading(page);
+    await page.locator('#viewed').click();
+    await expect(page.locator('#message')).toHaveText('Oko stopped');
+  }
+  expect(count).toBe(2);
+  await page.unroute('**/api/v3/materials/*/viewed');
   let sent = 0;
   await page.route('**/api/v3/materials/*/viewed', (route) => {
     sent++;
     return route.abort();
   });
-  await page.goto(origin + '/#token=' + token);
   await expect(page.locator('#cards button')).toHaveCount(2);
   for (let i = 0; i < 2; i++) {
     await page.locator('#cards button').nth(i).click();
@@ -188,6 +182,11 @@ test(
     await expect(page.locator('#cards button')).toHaveCount(1);
     await page.locator('#read-feeds-toggle').click();
     await expect(page.locator('[data-feed="' + a.id + '"]')).toBeVisible();
+    await page.locator('[data-feed="' + a.id + '"]').click();
+    await expect(page.locator('#list-title')).toHaveText('Альфа');
+    await page.locator('#read-feeds-toggle').click();
+    await expect(page.locator('[data-feed="' + a.id + '"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#read-feeds-toggle').click();
     await page.locator('[data-feed="' + b.id + '"]').click();
     await openReading(page);
     await page.locator('#cards button').click();
@@ -201,29 +200,21 @@ test(
     await expect(page.locator('[data-feed="' + b.id + '"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#text')).toHaveText(text!);
     expect((await api('v3/subscriptions')).feeds).toHaveLength(2);
+    const cards = page.locator('#cards button'),
+      toggle = page.locator('#read-feeds-toggle');
+    await expect(cards).toHaveCount(1);
+    await page.locator('#viewed').click();
+    await expect(cards).toHaveCount(0);
+    await toggle.click();
+    await expect(cards).toHaveCount(1);
+    await expect(page.locator('#message')).not.toContainText('Item removed');
+    await expect(cards.first()).toContainText('Read');
+    await page.screenshot({path: artifactPath('viewed-card.png')});
+    await cards.first().click({button: 'right'});
+    await page.getByRole('menuitem', {name: 'Mark as Unread'}).click();
+    await expect(cards.first()).not.toContainText('Read');
+    await expect(page.locator('[data-feed="' + b.id + '"] .feed-completed-label')).toHaveCount(0);
+    await toggle.click();
+    await expect(cards).toHaveCount(1);
   },
 );
-
-test('show read reveals viewed publications and hide read hides them again', {timeout: 25000}, async (t) => {
-  const {page, api, origin, token} = await productionReader(t);
-  await api('settings/oko/global', 'PATCH', {theses: false, prompt_filters: ''});
-  await addSources(api, [['https://a.test/feed', 'Альфа', 'Новости']]);
-  await page.goto(origin + '/#token=' + token);
-  const cards = page.locator('#cards button'),
-    toggle = page.locator('#read-feeds-toggle');
-  await expect(cards).toHaveCount(1);
-  await cards.first().click();
-  await expect(page.locator('#text')).toContainText('Открылась библиотека');
-  await page.locator('#viewed').click();
-  await expect(cards).toHaveCount(0);
-  await toggle.click();
-  await expect(cards).toHaveCount(1);
-  await expect(page.locator('#message')).not.toContainText('Item removed');
-  await expect(cards.first()).toContainText('Read');
-  await page.screenshot({path: artifactPath('viewed-card.png')});
-  await cards.first().click({button: 'right'});
-  await page.getByRole('menuitem', {name: 'Mark as Unread'}).click();
-  await expect(cards.first()).not.toContainText('Read');
-  await toggle.click();
-  await expect(cards).toHaveCount(1);
-});

@@ -2,7 +2,6 @@ import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
 import {addSources} from './connections';
-import {artifactPath} from './artifacts';
 import {openAdmin} from './admin-navigation';
 
 test(
@@ -35,6 +34,5 @@ test(
     const problem = r.page.locator('.status-problem').filter({hasText: 'Publication ownership conflict'});
     await problem.locator('summary').click();
     await expect(problem.getByText(/Publication ownership conflict/)).toBeVisible();
-    await r.page.screenshot({path: artifactPath('publication-ownership-conflict.png')});
   },
 );

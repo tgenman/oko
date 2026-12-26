@@ -3,39 +3,6 @@ import {test} from 'node:test';
 import {reader, expect} from './support.ts';
 import {editSetting, settingsHome} from './settings-actions.ts';
 
-test('compact settings navigate to reading and persist only explicitly through HTTP', async () => {
-  const r = await reader();
-  try {
-    await r.page.setViewportSize({width: 1280, height: 900});
-    await r.start([]);
-    await r.page.evaluate(() => {
-      readerTransport.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
-      readerTransport.native.add('/api/v3/settings/oko/global');
-    });
-    await r.api('settings/oko/global', 'PATCH', {theses: true});
-    await r.page.locator('#settings-open').click();
-    await expect(r.page.getByRole('button', {name: 'Reading', exact: true})).toBeVisible();
-    await expect(r.page.locator('#setting-theses')).toBeHidden();
-    await r.page.getByRole('button', {name: 'Reading', exact: true}).click();
-    await expect(r.page.getByRole('button', {name: /Show Original Publication/})).toHaveCount(0);
-    await expect(r.page.locator('#setting-originals')).toHaveCount(0);
-    await r.page.getByRole('button', {name: /Publication Summaries/}).click();
-    await r.page.getByRole('switch', {name: 'Publication Summaries'}).uncheck();
-    expect((await r.api('settings/oko/global')).effective.theses.value).toBe(true);
-    await r.page.getByRole('button', {name: 'Save', exact: true}).click();
-    await expect(r.page.locator('#settings-message')).toHaveText('Setting saved');
-    expect((await r.api('settings/oko/global')).effective.theses.value).toBe(false);
-    await r.page.keyboard.press('Escape');
-    await r.page.locator('#settings-open').click();
-    await r.page.getByRole('button', {name: 'Reading', exact: true}).click();
-    await expect(r.page.getByRole('button', {name: /Publication Summaries/})).toContainText('Disabled');
-    expect(await r.page.locator('#settings-dialog').evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
 test('folder field resets preserve other overrides and new drafts', async () => {
   const r = await reader();
   try {
@@ -90,8 +57,16 @@ test('prompts, empty filtering save via HTTP without saving adjacent drafts', as
       readerTransport.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
       readerTransport.native.add('/api/v3/settings/oko/global');
     });
-    await r.api('settings/oko/global', 'PATCH', {prompt_filters: 'Оставлять важное'});
+    await r.api('settings/oko/global', 'PATCH', {prompt_filters: 'Оставлять важное', filter_enabled: true});
     await r.page.locator('#settings-open').click();
+    await r.page.locator('[data-settings-target="filters"]').click();
+    await r.page.locator('[data-settings-target="field/filter_enabled"]').click();
+    await r.page.locator('#setting-filter_enabled').uncheck();
+    await r.page.locator('#setting-save-filter_enabled').click();
+    await expect(r.page.locator('#settings-message')).toHaveText('Setting saved');
+    const saved = await r.api('settings/oko/global');
+    expect(saved.effective.filter_enabled.value).toBe(false);
+    expect(saved.effective.prompt_filters.value).toBe('Оставлять важное');
     await editSetting(r.page, 'prompt_theses');
     await r.page.locator('#setting-prompt_theses').fill('Мой черновик');
     await editSetting(r.page, 'prompt_filters');

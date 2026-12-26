@@ -4,10 +4,15 @@ import {productionReader} from './http-reader';
 import {artifactPath} from './artifacts';
 
 test('whole Telegram post uses link card C separately from audio and large video', {timeout: 45000}, async (t) => {
-  const {page, api, openReader} = await productionReader(t);
+  const {page, api, openReader, context} = await productionReader(t);
   await api('v3/settings/oko/global', 'PATCH', {theses: false, prompt_filters: '', telegram_http_rps: 10});
-  await openReader();
+  expect((await api('status')).work_allowed).toBe(true);
+  const sessions: string[] = [];
+  context.on('request', (r) => {
+    if (r.url().includes('/client-sessions')) sessions.push(r.url());
+  });
   await api('v3/telegram/connect', 'POST', {source_locator: '@postunavailable', folder: 'News'});
+  await openReader();
   const post = page.locator('[data-card]').filter({hasText: 'Пост доступен только в Telegram'});
   await expect(post).toBeVisible({timeout: 15000});
   await post.click();
@@ -22,7 +27,6 @@ test('whole Telegram post uses link card C separately from audio and large video
   await expect(page.locator('#text')).toHaveText('');
   await expect(page.locator('#theses-panel')).toBeHidden();
   await expect(page.locator('#filter-panel')).toBeHidden();
-  await page.screenshot({path: artifactPath('telegram-whole-post-C.png')});
   await page.locator('[data-card]').filter({hasText: 'External audio post'}).click();
   await expect(page.locator('#source-unavailable')).toHaveCount(0);
   await expect(page.locator('#text [aria-label="External media"]')).toContainText('Open original');
@@ -41,6 +45,7 @@ test('whole Telegram post uses link card C separately from audio and large video
   expect(JSON.stringify(status.problems)).not.toContain('Публикация недоступна для веб-просмотра');
   const collection = (await api('v3/collection-status')) as {sources: {error_count: number}[]};
   expect(collection.sources.map((source) => source.error_count)).toEqual([0]);
+  await page.close();
+  expect((await api('status')).runtime_state).toBe('running');
+  expect(sessions).toEqual([]);
 });
-
-import {reader, material} from './support';

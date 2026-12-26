@@ -2,7 +2,6 @@ import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
 import {addSources} from './connections';
-import {artifactPath} from './artifacts';
 
 test(
   'new destination dialog creates and moves a feed, validates and cancels without changing reading',
@@ -58,7 +57,6 @@ test(
     );
     await open();
     await page.locator('#feed-new-folder-name').fill(' Cosmos ');
-    await page.screenshot({path: artifactPath('create-folder-a-dialog.png')});
     await page.locator('#feed-new-folder-name').press('Enter');
     await expect(page.locator('#feed-action-dialog')).toHaveCount(0);
     await expect.poll(async () => (await api('subscriptions')).folders.some((f) => f.title === 'Cosmos')).toBe(true);

@@ -1,9 +1,8 @@
 import type {Route} from 'playwright';
-import {artifactPath} from './artifacts.ts';
 import {test} from 'node:test';
 import {objects} from './settings-fixtures.ts';
 import {reader, material, expect} from './support.ts';
-import {editSetting, settingsHome, modelPage, feedOptions} from './settings-actions.ts';
+import {editSetting, feedOptions} from './settings-actions.ts';
 
 test('three menus keep reading position and addition tabs, Escape restores opening focus', async () => {
   const r = await reader();

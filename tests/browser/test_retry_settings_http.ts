@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
-import {artifactPath} from './artifacts';
 
 test('retry delays save, reopen and reset through Settings', {timeout: 25000}, async (t) => {
   const r = await productionReader(t);
@@ -26,8 +25,6 @@ test('retry delays save, reopen and reset through Settings', {timeout: 25000}, a
   expect((await r.api('settings/retries')).max_seconds).toBe(480);
   await r.page.getByRole('button', {name: 'Reset', exact: true}).click();
   await expect(input).toHaveValue('3600');
-  await r.page.screenshot({path: artifactPath('retry-settings-desktop.png')});
   await r.page.setViewportSize({width: 390, height: 844});
-  await r.page.screenshot({path: artifactPath('retry-settings-mobile.png')});
   expect(await r.page.locator('#settings-dialog').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
 });

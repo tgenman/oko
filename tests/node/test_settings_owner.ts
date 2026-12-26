@@ -1,9 +1,11 @@
 // Rule matrices use the real owner/SDK without a DOM, browser or HTTP server.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {historyProgress} from '../../frontend/src/settings/history';
 import {MenusOwner} from '../../frontend/src/settings/owner';
 import {createReaderApi} from '../../frontend/src/api/reader';
 import type {
+  HistoryRun,
   EffectiveSettingsSnapshot,
   EffectiveSettingsValues,
   RuntimeStatus,
@@ -41,7 +43,7 @@ const status: RuntimeStatus = {
     reason: null,
   },
 };
-function harness(fail = false) {
+function harness(fail = false, historyReply?: (path: string) => Promise<Response | HistoryRun>) {
   const patches = new Map<string, SettingsPatch>(),
     requests: {path: string; body: SettingsPatch}[] = [];
   const sent = deferred(),
@@ -87,7 +89,17 @@ function harness(fail = false) {
         method = options?.method || 'GET';
       let body: unknown;
       if (path === '/api/v3/status') body = status;
-      else if (path === '/api/v3/settings/feed-refresh')
+      else if (historyReply && path === '/api/v3/subscriptions') body = {folders: [], feeds: [{id: 'yt'}]};
+      else if (historyReply && (path === '/api/v3/feeds/yt/history' || path === '/api/v3/settings/feed/yt')) {
+        const history = await historyReply(path);
+        if (history instanceof Response) return history;
+        const saved = snapshot('feed/yt');
+        assert.equal(saved.scope, 'feed');
+        body =
+          method === 'POST'
+            ? {feed_id: 'yt', history}
+            : {...saved, feed: {...saved.feed, kind: 'youtube', transport: 'youtube', history}};
+      } else if (path === '/api/v3/settings/feed-refresh')
         body = {value: patches.get('oko/global')?.feed_refresh_minutes ?? 15, origin: {scope: 'default'}};
       else if (path === '/api/v3/settings/telegram-http')
         body = {value: patches.get('oko/global')?.telegram_http_rps ?? 2, origin: {scope: 'default'}};
@@ -201,4 +213,110 @@ for (const path of ['oko/global', 'folder/folder', 'feed/feed'])
     assert.equal(owner.draft(path)['setting-prompt_theses'], 'Sent');
     await owner.discardField(path, 'prompt_theses');
     assert.deepEqual(owner.draft(path), {'setting-prompt_filters': 'Adjacent'});
+  });
+
+function run(run: string, count: number, loaded = count): HistoryRun {
+  return {
+    run,
+    state: loaded === count ? 'complete' : 'discovering',
+    selection: {mode: 'count', count: String(count)},
+    progress: {
+      loaded,
+      available: count,
+      viewed: 0,
+      incomplete: 0,
+      retrying: 0,
+      unavailable: 0,
+      requests: 1,
+      errors: [],
+      warnings: [],
+      scan_complete: true,
+      manifest_complete: true,
+      discovery_problem: null,
+    },
+  };
+}
+
+test('history displays incomplete, retrying and unavailable items with their errors', () => {
+  const history = run('partial', 20, 18);
+  history.state = 'fetching';
+  const progress = historyProgress({
+    ...history,
+    progress: {
+      ...history.progress,
+      incomplete: 2,
+      retrying: 1,
+      unavailable: 1,
+      errors: [{material_id: 'unavailable', code: 'source_unavailable', message: 'Источник недоступен'}],
+    },
+  });
+  for (const text of [
+    'Loaded 18 of 20',
+    '2 incomplete',
+    '1 awaiting retry',
+    '1 permanently unavailable',
+    'Источник недоступен',
+  ])
+    assert.ok(progress.includes(text), progress);
+});
+
+for (const [name, observed, refreshed] of [
+  ['old', run('old', 1), run('new', 3)],
+  ['newer', run('later', 7), run('later', 7)],
+  ['newer_fetched', run('later', 7), run('latest', 9)],
+] as const)
+  test(name + ' status during history refresh keeps the latest run', async () => {
+    const pending = deferred(),
+      release = deferred();
+    let reads = 0;
+    const {owner} = harness(false, async (path) => {
+      if (path.endsWith('/history')) return run('new', 3);
+      if (++reads === 1) return run('old', 1, 0);
+      if (reads === 2) {
+        pending.resolve();
+        await release.promise;
+        return name === 'newer_fetched' ? refreshed : run('new', 3);
+      }
+      return refreshed;
+    });
+    const feed = {id: 'yt'};
+    await owner.select('feed/yt');
+    assert.match(historyProgress(owner.getHistory(feed)), /Loaded 0 of 1/);
+    const saving = owner.history(feed, 'start', '3');
+    await pending.promise;
+    owner.status({...status, initial_histories: [{feed_id: 'yt', history: observed}]});
+    assert.deepEqual(owner.getHistory(feed), observed);
+    release.resolve();
+    await saving;
+    assert.equal(owner.settingsMessage, 'History download started');
+    assert.deepEqual(owner.getHistory(feed), refreshed);
+  });
+
+for (const failure of [false, true])
+  test('late start preserves completed progress after settings ' + (failure ? 'failure' : 'success'), async () => {
+    const pending = deferred(),
+      release = deferred();
+    let started = false;
+    const {owner} = harness(false, async (path) => {
+      if (path.endsWith('/history')) {
+        started = true;
+        pending.resolve();
+        await release.promise;
+        return run('current', 3, 0);
+      }
+      if (started) return failure ? Response.json({}, {status: 503}) : run('current', 3);
+      return run('old', 1);
+    });
+    const feed = {id: 'yt'};
+    await owner.select('feed/yt');
+    const saving = owner.history(feed, 'start', '3');
+    await pending.promise;
+    const done = run('current', 3);
+    owner.status({...status, initial_histories: [{feed_id: 'yt', history: done}]});
+    assert.deepEqual(owner.getHistory(feed), done);
+    release.resolve();
+    await saving;
+    assert.equal(owner.settingsMessage, 'History download started');
+    assert.equal(owner.historyBusy('yt'), false);
+    assert.deepEqual(owner.getHistory(feed), done);
   });

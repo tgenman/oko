@@ -20,6 +20,8 @@ test(
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(origin + '/#token=' + token);
+    // Version negotiation is exercised in Node. Check the public bundle entry here.
+    assert.equal(await page.evaluate(async () => typeof (await import('/transport.js')).createReaderApi), 'function');
     await expect
       .poll(
         async () => {
@@ -47,6 +49,11 @@ test(
     const navigation = await api('reading-composition'),
       folder = navigation.folders.find((folder) => folder.title === 'Наука');
     await page.locator(`[data-folder="${folder!.id}"]`).click();
+    await expect(page.locator('#list-title')).toHaveText('Наука');
+    await expect(page.locator('#folder-viewed')).toBeVisible();
+    await page.locator('#list-menu-toggle').click();
+    await expect(page.locator('#compress,#digest-now')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(page.locator('#count-label')).toHaveText('2');
     for (const feed of [alpha, beta]) {
       await page.locator(`[data-feed="${feed!.id}"]`).click();
@@ -54,6 +61,9 @@ test(
       await expect(page.locator('#cards .card-source')).toHaveCount(0);
       await expect(page.locator('#cards button')).toHaveAttribute('aria-label', new RegExp(feed!.title));
     }
+    await page.locator('#list-menu-toggle').click();
+    await expect(page.locator('#compress,#digest-now')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await api('processors/codex', 'PUT', syntheticChoices);
     for (const feed of [alpha, beta]) await api('feeds/' + feed!.id, 'PATCH', {public_ai: true});
     await api('settings/oko/global', 'PATCH', {theses: true});

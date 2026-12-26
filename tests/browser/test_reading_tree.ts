@@ -1,11 +1,10 @@
-import {artifactPath} from './artifacts.ts';
-import {feedOptions} from './settings-actions.ts';
 import {test} from 'node:test';
 import {reader, material, expect} from './support.ts';
 
 test('reading tree selects a feed and collapses folders without changing reading', async () => {
   const r = await reader();
   try {
+    await r.page.clock.install();
     await r.start([material('one'), material('two', {feed_id: 'second'})]);
     await r.page.evaluate(() => {
       const t = readerTransport;
@@ -13,15 +12,59 @@ test('reading tree selects a feed and collapses folders without changing reading
         body: window.readerFixtures.cardPage([t.replies.get('/api/v3/cards')!.body!.items[0]]),
       });
     });
+    const all = '/api/v3/cards?sort=newest',
+      feed = all + '&feed=feed';
+    await r.page.evaluate(
+      ({all, feed}) => {
+        readerTransport.held.set(all, true);
+        readerTransport.held.set(feed, true);
+      },
+      {all, feed},
+    );
+    await r.page.clock.fastForward(1100);
+    await r.page.waitForFunction((url) => readerTransport.pending.has(url), all);
     await expect(r.page.locator('#folders [data-feed="feed"]')).toBeVisible();
     await r.page.locator('#folders [data-feed="feed"]').click();
+    await r.page.waitForFunction((url) => readerTransport.pending.has(url), feed);
+    await r.page.evaluate(
+      (url) => readerTransport.release(url, readerTransport.replies.get('/api/v3/cards')!.body),
+      all,
+    );
+    await r.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await r.page.evaluate((url) => readerTransport.release(url, readerTransport.replies.get(url)!.body), feed);
+    await expect(r.page.locator('#cards [data-card]')).toHaveCount(1, {timeout: 2000});
+    expect(
+      await r.page.evaluate(
+        () =>
+          readerTransport.requests.filter(
+            (q) => q.url.startsWith('/api/v3/cards?') && new URL(q.url, location.origin).searchParams.has('feed'),
+          ).length,
+      ),
+    ).toBe(1);
     await expect(r.page.locator('#cards button')).toHaveCount(1);
     await expect(r.page.locator('#folder-viewed')).toBeDisabled();
+    const toggle = r.page.locator('#read-feeds-toggle');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
     await r.page.locator('[data-collapse="f"]').click();
     await expect(r.page.locator('#folders [data-feed="feed"]')).toBeHidden();
     await expect(r.page.locator('#cards button')).toHaveCount(1);
     await r.page.reload();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(r.page.locator('[data-collapse="f"]')).toHaveAttribute('aria-expanded', 'false');
+    await r.page.locator('[data-collapse="f"]').click();
+    await r.page.locator('#all-folders').click();
+    await r.page.evaluate(() => {
+      readerTransport.replies.get('/api/v3/navigation')!.body!.folders[0].feeds[1].has_unviewed = false;
+    });
+    await toggle.click();
+    await expect(r.page.locator('[data-feed="second"]')).toHaveCount(0);
+    await r.page.evaluate(() => {
+      readerTransport.replies.get('/api/v3/navigation')!.body!.folders[0].feeds[1].has_unviewed = true;
+    });
+    await r.page.clock.fastForward(1100);
+    await expect(r.page.locator('[data-feed="second"]')).toBeVisible();
+    expect(r.errors).toEqual([]);
   } finally {
     await r.close();
   }
@@ -157,7 +200,6 @@ test('tree uses publication counts, alphabetical feeds and compact local icons',
       .locator('[data-feed="a"] .tree-title')
       .evaluate((n) => n.scrollHeight > n.clientHeight);
     expect(clipped).toBe(true);
-    await r.page.screenshot({path: artifactPath('feed-sidebar.png')});
     await r.page.locator('[data-feed="a"]').focus();
     await r.page.evaluate(() => {
       readerTransport.replies.get('/api/v3/navigation')!.body!.total = 46;
@@ -167,63 +209,6 @@ test('tree uses publication counts, alphabetical feeds and compact local icons',
     await expect(r.page.locator('[data-feed="a"]')).toBeFocused();
     await r.page.keyboard.press('Enter');
     await expect(r.page.locator('[data-feed="a"]')).toHaveAttribute('aria-pressed', 'true');
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
-test('completed feeds toggle persists and keeps a selected completed feed until selection changes', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('one'), material('two', {feed_id: 'second'})]);
-    await r.page.evaluate(() => {
-      const t = readerTransport;
-      const nav = t.replies.get('/api/v3/navigation')!.body!;
-      nav.folders[0].feeds[0].has_unviewed = true;
-      nav.folders.push({
-        id: 'read-folder',
-        title: 'Архив',
-        count: 0,
-        feeds: [window.readerFixtures.navigationFeed({id: 'read', title: 'Прочитанный', has_unviewed: false})],
-      });
-      nav.folders[0].feeds.push(window.readerFixtures.navigationFeed({id: 'hidden', title: 'Скрытые материалы'}));
-      t.replies.set('/api/v3/cards?sort=newest&feed=read', {body: window.readerFixtures.cardPage([])});
-      t.replies.set('/api/v3/cards?sort=newest&feed=feed', {
-        body: window.readerFixtures.cardPage([t.replies.get('/api/v3/cards')!.body!.items[0]]),
-      });
-    });
-    await expect(r.page.locator('[data-feed="hidden"]')).toBeVisible();
-    await expect(r.page.locator('[data-feed="read"]')).toHaveCount(0);
-    await expect(r.page.locator('[data-folder="read-folder"]')).toHaveCount(0);
-    const toggle = r.page.locator('#read-feeds-toggle');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await toggle.click();
-    await expect(r.page.locator('[data-feed="read"]')).toBeVisible();
-    await r.page.reload();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    // Set up the read fixture again after reload, which recreates synthetic responses.
-    await r.page.evaluate(() => {
-      const t = readerTransport;
-      const nav = t.replies.get('/api/v3/navigation')!.body!;
-      nav.folders[0].feeds.push(
-        window.readerFixtures.navigationFeed({id: 'read', title: 'Прочитанный', has_unviewed: false}),
-      );
-      t.replies.set('/api/v3/cards?sort=newest&feed=read', {body: window.readerFixtures.cardPage([])});
-    });
-    await r.page.locator('[data-feed="read"]').click();
-    await expect(r.page.locator('#list-title')).toHaveText('Прочитанный');
-    await toggle.click();
-    await expect(r.page.locator('[data-feed="read"]')).toBeVisible();
-    await expect(r.page.locator('[data-feed="read"]')).toHaveAttribute('aria-pressed', 'true');
-    await r.page.locator('#all-folders').click();
-    await expect(r.page.locator('[data-feed="read"]')).toHaveCount(0);
-    await r.page.evaluate(() => {
-      const body = readerTransport.replies.get('/api/v3/navigation')!.body!;
-      const entry = body.folders[0].feeds.find((f) => f.id === 'read');
-      if (entry) entry.has_unviewed = true;
-    });
-    await expect(r.page.locator('[data-feed="read"]')).toBeVisible();
     expect(r.errors).toEqual([]);
   } finally {
     await r.close();
@@ -273,7 +258,6 @@ test('feed avatars outside the viewport wait until the source is scrolled into v
         readerTransport.requests.some((r) => r.url === '/api/v3/feeds/feed-59/avatar/' + 'a'.repeat(64)),
       ),
     ).toBe(true);
-    await r.page.screenshot({path: artifactPath('feed-avatar-lazy-scroll.png')});
     expect(r.errors).toEqual([]);
   } finally {
     await r.close();

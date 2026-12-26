@@ -1,10 +1,8 @@
-import {openAdmin, openReading} from './admin-navigation';
+import {openReading} from './admin-navigation';
 import {test} from 'node:test';
-import {reader, material} from './support';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
 import {addSources} from './connections';
-import {artifactPath} from './artifacts';
 
 test(
   'feed context menu supports settings, nested folder move, read all and confirmed local deletion',
@@ -51,7 +49,6 @@ test(
       'aria-checked',
       'true',
     );
-    await page.screenshot({path: artifactPath('feed-context-menu-a-folders.png')});
     await page.getByRole('menuitemradio', {name: 'Personal', exact: true}).click();
     await expect
       .poll(async () => (await api('subscriptions')).feeds.find((f) => f.id === alpha.id)?.folder_id)
@@ -124,59 +121,4 @@ test('late feed completion cannot close a newer dialog or clear a sibling materi
   await expect(page.locator('#text')).toContainText('Открылась библиотека');
   await expect(page.locator('#feed-action-confirm')).toBeEnabled();
   await page.locator('#feed-action-cancel').click();
-});
-
-test('unknown feed completion disables the old confirmation and reopening requires a fresh preview', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('a')]);
-    await r.page.evaluate(() => {
-      const t = readerTransport;
-      t.replies.set('/api/v3/feeds/feed/completion/preview', {
-        body: {token: 'first', cards_count: 1, publications_count: 1},
-      });
-      t.held.set('/api/v3/feeds/feed/completion', true);
-    });
-    await r.page.locator('[data-feed="feed"]').click({button: 'right'});
-    await r.page.getByRole('menuitem', {name: 'Mark All as Read', exact: true}).click();
-    await expect(r.page.locator('#feed-action-confirm')).toBeEnabled();
-    await r.page.locator('#feed-action-confirm').click();
-    await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/feeds/feed/completion'));
-    await r.page.evaluate(() => {
-      const t = readerTransport,
-        path = '/api/v3/feeds/feed/completion';
-      t.pending.get(path)!(Promise.reject(new TypeError('Connection lost')));
-      t.pending.delete(path);
-      t.held.delete(path);
-    });
-    await expect(r.page.locator('#feed-action-dialog')).toContainText('Connection to Oko lost');
-    await expect(r.page.locator('#feed-action-confirm')).toBeDisabled();
-    expect(
-      await r.page.evaluate(
-        () => readerTransport.requests.filter((q) => q.url === '/api/v3/feeds/feed/completion').length,
-      ),
-    ).toBe(1);
-    await r.page.locator('#feed-action-cancel').click();
-    await openAdmin(r.page);
-    await r.page.locator('#status-toggle').click();
-    await expect(r.page.locator('.status-problem')).toHaveCount(0);
-    await r.page.keyboard.press('Escape');
-    await openReading(r.page);
-    await r.page.evaluate(() =>
-      readerTransport.replies.set('/api/v3/feeds/feed/completion/preview', {
-        body: {token: 'fresh', cards_count: 2, publications_count: 2},
-      }),
-    );
-    await r.page.locator('[data-feed="feed"]').click({button: 'right'});
-    await r.page.getByRole('menuitem', {name: 'Mark All as Read', exact: true}).click();
-    await expect(r.page.locator('#feed-completion-count')).toContainText('Items: 2');
-    await expect(r.page.locator('#feed-action-confirm')).toBeEnabled();
-    expect(
-      await r.page.evaluate(
-        () => readerTransport.requests.filter((q) => q.url === '/api/v3/feeds/feed/completion/preview').length,
-      ),
-    ).toBe(2);
-  } finally {
-    await r.close();
-  }
 });

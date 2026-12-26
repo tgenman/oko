@@ -134,7 +134,7 @@ test('releasing a hold does not activate the menu item under the finger', {timeo
   }
 });
 
-test('touch scroll on a card does not open a menu', {timeout: 30000}, async () => {
+test('a second touch and scrolling cancel a hold without opening a menu', {timeout: 30000}, async () => {
   const r = await reader();
   try {
     await r.page.setViewportSize({width: 390, height: 844});
@@ -143,27 +143,6 @@ test('touch scroll on a card does not open a menu', {timeout: 30000}, async () =
     await c.send('Emulation.setTouchEmulationEnabled', {enabled: true});
     const row = r.page.locator('[data-card="item-4"]'),
       box = (await row.boundingBox())!;
-    const x = Math.min(380, box.x + 80),
-      y = box.y + box.height / 2;
-    await c.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
-    for (let offset = 20; offset <= 200; offset += 20)
-      await c.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - offset}]});
-    await c.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
-    await expect.poll(() => r.page.locator('#card-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await expect(r.page.locator('#news-context-menu')).toHaveCount(0);
-  } finally {
-    await r.close();
-  }
-});
-
-test('a second touch cancels an unfinished hold', {timeout: 30000}, async () => {
-  const r = await reader();
-  try {
-    await r.page.setViewportSize({width: 390, height: 844});
-    await r.start([material('a')]);
-    const c = await r.page.context().newCDPSession(r.page);
-    await c.send('Emulation.setTouchEmulationEnabled', {enabled: true});
-    const box = (await r.page.locator('[data-card="a"]').boundingBox())!;
     const x = Math.min(380, box.x + 80),
       y = box.y + box.height / 2;
     await c.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y, id: 1}]});
@@ -177,6 +156,12 @@ test('a second touch cancels an unfinished hold', {timeout: 30000}, async () => 
     await r.page.waitForTimeout(700);
     await expect(r.page.locator('#news-context-menu')).toHaveCount(0);
     await c.send('Input.dispatchTouchEvent', {type: 'touchCancel', touchPoints: []});
+    await c.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+    for (let offset = 20; offset <= 200; offset += 20)
+      await c.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - offset}]});
+    await c.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await expect.poll(() => r.page.locator('#card-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(r.page.locator('#news-context-menu')).toHaveCount(0);
   } finally {
     await r.close();
   }

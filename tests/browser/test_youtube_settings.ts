@@ -1,14 +1,12 @@
 import {addSources} from './connections';
-import type {Browser} from 'playwright';
+import type {BrowserContext} from 'playwright';
 import type {ApiReply} from './fixture-types.ts';
-import {artifactPath} from './artifacts.ts';
 import {test} from 'node:test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {expect} from 'playwright/test';
-import {launchBrowser} from '../../scripts/browser-launch.mts';
-import {reader} from './support.ts';
+import {newContext} from './browser-context';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -25,7 +23,7 @@ test(
       ['-m', 'tests.support.youtube_browser_server', data],
       {cwd: root, stdio: ['ignore', 'pipe', 'pipe']},
     );
-    let browser: Browser | undefined,
+    let context: BrowserContext | undefined,
       stderr = '';
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
@@ -34,7 +32,7 @@ test(
     exit.catch(() => {});
     const abort = () => {
       child.kill('SIGTERM');
-      void browser?.close().catch(() => {});
+      void context?.close().catch(() => {});
     };
     t.signal.addEventListener('abort', abort, {once: true});
     try {
@@ -80,11 +78,9 @@ test(
         )
         .toBe(200);
       await api('settings/oko/global', 'PATCH', {theses: false});
-      browser = await launchBrowser();
-      const page = await browser.newPage(),
+      context = await newContext();
+      const page = await context.newPage(),
         errors: string[] = [];
-      page.setDefaultTimeout(5000);
-      page.setDefaultNavigationTimeout(10000);
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(origin + '/#token=' + token);
       await page.locator('#settings-open').click();
@@ -158,13 +154,11 @@ test(
       await expect(page.locator('#youtube-pause')).toContainText('Next attempt no earlier than');
       assert.ok(!JSON.stringify(await api('diagnostics')).includes('fixture-password'));
       await expect(page.locator('#youtube-short-status')).toHaveText('Paused');
-      await page.setViewportSize({width: 1200, height: 940});
-      await page.screenshot({path: artifactPath('youtube-desktop.png')});
       assert.deepEqual(errors, []);
     } finally {
       t.signal.removeEventListener('abort', abort);
       try {
-        if (browser) await browser.close();
+        await context?.close();
       } finally {
         if (child.exitCode === null && child.signalCode === null) {
           child.kill('SIGTERM');
