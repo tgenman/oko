@@ -1,6 +1,6 @@
 # Обновление фида и папки
 
-Согласованная спецификация: [.scratch/refresh-context-prototype/spec.md](../../.scratch/refresh-context-prototype/spec.md). Задача: https://github.com/tgenman/oko/issues/48.
+Задача: https://github.com/tgenman/oko/issues/48.
 
 Команда collect принимает all, feed или folder. ReaderApplication проверяет цель и разрешение работы под action lock Execution; JobControl ставит новое и незавершённое в очередь и повторяет ошибки фильтрации и тезисов. Готовые актуальные результаты сохраняются. Автоматический интервал не сдвигается ручной командой.
 

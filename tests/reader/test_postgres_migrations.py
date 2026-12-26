@@ -156,41 +156,6 @@ def test_current_schema_has_no_legacy_publication_views(connections):
         )
 
 
-def test_content_inventory_reports_counts_without_publication_text(connections):
-    from pathlib import Path
-
-    audit = (Path(__file__).parents[2] / 'scripts/audit-publication-content.sql').read_text()
-    quote = dict(text='Sensitive fixture', author='Fixture', source_url=None)
-    with connections() as db:
-        db.execute('CREATE TABLE publications (platform text, content text, viewed integer, title text)')
-        values = [
-            ('telegram', '{broken', 0),
-            ('telegram', json.dumps({'blocks': [], 'extra': {'_reader': {'reply_preview': quote}}}), 0),
-            (
-                'telegram',
-                json.dumps(
-                    {
-                        'blocks': [dict(type='quote', **dict(quote, text='Other'))],
-                        'extra': {'_reader': {'reply_preview': quote}},
-                    }
-                ),
-                0,
-            ),
-            ('telegram', '{}', 1),
-            ('telegram', json.dumps({'blocks': {}, 'extra': {'_reader': {'reply_preview': quote}}}), 0),
-            ('telegram', 'null', 0),
-        ]
-        for row in values:
-            db.execute('INSERT INTO publications (platform,content,viewed) VALUES (%s,%s,%s)', row)
-        db.execute(
-            'INSERT INTO publications VALUES (%s,%s,%s,%s)',
-            ('rss', json.dumps({'blocks': [], 'extra': {'_reader': {'title': 'Display'}}}), 0, 'Stored'),
-        )
-        result = db.execute(audit).fetchone()
-        assert result[:8] == (7, 1, 1, 2, 1, 1, 1, 0)
-        assert all(not isinstance(value, str) for value in result)
-
-
 def test_old_incomplete_ledger_is_not_adopted(connections):
     from oko.storage.postgres_schema import MIGRATIONS
 

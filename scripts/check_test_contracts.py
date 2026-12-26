@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Check test Codex overrides against the production protocol without importing tests."""
 
-import argparse
 import ast
 import inspect
 import os
 from pathlib import Path
 import subprocess
 import sys
-from task_changes import read_file
 
 
 def signature(node):
@@ -38,7 +36,7 @@ def check(sources):
     trees = {name: ast.parse(content, filename=name) for name, content in sources.items()}
     protocol = trees.get('oko/processing/codex.py')
     if protocol is None:
-        return []  # Small standalone hook-test repos do not contain this product.
+        raise OSError('Missing Codex contract')
     node = next(n for n in ast.walk(protocol) if isinstance(n, ast.ClassDef) and n.name == 'CodexClient')
     contracts = {n.name: signature(n) for n in node.body if isinstance(n, ast.AsyncFunctionDef)}
     failures = []
@@ -116,25 +114,18 @@ def check(sources):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--staged', action='store_true')
-    args = parser.parse_args()
     try:
         root = Path(subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip())
-        command = ['git', 'ls-files', '-z'] if args.staged else ['git', 'ls-files', '-co', '--exclude-standard', '-z']
+        command = ['git', 'ls-files', '-co', '--exclude-standard', '-z', '--', 'oko/processing/codex.py', 'tests/*.py']
         files = subprocess.check_output(command, cwd=root).split(b'\0')
         sources = {}
         for raw in set(files) - {b''}:
             name = os.fsdecode(raw)
-            if name == 'oko/processing/codex.py' or name.startswith('tests/') and name.endswith('.py'):
-                if args.staged:
-                    sources[name] = subprocess.check_output(['git', 'show', ':' + name], cwd=root).decode()
-                else:
-                    value = read_file(root, name)
-                    if value is not None:
-                        if value[0] != 'file':
-                            raise OSError('Contract source must be a regular Git file: ' + name)
-                        sources[name] = value[2].decode()
+            path = root / name
+            if path.resolve() != path or (path.exists() and not path.is_file()):
+                raise OSError('Contract source must be a regular Git file: ' + name)
+            if path.is_file():
+                sources[name] = path.read_text(encoding='utf8')
         failures = check(sources)
         for failure in failures:
             print(failure, file=sys.stderr)

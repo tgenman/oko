@@ -51,8 +51,8 @@ Subsequent migrations are ordered and immutable. The ledger verifies versions,
 names and SHA-256 checksums. Pending changes commit as one transaction.
 Migration 133 derives current reader problems from jobs and other live facts.
 It transfers known start times to `jobs.problem_since` and `youtube_access.blocked_since`,
-then drops `reader_problems` and its bookkeeping. The legacy audit runs against the
-current schema. To roll back across this migration, restore the pre-migration backup.
+then drops `reader_problems` and its bookkeeping. To roll back across this migration, restore the
+pre-migration backup.
 
 Schemas and backups created before the baseline are not supported.
 

@@ -102,17 +102,16 @@ Browser tests use Playwright with temporary data and synthetic integrations. See
 | [Architecture overview](docs/architecture/README.md) | Components, ownership, lifecycle, and design invariants |
 | [HTTP API](api/README.md) | OpenAPI contract, code generation, and API rules |
 | [Source checkout](docs/development/package.md) | Frontend delivery and local launch |
-| [Docker and PostgreSQL](docs/development/docker.md) | Cloud releases, backup, rollback, and local development |
+| [Deploy](docs/development/cloud-deploy.md) and [backup](docs/development/cloud-backup.md) | Cloud releases, backup and rollback |
 | [Domain glossary](GLOSSARY.md) | Canonical product terms |
-| [Verification reports](docs/verification/) | Checks performed for specific changes and integration limits |
 
-The deeper design documents, glossary, and operational runbooks are currently in Russian. The [previous README](docs/README.previous.ru.md) is retained as historical reference, including detailed integration notes; it is not the current setup guide.
+The deeper design documents, glossary, and operational runbooks are currently in Russian.
 
 ## Project status and limitations
 
 Oko is under active development. RSS extraction is heuristic and does not execute page JavaScript. Telegram collection depends on publicly available web pages. YouTube collection saves metadata, previews, and available captions, **not full video or audio**. Oko does not transcribe audio or video.
 
-Real integrations have had bounded acceptance checks, documented in the verification reports. Those checks do not guarantee source availability or model quality for every subscription. The working release runs in the cloud; see the deployment and backup runbooks for its operating requirements.
+Source availability and model quality vary by subscription. The working release runs in the cloud.
 
 ## Contributing
 

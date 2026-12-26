@@ -40,7 +40,7 @@ files = ["oko"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-extend-include = ["scripts/check", "scripts/check-report", "scripts/check-staged", "scripts/ci-status", "scripts/oko-access", "scripts/oko-release", "scripts/prepare-integration", "scripts/prepare-worktree", "scripts/update-checkout", "scripts/update-working-oko"]
+extend-include = ["scripts/check", "scripts/check-report", "scripts/ci-status", "scripts/oko-access", "scripts/prepare-worktree"]
 extend-exclude = ["oko/reader/generated", "docs", ".scratch"]
 
 [tool.ruff.format]

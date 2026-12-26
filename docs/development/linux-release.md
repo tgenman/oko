@@ -1,7 +1,6 @@
 # Linux release and private Codex helper
 
-The cloud reader image targets `linux/amd64`; the local Mac installation keeps
-its existing Compose/release path. PostgreSQL configuration is documented in
+The cloud reader image targets `linux/amd64`. PostgreSQL configuration is documented in
 [PostgreSQL storage](postgresql.md).
 
 ## Publish a checked image

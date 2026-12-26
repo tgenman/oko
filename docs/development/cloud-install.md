@@ -2,7 +2,7 @@
 
 The production target is the separately provisioned `oko-prod-fra1` VM,
 Ubuntu 24.04, amd64, 2 vCPU / 4 GB RAM / 80 GB disk. Its domain is
-`oko.observer`. The Mac installation and VPN server are independent.
+`oko.observer`.
 
 ## Installed components
 
@@ -78,8 +78,8 @@ Install pulls and verifies the manifest's image before database changes, creates
 separate SQL roles, applies migrations, disables work in the initially empty
 library and starts the services. It refuses a second installation and refuses
 to regenerate missing credentials for an existing PostgreSQL data directory.
-Create reader credentials through `scripts/oko-access`; do not import personal
-sources as part of the first installation.
+Create reader credentials with the [password commands](password-login.md).
+Use synthetic sources for the first checks.
 
 ## Native HTTPS and renewal
 

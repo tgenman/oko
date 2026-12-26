@@ -1,6 +1,6 @@
 # Единый пайплайн последнего состояния Publication
 
-> Око сохраняет публикации при просмотре и удалении фида. См. [спецификацию](../../.scratch/publication-model-alignment/spec.md#9-просмотр-и-удаление-фида).
+> Око сохраняет публикации при просмотре и удалении фида. См. [правила просмотра](../human/publication.md#просмотр-и-повторный-сбор).
 
 Один процесс Python запускает три независимых крона: CollectionWorker (сбор и
 медиа), FilterWorker и SummaryWorker. Они ведут попытки и управляют адаптерами. Воркеры
@@ -27,7 +27,7 @@ YouTube хранится в блоке `text` с ролью `description`, об�
 discovered_at, content, media_ids, filtered_content, summarized_content,
 processing_metadata, status, feed_id, viewed. JSON по умолчанию `{}`, список медиа `[]`, заголовок
 без названия `''`; неизвестная published_at — NULL. Время — UTC Unix timestamp.
-Новые ID — UUID. Старые сохраняются и входят в отчёт переноса.
+Новые ID — UUID. Существующие публикации сохраняют свои ID.
 Уникальность публикации задаёт `(platform, external_id)`. Ключи задаёт адаптер.
 
 `feeds` хранит Feed и существующие настройки читателя. Поля источника: platform,
@@ -119,6 +119,3 @@ PostgreSQL — единственная поддерживаемая база О
 MediaReference, а каждый файл передаётся отдельным потоком. Читатель получает
 связанные статьи через publication_links. Неизвестные дополнительные ключи
 приватных метаданных source_manifest не исполняются.
-
-Описание прежнего переноса сохранено в [историческом выпуске](https://github.com/tgenman/oko/blob/42fb38afdbd6fcfa264e66988a4198fd0640545b/docs/architecture/latest-publication.md#запуск-и-перенос),
-а его результаты — в [отчёте #98](../verification/publication-pipeline-98.md).

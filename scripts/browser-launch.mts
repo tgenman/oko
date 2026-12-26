@@ -1,4 +1,3 @@
-// Browser executable selection shared by tests and one-off prototype snapshots.
 import {existsSync} from 'node:fs';
 import {chromium, type LaunchOptions} from 'playwright';
 export function browserLaunchOptions(): LaunchOptions {

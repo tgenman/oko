@@ -1,8 +1,6 @@
 # Architecture
 
-Oko is a local reading application with a React frontend and a Python backend. One backend serves the built interface, HTTP API, and saved media. PostgreSQL stores publication content and durable state; media bytes live in files. Node.js is a build-time dependency.
-
-This overview describes the current three-worker pipeline. Detailed documents retain explicitly labeled proposals and historical reports; those are not evidence that a proposal has shipped.
+The Python backend serves the React reader, HTTP API, and saved media. PostgreSQL stores publication content and durable state; media bytes live in files. Node.js is a build-time dependency.
 
 ## System map
 
@@ -118,15 +116,15 @@ Folder completion uses the server's full composition, including hidden and not-y
 | Default checkout | Explicit lifetime; collection and processing continue with no browser tabs |
 | `--persistent` | Explicit lifetime with remembered browser sign-in; available without open tabs |
 | `--api-only` | Explicit lifetime without the web reader |
-| Managed Docker release | Persistent reader container and separate host Codex process on macOS |
+| Managed Docker release | Linux reader container and separate host Codex service |
 
 Enabled/disabled work is separate from server lifetime. Switching Oko off stops collection and processing while saved material remains readable in persistent mode.
 
 Python validates frontend assets and contract freshness before starting application work. Vite builds immutable asset generations; older chunks remain available to open tabs during watch rebuilds. The OpenAPI specification generates Python DTOs and the TypeScript SDK. `/docs` and `/openapi.json` expose API documentation; Swagger does not create a reader lease.
 
-PostgreSQL is the only supported Oko database. Apply schema migrations separately; the reader verifies the schema at startup. The current release does not provide an import from old SQLite libraries. See [PostgreSQL setup](../development/postgresql.md), [checkout delivery](../development/package.md), [cloud deployment](../development/cloud-deploy.md), and [backup](../development/cloud-backup.md). Earlier migration and pipeline-switch procedures are historical records, not current runbooks.
+PostgreSQL is the only supported Oko database. Apply schema migrations separately; the reader verifies the schema at startup. The current release does not provide an import from old SQLite libraries. See [PostgreSQL setup](../development/postgresql.md), [checkout delivery](../development/package.md), [cloud deployment](../development/cloud-deploy.md), and [backup](../development/cloud-backup.md).
 
-## Verification and detailed documents
+## Tests and detailed documents
 
 Behavioral tests use the existing reader HTTP interface, temporary PostgreSQL/files, and synthetic sources/models. Playwright exercises the real browser. Worker startup, cancellation, late responses, deletion, and restart recovery require scenario checks. Live integrations provide separate, bounded evidence rather than guarantees of upstream availability.
 
@@ -143,5 +141,4 @@ The deeper documents are currently in Russian:
 | Card pagination, visible updates, and viewing selected IDs | [Cards HTTP contract](cards-http-design.md) |
 | Cards, hidden material, and folder completion | [Reading composition](reading-composition.md) |
 | React, generated clients, and asset delivery | [Frontend/backend](frontend-backend.md) |
-| Actual checks and integration limits | [Verification reports](../verification/) |
 | Browser prerequisites and checks | [Browser setup](../../tests/browser/README.md) |
