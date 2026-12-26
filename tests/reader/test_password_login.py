@@ -3,10 +3,10 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 from fastapi.responses import StreamingResponse
+from fastapi.testclient import TestClient
 
-from oko.reader.password_auth import PasswordAccess, MAX_AGE, user_record
+from oko.reader.password_auth import MAX_AGE, PasswordAccess, user_record
 from tests.support.app import create_app
 
 PASSWORD = 'synthetic-password'
@@ -132,18 +132,31 @@ def test_https_origin_and_forwarded_headers_do_not_grant_access(tmp_path, creden
         assert client.post('/login', data={'username': 'alice', 'password': PASSWORD}).status_code == 403
 
 
-def test_rate_limit_includes_different_logins_and_survives_restart(tmp_path, credentials):
-    app = setup(tmp_path, credentials)
+def test_rate_limit_includes_different_logins_and_survives_restart(tmp_path, credentials, monkeypatch):
+    # Repeated unknown users share the dummy salt. Keep real password verification.
+    from functools import lru_cache
+
+    from oko.reader import password_auth
+
+    monkeypatch.setattr(password_auth, 'password_hash', lru_cache(maxsize=2)(password_auth.password_hash))
+    now = [100.0]
+    app = setup(tmp_path, credentials, wall_clock=lambda: now[0])
     with TestClient(app) as client:
         for n in range(30):
             response = client.post(
-                '/login', data={'username': f'unknown{n}', 'password': 'wrong'}, headers={'Origin': 'http://testserver'}
+                '/login',
+                data={'username': f'unknown{n}'.ljust(64, 'x'), 'password': 'wrong'},
+                headers={'Origin': 'http://testserver'},
             )
             assert response.status_code == 401
             assert 'Неверный логин или пароль' in response.text
         assert login(client).status_code == 429
-    with TestClient(create_app(tmp_path, persistent=True)) as restarted:
+    with TestClient(create_app(tmp_path, persistent=True, wall_clock=lambda: now[0])) as restarted:
         assert login(restarted).status_code == 429
+        now[0] += 61
+        # Successful logins do not consume the five-failure allowance for one user.
+        for _ in range(7):
+            assert login(restarted).status_code == 303
 
 
 def test_expiry_disable_and_corruption_fail_closed(tmp_path, credentials):

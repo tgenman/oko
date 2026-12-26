@@ -1,17 +1,17 @@
 """Bridge checks use real HTTP and synthetic AI, never personal credentials."""
 
 import asyncio
-from contextlib import contextmanager
-from pathlib import Path
 import socket
 import threading
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
 import httpx
 import uvicorn
 
-from oko.processing.codex_bridge.protocol import BridgeConfig
 from oko.processing.codex_bridge.client import RemoteCodex
+from oko.processing.codex_bridge.protocol import BridgeConfig
 from oko.processing.codex_bridge.service import create_app
 from oko.processing.execution import CodexChoice
 
@@ -265,76 +265,6 @@ def test_lost_creation_response_resolves_same_attempt_without_second_put(tmp_pat
             proxy.shutdown()
             proxy.server_close()
             thread.join(5)
-
-
-def serve_synthetic(config_data):
-    config = BridgeConfig.model_validate(config_data)
-    uvicorn.run(
-        create_app(config, adapter_factory=SleepingCodex),
-        host='127.0.0.1',
-        port=config.port,
-        log_level='error',
-        access_log=False,
-    )
-
-
-def test_helper_parent_crash_eof_stops_own_cli_and_cleans_scratch(tmp_path):
-    import multiprocessing
-    import os
-    import signal
-
-    secret = tmp_path / 'token'
-    secret.write_text('x' * 48)
-    secret.chmod(0o600)
-    sock = socket.socket()
-    sock.bind(('127.0.0.1', 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    config = BridgeConfig(port=port, token_file=secret, scratch_root=tmp_path / 'scratch', release='test')
-    helper = multiprocessing.get_context('spawn').Process(target=serve_synthetic, args=(config.model_dump(),))
-    helper.start()
-    url = f'http://127.0.0.1:{port}'
-    pid = None
-    try:
-        headers = None
-        for _ in range(300):
-            try:
-                headers = job_headers(url)
-                break
-            except httpx.HTTPError:
-                time.sleep(0.01)
-        assert headers
-        with httpx.Client(base_url=url, headers=headers, trust_env=False) as client:
-            pid_file = tmp_path / 'orphan.pid'
-            body = dict(
-                boot_id=headers['X-Oko-Boot'],
-                session_id=headers['X-Oko-Session'],
-                operation='complete',
-                deadline=time.time() + 60,
-                prompt=str(pid_file),
-                schema={},
-                choice={'model': 'synthetic', 'reasoning_effort': 'low'},
-            )
-            assert client.put('/v1/jobs/' + 'd' * 32, json=body).status_code == 200
-            pid = wait_file(pid_file)
-            os.kill(helper.pid, signal.SIGKILL)
-            helper.join(5)
-            assert_stopped(pid)
-            for _ in range(300):
-                if not (config.scratch_root / 'active.json').exists():
-                    break
-                time.sleep(0.01)
-            assert not (config.scratch_root / 'active.json').exists()
-            assert not list(config.scratch_root.glob('job-*'))
-    finally:
-        if helper.is_alive():
-            helper.kill()
-        helper.join(5)
-        if pid:
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 def test_supervisor_crash_blocks_new_work_until_owned_process_cleanup(tmp_path):

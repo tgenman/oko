@@ -1,27 +1,24 @@
-"""Public web collection through the reader, without any Telegram configuration."""
-
-from tests.support.publications import body_text, collected, reasons
-from tests.support.telegram import configure_fast_web
-import time
-
 import httpx
 import pytest
 
 from tests.support.app import create_app
-from tests.support.telegram import settled
+from tests.support.publications import body_text, collected, reasons
+from tests.support.telegram import configure_fast_web, settled
+from tests.support.telegram_web import page
 from tests.support.v3 import TestClient
 
 
-from tests.support.telegram_web import page
-
-
-def test_web_connect_collects_text_and_links(tmp_path):
+def test_telegram_links_stay_external_and_local_media_follow_feed_access(tmp_path):
     requests = []
+    photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/photo.jpg?signature=first\')"></a>'
 
-    def response(request):
-        requests.append(str(request.url))
+    async def response(request):
+        requests.append((str(request.url), request.headers.get('authorization'), request.headers.get('cookie')))
+        if request.url.host == 'cdn.example':
+            return httpx.Response(200, content=b'fixture-photo', headers={'content-type': 'image/jpeg'})
         return httpx.Response(
-            200, text=page([(11, 'Hello<br>World <a href="https://example.org/article?a=1&amp;b=2">article</a>')])
+            200,
+            text=page([(11, 'Hello<br>World <a href="https://example.org/article?a=1&amp;b=2">article</a>' + photo)]),
         )
 
     with TestClient(
@@ -31,30 +28,10 @@ def test_web_connect_collects_text_and_links(tmp_path):
         configure_fast_web(client)
         connected = client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
         assert connected.status_code == 200, connected.text
-        cards = settled(client)
-        material = client.get('/api/v3/publication/' + cards[0]['id']).json()
+        card = settled(client)[0]
+        material = client.get('/api/v3/publication/' + card['id']).json()
+        assert all(url.startswith(('https://t.me/', 'https://cdn.example/')) for url, _, _ in requests)
         assert body_text(material) == 'Hello\nWorld [article](https://example.org/article?a=1&b=2)'
-        assert collected(material)
-        assert all(url.startswith('https://t.me/') for url in requests)
-
-
-def test_web_media_is_downloaded_locally_with_no_reader_credentials(tmp_path):
-    requests = []
-    photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/photo.jpg?signature=first\')"></a>'
-
-    async def response(request):
-        requests.append((str(request.url), request.headers.get('authorization'), request.headers.get('cookie')))
-        if request.url.host == 'cdn.example':
-            return httpx.Response(200, content=b'fixture-photo', headers={'content-type': 'image/jpeg'})
-        return httpx.Response(200, text=page([(11, 'Photo' + photo)]))
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
-        material = client.get('/api/v3/publication/' + settled(client)[0]['id']).json()
         assert collected(material)
         assert len([media for media in material['media'] if media['url'] is not None]) == 1
         attachment = [media for media in material['media'] if media['url'] is not None][0]
@@ -62,6 +39,11 @@ def test_web_media_is_downloaded_locally_with_no_reader_credentials(tmp_path):
         assert client.get(attachment['url']).content == b'fixture-photo'
         assert any(url.startswith('https://cdn.example/') for url, _, _ in requests)
         assert all(auth is None and cookie is None for _, auth, cookie in requests)
+        url = attachment['url']
+        assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
+        assert client.get(url).content == b'fixture-photo'
+        assert client.delete('/api/v3/feeds/' + connected.json()['feed_id']).status_code == 200
+        assert client.get(url).status_code == 404
     assert not list((tmp_path / 'staging').rglob('incoming-*'))
 
 
@@ -99,8 +81,10 @@ def test_media_redirect_cannot_reach_a_local_service(tmp_path):
 
 
 def test_dns_private_answer_is_rejected_before_connecting(tmp_path, monkeypatch):
-    import httpcore
     import socket
+
+    import httpcore
+
     from oko.collection.telegram.media import PublicTransport
 
     connections = []
@@ -171,6 +155,7 @@ def test_malformed_web_record_does_not_discard_valid_neighbor_and_is_diagnosed(t
 def test_web_parsing_does_not_hold_up_an_unrelated_async_callback(monkeypatch):
     import asyncio
     import threading
+
     from oko.collection.telegram import web
 
     async def check():
@@ -198,3 +183,70 @@ def test_web_parsing_does_not_hold_up_an_unrelated_async_callback(monkeypatch):
         assert len(result.posts) == 1
 
     asyncio.run(check())
+
+
+def quote(publication):
+    return next(block for block in publication['content']['blocks'] if block['type'] == 'quote')
+
+
+@pytest.mark.parametrize('href', ['/fixture/10', '10', 'https://t.me/fixture/10'])
+def test_reply_is_separate_from_own_text_and_survives_restart(tmp_path, href):
+    reply = """<a class="tgme_widget_message_reply" href="/fixture/10">
+<div class="tgme_widget_message_author"><span class="tgme_widget_message_author_name">Reply author</span></div>
+<div class="tgme_widget_message_text js-message_reply_text">Quoted<br> context <img alt="🙂"> …</div></a>"""
+
+    async def response(request):
+        return httpx.Response(
+            200,
+            text=page(
+                [
+                    (
+                        11,
+                        reply.replace('href="/fixture/10"', 'href="' + href + '"')
+                        + 'Own first line<br><br>Own paragraph',
+                    )
+                ]
+            ),
+        )
+
+    options = dict(token='test', api_only=True, rss_transport=httpx.MockTransport(response))
+    headers = {'Authorization': 'Bearer test'}
+    with TestClient(create_app(tmp_path, **options), headers=headers) as client:
+        configure_fast_web(client)
+        assert (
+            client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox')).status_code
+            == 200
+        )
+        card = settled(client)[0]
+        assert card['title'] == 'Own first line'
+        material = client.get('/api/v3/publication/' + card['id']).json()
+        assert (
+            '\n\n'.join(b['text'] for b in material['content']['blocks'] if b['type'] == 'text' and b['role'] == 'body')
+            == 'Own first line\n\nOwn paragraph'
+        )
+        assert quote(material) == dict(
+            type='quote', author='Reply author', text='Quoted context 🙂 …', source_url='https://t.me/fixture/10'
+        )
+        frame = client.get('/api/v3/publication/' + card['id']).json()
+        entity = frame
+        assert quote(entity) == quote(material)
+        assert entity['title'] == card['title']
+        assert material['status'] == 'ready'
+    import json
+
+    from tests.support.storage import database
+
+    with database(tmp_path) as db:
+        row = db.execute('SELECT content FROM publications WHERE id=%s', (card['id'],)).fetchone()
+        content = row[0]
+        assert '_reader' not in content['extra']
+        content['extra']['_reader'] = {'reply_preview': dict(quote(material), text='Legacy displayed context')}
+        db.execute('UPDATE publications SET content=%s WHERE id=%s', (json.dumps(content), card['id']))
+    with TestClient(create_app(tmp_path, **options), headers=headers) as client:
+        configure_fast_web(client)
+        saved = client.get('/api/v3/publication/' + card['id']).json()
+        assert quote(saved) == quote(material)
+    with database(tmp_path) as db:
+        content = db.execute('SELECT content FROM publications WHERE id=%s', (card['id'],)).fetchone()[0]
+        assert 'manifest' not in content['extra']['telegram']
+        assert content['extra']['_reader']['reply_preview']['text'] == 'Legacy displayed context'

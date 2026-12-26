@@ -6,18 +6,27 @@ from io import BytesIO
 import httpx
 import pytest
 
-from oko.collection.adapters import AdapterException, AdapterErrorKind, Platform
+from oko.collection.adapters import AdapterErrorKind, AdapterException, Platform
 from oko.collection.web_adapter import WebAdapter, reference
 
 
 def test_web_keeps_real_links_and_separate_media_without_following_links():
+    current = ['image']
     calls = []
 
     def respond(request):
         calls.append(str(request.url))
+        if request.url.path.endswith('.png'):
+            return httpx.Response(
+                200,
+                content=b'image',
+                headers={'content-type': 'image/png', 'content-disposition': 'attachment; filename=original.png'},
+            )
         return httpx.Response(
             200,
-            text='<title>Title</title><nav>Ignore menu</nav><article><p>Before <a href="/other?q=1">link</a></p><img src="/image.png"><p>After</p></article>',
+            text='<title>Title</title><nav>Ignore menu</nav><article><p>Before <a href="/other?q=1">link</a></p><img src="/'
+            + current[0]
+            + '.png" ><p>After</p></article>',
         )
 
     adapter = WebAdapter(httpx.MockTransport(respond))
@@ -33,6 +42,15 @@ def test_web_keeps_real_links_and_separate_media_without_following_links():
     assert blocks[1]['ref'] == {'$media': value.media[0].key}
     assert value.media[0].locator == 'https://web.example/image.png'
     assert calls == ['https://web.example/post?q=1']
+    output = BytesIO()
+    actual = asyncio.run(adapter.download_media(ref, value.media[0], output))
+    assert output.getvalue() == b'image' and actual.size_bytes == 5
+    assert actual.mime_type == 'image/png' and actual.name == 'original.png'
+    current[0] = 'b'
+    again = BytesIO()
+    asyncio.run(adapter.download_media(ref, value.media[0], again))
+    assert again.getvalue() == b'image'
+    assert calls == ['https://web.example/post?q=1', 'https://web.example/image.png', 'https://web.example/image.png']
 
 
 def test_telegraph_is_feedless_and_its_links_do_not_start_another_fetch():
@@ -61,42 +79,12 @@ def test_telegraph_is_feedless_and_its_links_do_not_start_another_fetch():
     assert 'https://telegra.ph/Other' in value.content['blocks'][0]['text']
 
 
-def test_web_media_stream_uses_saved_locator_without_refetching_article():
-    current = ['a']
-    calls = []
-
-    def respond(request):
-        calls.append(request.url.path)
-        if request.url.path.endswith('.png'):
-            return httpx.Response(
-                200,
-                content=b'image',
-                headers={'content-type': 'image/png', 'content-disposition': 'attachment; filename=original.png'},
-            )
-        return httpx.Response(200, text='<article><p>Text</p><img src="/' + current[0] + '.png"></article>')
-
-    adapter = WebAdapter(httpx.MockTransport(respond))
-    ref = reference('https://web.example/post')
-    value = asyncio.run(adapter.fetch(ref))
-    output = BytesIO()
-    actual = asyncio.run(adapter.download_media(ref, value.media[0], output))
-    assert output.getvalue() == b'image' and actual.size_bytes == 5
-    assert actual.mime_type == 'image/png' and actual.name == 'original.png'
-    current[0] = 'b'
-    again = BytesIO()
-    asyncio.run(adapter.download_media(ref, value.media[0], again))
-    assert again.getvalue() == b'image'
-    assert calls == ['/post', '/a.png', '/a.png']
-
-
-def test_web_missing_article_has_a_typed_unavailable_error():
+def test_web_distinguishes_missing_article_from_rate_limit():
     adapter = WebAdapter(httpx.MockTransport(lambda _: httpx.Response(404)))
     with pytest.raises(AdapterException) as caught:
         asyncio.run(adapter.fetch(reference('https://web.example/missing')))
     assert caught.value.issue.kind == AdapterErrorKind.unavailable
 
-
-def test_web_failure_describes_article_and_keeps_source_wait_metadata():
     adapter = WebAdapter(httpx.MockTransport(lambda _: httpx.Response(429, headers={'retry-after': '120'})))
     with pytest.raises(AdapterException) as caught:
         asyncio.run(adapter.fetch(reference('https://web.example/limited')))

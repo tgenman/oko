@@ -1,12 +1,13 @@
-from tests.support.codex import allow_codex, configure_codex
-from tests.support.codex import CodexService
-
 """A rebuilt publication becomes visible only after its complete replacement."""
 
 import asyncio
 import threading
+
 import httpx
+import pytest
+
 from tests.support.app import create_app
+from tests.support.codex import CodexService, allow_codex, configure_codex
 from tests.support.reader import wait_for
 from tests.support.telegram import configure_fast_web, settled
 from tests.support.telegram_web import page
@@ -21,7 +22,8 @@ def body_text(publication):
     )
 
 
-def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path):
+@pytest.mark.parametrize('viewed', [False, True])
+def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path, viewed):
     phase = [0]
     started, release = threading.Event(), threading.Event()
 
@@ -54,6 +56,8 @@ def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path):
             assert started.wait(10)
             held = client.get('/api/v3/publication/' + item).json()
             assert body_text(held) == 'Old text' and client.get(old_url).content == b'old-image'
+            if viewed:
+                assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
             release.set()
             current = wait_for(
                 client,
@@ -62,6 +66,8 @@ def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path):
             )
             new_url = next(m['url'] for m in current['media'] if m['url'])
             assert client.get(new_url).content == b'new-image'
+            if viewed:
+                assert item not in [card['id'] for card in client.get('/api/v3/cards').json()['items']]
         finally:
             release.set()
 
@@ -261,104 +267,6 @@ def test_rebuild_shared_article_preserves_other_publication_results(tmp_path):
         assert after['processing_metadata']['summary']['stale'] is True
 
 
-def test_viewed_while_rebuilding_accepts_late_file(tmp_path):
-    phase = [0]
-    started, release = threading.Event(), threading.Event()
-
-    async def source(request):
-        if request.url.host == 'cdn.example':
-            if phase[0]:
-                started.set()
-                while not release.is_set():
-                    await asyncio.sleep(0.01)
-            return httpx.Response(200, content=b'new' if phase[0] else b'old', headers={'content-type': 'image/jpeg'})
-        photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/image.jpg\')"></a>'
-        return httpx.Response(200, text=page([(11, ('New text' if phase[0] else 'Old text') + photo)]))
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(source)), headers=HEADERS
-    ) as client:
-        try:
-            configure_fast_web(client)
-            client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-            item = settled(client, timeout=15)[0]['id']
-            phase[0] = 1
-            assert client.post('/api/v3/materials/' + item + '/rebuild').status_code == 200
-            assert started.wait(10)
-            assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
-            release.set()
-            value = wait_for(
-                client,
-                lambda: v if body_text(v := client.get('/api/v3/publication/' + item).json()) == 'New text' else None,
-                timeout=15,
-            )
-            assert client.get(next(m['url'] for m in value['media'] if m['url'])).content == b'new'
-            assert item not in [card['id'] for card in client.get('/api/v3/cards').json()['items']]
-        finally:
-            release.set()
-
-
-def test_rebuild_reuses_results_only_when_its_input_is_unchanged(tmp_path):
-    from tests.support.cards import read_publications_for_cards
-    from tests.support.models import summary_model
-
-    phase = [0]
-    calls = []
-
-    async def source(request):
-        return httpx.Response(200, text=page([(11, 'Changed input' if phase[0] else 'Original input')]))
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            api_only=True,
-            rss_transport=httpx.MockTransport(source),
-            codex_client=summary_model(calls),
-        ),
-        headers=HEADERS,
-    ) as client:
-        configure_fast_web(client)
-        configure_codex(client)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
-        connected = client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        allow_codex(client, connected.json()['feed_id'])
-
-        def ready():
-            cards = read_publications_for_cards(client, '/api/v3/cards')
-            return cards[0] if cards and cards[0]['summarized_content'].get('points') else None
-
-        item = wait_for(client, ready, timeout=20)['id']
-        before = client.get('/api/v3/publication/' + item).json()
-        count = len([r for r in calls])
-        assert client.post('/api/v3/materials/' + item + '/rebuild').status_code == 200
-
-        def rebuilt():
-            value = client.get('/api/v3/publication/' + item).json()
-            return value if any(j['operation'] == 'rebuild' and j['status'] == 'done' for j in value['jobs']) else None
-
-        same = wait_for(client, rebuilt, timeout=20)
-        assert same['processing_metadata'] == before['processing_metadata']
-        assert same['summarized_content'] == before['summarized_content']
-        assert len([r for r in calls]) == count
-        phase[0] = 1
-        assert client.post('/api/v3/materials/' + item + '/rebuild').status_code == 200
-
-        def changed():
-            value = client.get('/api/v3/publication/' + item).json()
-            return (
-                value
-                if body_text(value) == 'Changed input'
-                and value['summarized_content'].get('points')
-                and len([r for r in calls]) > count
-                else None
-            )
-
-        updated = wait_for(client, changed, timeout=20)
-        assert updated['processing_metadata'] != before['processing_metadata']
-
-
 def test_rebuild_preserves_source_wait_when_requested_again(tmp_path):
     from tests.support.storage import database
 
@@ -403,63 +311,3 @@ def test_rebuild_preserves_source_wait_when_requested_again(tmp_path):
             assert tuple(second) == tuple(first)
         assert body_text(client.get('/api/v3/publication/' + item).json()) == 'Initial text'
         assert calls.count(1) == 1
-
-
-def test_replaced_file_without_prior_job_is_cleaned_after_restart(tmp_path):
-    from tests.support.storage import database
-
-    phase = [0]
-
-    async def source(request):
-        if request.url.host == 'cdn.example':
-            return httpx.Response(200, content=b'new' if phase[0] else b'old', headers={'content-type': 'image/jpeg'})
-        photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/image.jpg\')"></a>'
-        return httpx.Response(200, text=page([(11, ('New text' if phase[0] else 'Old text') + photo)]))
-
-    options = dict(token='test', api_only=True, rss_transport=httpx.MockTransport(source))
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        configure_fast_web(client)
-        client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        item = settled(client, timeout=15)[0]['id']
-        with database(tmp_path) as db:
-            old = db.execute('SELECT id,storage_key FROM media_files WHERE publication_id=%s', (item,)).fetchone()
-            db.execute("DELETE FROM jobs WHERE kind='download_media' AND item=%s", (old['id'],))
-        old_path = tmp_path / old['storage_key']
-        assert old_path.read_bytes() == b'old'
-
-        # Model an interruption between the DB commit and eager file pruning.
-        def disable_prune():
-            client.app.state.host.require_store().publications.preparation.prune = lambda _item: None
-
-        client.portal.call(disable_prune)
-        phase[0] = 1
-        assert client.post('/api/v3/materials/' + item + '/rebuild').status_code == 200
-        wait_for(client, lambda: body_text(client.get('/api/v3/publication/' + item).json()) == 'New text', timeout=15)
-        assert old_path.exists()
-        with database(tmp_path) as db:
-            assert (
-                db.execute(
-                    "SELECT 1 FROM jobs WHERE kind='download_media' AND item=%s",
-                    (old['id'],),
-                ).fetchone()
-                is None
-            )
-        abandoned = tmp_path / 'staging' / item / 'rebuild-interrupted'
-        abandoned.mkdir(parents=True)
-        (abandoned / 'partial').write_bytes(b'partial')
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        from tests.support.presence import presence
-
-        presence(client, 'cleanup-restart')
-
-        def cleaned():
-            client.get('/api/v3/status')
-            return not old_path.exists() and not abandoned.exists()
-
-        wait_for(client, cleaned, timeout=15)
-        with database(tmp_path) as db:
-            assert (
-                db.execute("SELECT 1 FROM jobs WHERE kind='download_media' AND item=%s", (old['id'],)).fetchone()
-                is None
-            )

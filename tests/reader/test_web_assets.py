@@ -10,6 +10,9 @@ def test_reader_serves_entire_browser_module_graph_without_exposing_reader_data(
     with TestClient(create_app(tmp_path, token='test')) as client:
         page = client.get('/')
         assert page.status_code == 200
+        csp = page.headers['content-security-policy']
+        assert "img-src 'self' blob:;" in csp
+        assert 'https:' not in csp
         entry = re.search(r'<script[^>]*\bsrc="([^"]+)"[^>]*>', page.text)
         assert entry
         pending = [entry.group(1)]

@@ -4,9 +4,7 @@ from fastapi.testclient import TestClient
 from tests.support.app import create_app
 
 HEADERS = {'Authorization': 'Bearer test'}
-YOUTUBE = 'https://www.youtube.com/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw'
 RSS = '<rss version="2.0"><channel><title>Новости &amp; книги</title></channel></rss>'
-ATOM = '<feed xmlns="http://www.w3.org/2005/Atom"><title>Учёба</title></feed>'
 
 
 def client_for(root, reply=lambda request: httpx.Response(200, text=RSS)):

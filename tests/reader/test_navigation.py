@@ -1,48 +1,160 @@
-from tests.support.publications import filter_state
-from tests.support.cards import read_all_cards
 from fastapi.testclient import TestClient
-from tests.support.app import create_app
+
+from oko.storage.feeds.history import History
+from oko.storage.postgres_connection import PostgresConnection
+from oko.subscriptions.history import InitialHistory
 from tests.support.reader import HEADERS
+from tests.support.reading_cost import library, traced_app, wait_for_recovery
 
 
-def test_navigation_counts_loading_publications_and_empty_feeds(tmp_path):
-    from tests.support.sources import LateSource
-    from tests.support.reader import wait_for
-
-    with TestClient(create_app(tmp_path, source=LateSource(), token='test'), headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        # Collection is already active without a browser.
-        wait_for(client, lambda: len(read_all_cards(client, '/api/v3/cards')) == 3)
-        assert all(card['loading'] for card in read_all_cards(client, '/api/v3/cards'))
-        assert client.get('/api/v3/reading-composition').json()['count'] == 3
-        assert client.get('/api/v3/reading-composition').json()['feeds'][0]['has_unviewed'] is True
-
-
-def test_completion_metadata_includes_hidden_and_survives_restart(tmp_path):
-    from tests.support.filters import FilterSource, filter_model, setup_filters
-    from tests.support.reader import wait_for
-
-    options = dict(source=FilterSource(), token='test', api_only=True, codex_client=filter_model([]))
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        setup_filters(client)
-        cards = wait_for(
-            client,
-            lambda: (
-                rows
-                if len(rows := read_all_cards(client, '/api/v3/cards')) == 2
-                and all(filter_state(client.get('/api/v3/publication/' + r['id']).json()) == 'ready' for r in rows)
-                else None
-            ),
+def test_compact_status_and_details_revalidate_independently(tmp_path):
+    library(tmp_path, [1])
+    app = traced_app(tmp_path)
+    with TestClient(app, headers=HEADERS) as client:
+        wait_for_recovery(app)
+        first = client.get('/api/v3/status')
+        assert first.status_code == 200
+        body = first.json()
+        assert body['enabled'] is False
+        assert body['collection']['state'] == 'idle'
+        assert body['processing']['state'] == 'idle'
+        assert isinstance(body['problems'], list)
+        assert not {'work', 'initial_histories', 'youtube'} & body.keys()
+        assert body['runtime_state'] == 'disabled' and not body['work_allowed']
+        repeated = client.get('/api/v3/status', headers={'If-None-Match': first.headers['etag']})
+        assert repeated.status_code == 304 and not repeated.content
+        details = client.get('/api/v3/status/details')
+        assert details.status_code == 200
+        assert {'current', 'count', 'updated_at'} <= details.json()['problems'].keys()
+        assert (
+            client.get('/api/v3/status/details', headers={'If-None-Match': details.headers['etag']}).status_code == 304
         )
-        for card in cards:
-            assert client.post('/api/v3/materials/' + card['id'] + '/viewed').status_code == 200
-        nav = client.get('/api/v3/reading-composition').json()
-        assert nav['feeds'][0]['count'] == 0
-        assert nav['feeds'][0]['has_unviewed'] is True
-        assert len(read_all_cards(client, '/api/v3/cards?show_hidden=true')) == 1
-        preview = client.post('/api/v3/folders/fixture/completion/preview').json()
-        assert client.post('/api/v3/folders/fixture/completion', json={'token': preview['token']}).status_code == 200
-        assert client.get('/api/v3/reading-composition').json()['feeds'][0]['has_unviewed'] is False
-        assert client.get('/api/v3/subscriptions').json()['feeds'][0]['id'] == 'fixture'
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        assert client.get('/api/v3/reading-composition').json()['feeds'][0]['has_unviewed'] is False
+        assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
+        changed = client.get('/api/v3/status', headers={'If-None-Match': first.headers['etag']})
+        assert changed.status_code == 200 and changed.json()['enabled'] is True
+
+
+def test_refresh_resumes_paused_history_and_continues_other_work(tmp_path):
+    from oko.storage.processing.scheduling import refresh_feed
+    from oko.storage.transaction import transaction
+
+    feeds, _ = library(tmp_path, [1, 1])
+    app = traced_app(tmp_path)
+    with TestClient(app, headers=HEADERS) as client:
+        wait_for_recovery(app)
+
+        def refresh():
+            store = app.state.host.require_store()
+            with transaction(store.db):
+                store.subscriptions.history.pause(feeds[0], True)
+                store.db.execute(
+                    "UPDATE jobs SET status='failed',reason_message='failed' WHERE kind IN ('fetch','discover')"
+                )
+                store.db.execute("""INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status)
+                    SELECT 'm'||id,id,'photo','','photo','unavailable' FROM publications""")
+                store.db.execute("""INSERT INTO jobs(kind,item,status,reason_code)
+                    SELECT 'download_media',id,'unavailable','media_unavailable' FROM media_files""")
+                for feed in feeds:
+                    refresh_feed(store.subscriptions, store.jobs, feed, [])
+            assert not store.subscriptions.history.status(feeds[0])['paused']
+            for kind in ('discover', 'fetch', 'download_media'):
+                rows = store.db.execute('SELECT status,reason_message FROM jobs WHERE kind=%s', (kind,)).fetchall()
+                assert [tuple(row) for row in rows] == [('pending', None)] * len(feeds)
+
+        client.portal.call(refresh)
+
+
+def test_status_revalidates_after_history_changes_during_projection(tmp_path):
+    feeds, _ = library(tmp_path, [1])
+    dsn = (tmp_path / '.test-database-url').read_text().strip()
+    app = traced_app(tmp_path)
+    with TestClient(app, headers=HEADERS) as client:
+        wait_for_recovery(app)
+
+        def install():
+            store = app.state.host.require_store()
+            previous = store.problems.current
+            fired = False
+
+            def interleave(now):
+                nonlocal fired
+                found = previous(now)
+                if not fired:
+                    fired = True
+                    connection = PostgresConnection(dsn)
+                    try:
+                        with connection:
+                            History(connection).discovery_state(feeds[0], {'warnings': ['late change']})
+                    finally:
+                        connection.close()
+                return found
+
+            store.problems.current = interleave
+            return previous
+
+        previous = client.portal.call(install)
+
+        def restore_current():
+            app.state.host.require_store().problems.current = previous
+
+        try:
+            first = client.get('/api/v3/status/details')
+            assert first.status_code == 200, first.text
+
+            refreshed = client.get('/api/v3/status/details', headers={'If-None-Match': first.headers['ETag']})
+            assert refreshed.status_code == 200, refreshed.text
+            assert any(
+                'late change' in entry['history']['progress']['warnings']
+                for entry in refreshed.json()['initial_histories']
+            )
+        finally:
+            client.portal.call(restore_current)
+
+
+def test_catalog_tracks_cancellation_and_run_replacement_without_validators(tmp_path):
+    feeds, items = library(tmp_path, [1])
+    app = traced_app(tmp_path)
+    with TestClient(app, headers=HEADERS) as client:
+        wait_for_recovery(app)
+        path = '/api/v3/subscriptions'
+
+        def apply_change(action):
+            store = app.state.host.require_store()
+            with store.db:
+                history = store.subscriptions.history
+                if action == 'waiting':
+                    history.enroll(feeds[0], items, False)
+                    history.discovery_state(
+                        feeds[0],
+                        dict(
+                            history_waiting=True,
+                            history_error='short wait',
+                            history_retry_at=1800000000.0,
+                            warnings=['notice'],
+                        ),
+                    )
+                elif action == 'cancelled':
+                    history.cancel(feeds[0])
+                else:
+                    history.start(feeds[0], InitialHistory(count=3))
+
+        run = None
+        for change in ['waiting', 'cancelled', 'new']:
+            client.portal.call(apply_change, change)
+            response = client.get(path, headers={'If-None-Match': '"old-tag"'})
+            assert response.status_code == 200, response.text
+            assert 'etag' not in response.headers
+            history = response.json()['feeds'][0]['history']
+            if change == 'waiting':
+                assert history['state'] == 'waiting'
+                assert history['progress']['warnings'] == ['notice']
+                assert history['progress']['discovery_problem']['message'] == 'short wait'
+                assert history['retry_at'] is not None
+                run = history['run']
+            elif change == 'cancelled':
+                assert history['state'] == 'cancelled' and history['run'] == run
+                assert history['progress']['stop_reason'] == 'cancelled'
+            else:
+                assert history['run'] != run
+                assert history['selection'] == {'mode': 'count', 'count': '3'}
+                assert history['progress']['warnings'] == [] and history['progress']['available'] == 0

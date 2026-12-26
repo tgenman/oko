@@ -71,3 +71,29 @@ def allow_codex(client: TestClient, feed: str = 'fixture', *, model: str = 'synt
     configure_codex(client, model)
     response = client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
     assert response.status_code == 200, response.text
+
+
+class Models(CodexService):
+    async def catalog(self) -> list[dict[str, Any]]:
+        return [
+            dict(
+                model='test-small',
+                display_name='Small',
+                default=True,
+                reasoning_efforts=['low', 'high'],
+                default_reasoning_effort='low',
+                fast_supported=True,
+            ),
+            dict(
+                model='test-large',
+                display_name='Large',
+                default=False,
+                reasoning_efforts=['high'],
+                default_reasoning_effort='high',
+                fast_supported=False,
+            ),
+        ]
+
+
+def configuration(model: str = 'test-small', effort: str = 'low', fast: bool = False) -> dict[str, dict[str, Any]]:
+    return {kind: dict(model=model, reasoning_effort=effort, fast=fast) for kind in ('filter', 'theses')}

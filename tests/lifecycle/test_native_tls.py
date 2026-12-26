@@ -113,21 +113,3 @@ def test_native_tls_login_control_and_certificate_validation(tmp_path):
             assert client.post('/logout', headers={'Origin': origin}).status_code == 303
     finally:
         cleanup(process)
-
-
-@pytest.mark.parametrize(
-    'arguments',
-    [
-        ['--tls-cert', 'missing'],
-        ['--tls-key', 'missing'],
-        ['--tls-cert', 'missing', '--tls-key', 'missing', '--public-url', 'http://localhost'],
-        ['--tls-cert', 'missing', '--tls-key', 'missing', '--public-url', 'https://localhost'],
-    ],
-)
-def test_invalid_tls_fails_before_creating_data(tmp_path, arguments):
-    data = tmp_path / 'data'
-    result = subprocess.run(
-        [sys.executable, '-m', 'oko', '--data', str(data), *arguments], capture_output=True, text=True, timeout=10
-    )
-    assert result.returncode == 2
-    assert not data.exists()

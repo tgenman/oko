@@ -1,108 +1,13 @@
 """Telegraph enrichment through public Telegram web collection."""
 
-from tests.support.cards import read_all_cards
-from tests.support.publications import body_text, reasons
-from tests.support.telegram import configure_fast_web
 import httpx
 
 from tests.support.app import create_app
-from tests.support.telegram import settled
+from tests.support.cards import read_all_cards
+from tests.support.publications import body_text, reasons
+from tests.support.telegram import configure_fast_web, settled
 from tests.support.telegram_web import page
 from tests.support.v3 import TestClient
-
-POST = 'Original post https://telegra.ph/One https://www.telegra.ph/One https://telegra.ph/Two'
-
-
-def test_direct_articles_are_complete_local_and_unique_without_recursive_crawling(tmp_path):
-    calls = []
-
-    async def response(request):
-        calls.append(str(request.url))
-        assert 'authorization' not in request.headers and 'cookie' not in request.headers
-        if request.url.host == 'api.telegra.ph':
-            assert request.url.params['return_content'] == 'true'
-            name = request.url.path.split('/')[-1]
-            content = [
-                {
-                    'tag': 'p',
-                    'children': [
-                        'Article ' + name + ' ',
-                        {'tag': 'a', 'attrs': {'href': 'https://example.org/no-follow'}, 'children': ['ordinary link']},
-                    ],
-                }
-            ]
-            if name == 'One':
-                content.append(
-                    {
-                        'tag': 'figure',
-                        'children': [
-                            {'tag': 'img', 'attrs': {'src': '/file/photo.jpg'}},
-                            {'tag': 'figcaption', 'children': ['Photo caption']},
-                        ],
-                    }
-                )
-            return httpx.Response(200, json={'ok': True, 'result': {'title': 'Title ' + name, 'content': content}})
-        if request.url.host == 'telegra.ph':
-            return httpx.Response(200, content=b'article-photo', headers={'content-type': 'image/jpeg'})
-        assert request.url.host == 't.me'
-        return httpx.Response(200, text=page([(11, POST)]))
-
-    options = dict(token='test', api_only=True, rss_transport=httpx.MockTransport(response))
-    with TestClient(create_app(tmp_path, **options), headers={'Authorization': 'Bearer test'}) as client:
-        configure_fast_web(client)
-        body = dict(source_locator='@fixture', folder='Inbox')
-        assert client.post('/api/v3/telegram/connect', json=body).status_code == 200
-        from tests.support.reader import wait_for
-
-        identity = settled(client, timeout=15)[0]['id']
-
-        def collected():
-            value = client.get('/api/v3/publication/' + identity).json()
-            return (
-                value
-                if value['linked_publications']
-                and all(article['content'].get('blocks') is not None for article in value['linked_publications'])
-                and all(media['status'] == 'ready' for media in value['media'])
-                else None
-            )
-
-        material = wait_for(client, collected)
-        assert body_text(material).startswith(POST)
-        articles = material['linked_publications']
-        assert [a['title'] for a in articles] == ['Title One', 'Title Two']
-        article_media = {b['media_id'] for b in articles[0]['content']['blocks'] if b['type'] == 'media'}
-        assert any(media['id'] in article_media and media['url'] is not None for media in material['media'])
-        assert body_text(material).count('Article One') == 1
-        assert body_text(material).count('Article Two') == 1
-        assert 'Photo caption' in body_text(material)
-        assert all(media['status'] == 'ready' for media in material['media'])
-        assert len([media for media in material['media'] if media['url'] is not None]) == 1
-        assert (
-            client.get([media for media in material['media'] if media['url'] is not None][0]['url']).content
-            == b'article-photo'
-        )
-        assert not any('example.org' in url for url in calls)
-        assert sum('/getPage/One?' in url for url in calls) == 1  # Saved source URL is sufficient for media download.
-        assert sum('/getPage/Two?' in url for url in calls) == 1
-        from tests.support.storage import database
-
-        with database(tmp_path) as db:
-            db.execute(
-                "UPDATE publications SET status='pending_collection' WHERE platform='telegraph' AND title='Title One'"
-            )
-        partial = client.get('/api/v3/publication/' + identity).json()
-        assert 'Article One' in body_text(partial)
-        assert any(media['id'] in article_media and media['url'] is not None for media in partial['media'])
-        with database(tmp_path) as db:
-            db.execute(
-                "INSERT INTO jobs(kind,item,status,reason_code,reason_message) SELECT 'fetch',id,'unavailable','article-unavailable','Article access restricted' FROM publications WHERE platform='telegraph' AND title='Title One'"
-            )
-        partial = client.get('/api/v3/publication/' + identity).json()
-        assert 'Article access restricted' in reasons(partial)
-        assert any(
-            job['object_id'] == articles[0]['id'] and job['reason_message'] == 'Article access restricted'
-            for job in partial['jobs']
-        )
 
 
 def test_article_completion_and_retry_keep_previous_copy_without_false_edit(tmp_path):

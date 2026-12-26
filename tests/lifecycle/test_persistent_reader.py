@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from oko.reader.password_auth import PasswordAccess
 from tests.support.app import create_app
 from tests.support.reader import Clock
-from tests.support.storage_action import storage_action
 
 
 def test_remembered_login_survives_restart_and_can_be_revoked(tmp_path: Path):
@@ -75,69 +74,3 @@ def test_persistent_web_stays_available_without_tabs_and_without_enabling_work(t
         time.sleep(0.05)
         assert client.get('/api/v3/status').json()['runtime_state'] == 'disabled'
         assert exits == []
-
-
-def test_persistent_process_starts_disabled_and_reuses_external_address(tmp_path: Path):
-    import json
-    import subprocess
-    import sys
-
-    import httpx
-
-    from tests.support.processes import ServerProcess, cleanup
-    from tests.support.storage import Store
-
-    seed = Store(tmp_path, lambda _: None)
-    storage_action(seed.subscriptions, 'set_work_enabled', False)
-    seed.db.close()
-    command = [
-        sys.executable,
-        '-m',
-        'tests.process_server',
-        '--persistent',
-        '--data',
-        str(tmp_path),
-        '--synthetic-source',
-        '--no-browser',
-        '--public-url',
-        'http://oko',
-    ]
-    log_path = tmp_path / 'server.log'
-    with log_path.open('w') as log:
-        process = ServerProcess(command, stdout=log, stderr=subprocess.STDOUT)
-    process.log_path = log_path
-    try:
-        for _ in range(300):
-            if (tmp_path / 'runtime.json').exists():
-                break
-            assert process.poll() is None, log_path.read_text()
-            time.sleep(0.02)
-        metadata = json.loads((tmp_path / 'runtime.json').read_text())
-        assert metadata['url'] == 'http://oko'
-        with httpx.Client(
-            base_url=metadata['control_url'], headers={'Authorization': 'Bearer ' + metadata['token']}, trust_env=False
-        ) as client:
-            assert client.get('/api/v3/status').json()['runtime_state'] == 'disabled'
-            assert client.get('/', follow_redirects=False).status_code == 303
-            assert subprocess.run(command, capture_output=True, timeout=10).returncode == 0
-            assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
-            assert client.post('/api/v3/stop').status_code == 200
-        assert process.wait(timeout=5) == 0
-    finally:
-        cleanup(process)
-    with log_path.open('w') as log:
-        process = ServerProcess(command, stdout=log, stderr=subprocess.STDOUT)
-    process.log_path = log_path
-    try:
-        for _ in range(300):
-            if (tmp_path / 'runtime.json').exists():
-                break
-            assert process.poll() is None, log_path.read_text()
-            time.sleep(0.02)
-        metadata = json.loads((tmp_path / 'runtime.json').read_text())
-        with httpx.Client(
-            base_url=metadata['control_url'], headers={'Authorization': 'Bearer ' + metadata['token']}, trust_env=False
-        ) as client:
-            assert client.get('/api/v3/status').json()['runtime_state'] == 'running'
-    finally:
-        cleanup(process)

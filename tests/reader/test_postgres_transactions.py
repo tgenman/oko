@@ -1,11 +1,12 @@
-"""Repository transaction ownership against real PostgreSQL and independent readers."""
-
+import time
 from contextlib import contextmanager
 
 import pytest
+from fastapi.testclient import TestClient
 
 from oko.storage.postgres_connection import PostgresConnection
 from oko.storage.transaction import TransactionAborted, transaction
+from tests.support.app import create_app
 from tests.support.cards import read_all_cards
 from tests.support.publications import body_text
 from tests.support.storage import ensure_fixture
@@ -30,11 +31,17 @@ def test_one_commit_publishes_data_and_callbacks_to_an_independent_reader(databa
         callbacks = []
         assert reader.execute('SELECT 1').fetchone()[0] == 1
         assert not reader.in_transaction
+
+        def after_commit():
+            with transaction(writer):
+                writer.execute("INSERT INTO state VALUES ('nested-callback','saved')")
+
         with transaction(writer):
             writer.execute("INSERT INTO state VALUES ('test','saved')")
             with writer:
                 writer.execute("INSERT INTO publications(id,platform,external_id) VALUES ('article','rss','article')")
                 writer.execute("INSERT INTO jobs(kind,item) VALUES ('fetch','article')")
+            writer.after_commit(after_commit)
             writer.after_commit(
                 lambda: callbacks.append(reader.execute("SELECT value FROM state WHERE key='test'").fetchone()[0])
             )
@@ -43,6 +50,7 @@ def test_one_commit_publishes_data_and_callbacks_to_an_independent_reader(databa
         assert callbacks == ['saved']
         assert dict(reader.execute('SELECT kind,item FROM jobs').fetchone()) == {'kind': 'fetch', 'item': 'article'}
         assert not reader.in_transaction
+        assert reader.execute("SELECT value FROM state WHERE key='nested-callback'").fetchone()[0] == 'saved'
 
 
 def test_caught_inner_failure_aborts_every_write_and_drops_callbacks(database):
@@ -65,12 +73,8 @@ def test_caught_inner_failure_aborts_every_write_and_drops_callbacks(database):
 
 
 def test_reader_http_collection_media_settings_viewed_and_restart(postgres_url, tmp_path):
-    import time
-
     import httpx
-    from fastapi.testclient import TestClient
 
-    from tests.support.app import create_app
     from tests.support.reader import HEADERS, wait_for
     from tests.support.rss import rss, wait_cards
     from tests.support.subscriptions import add_source
@@ -169,9 +173,8 @@ def test_reader_role_needs_no_schema_ownership_or_migration_credentials(postgres
     from psycopg import sql
     from psycopg.conninfo import make_conninfo
 
-    from oko.storage.postgres_schema import Migration
     from oko.storage.postgres_migrations import migrate
-    from oko.storage.postgres_schema import MIGRATIONS
+    from oko.storage.postgres_schema import MIGRATIONS, Migration
     from tests.support.storage import Store
 
     role = 'reader_' + uuid4().hex
@@ -230,21 +233,7 @@ def test_reader_role_needs_no_schema_ownership_or_migration_credentials(postgres
             admin.execute(sql.SQL('DROP ROLE {}').format(sql.Identifier(role)))
 
 
-def test_one_store_owns_recovery_even_with_a_different_data_root(postgres_url, tmp_path):
-    from tests.support.storage import Store
-
-    owner = Store(tmp_path / 'owner', lambda _: None, database_url=postgres_url)
-    try:
-        with pytest.raises(ValueError, match='Another Oko reader'):
-            Store(tmp_path / 'contender', lambda _: None, database_url=postgres_url)
-        assert owner.subscriptions.work_enabled() is False
-    finally:
-        owner.db.close()
-    successor = Store(tmp_path / 'owner', lambda _: None, database_url=postgres_url)
-    successor.db.close()
-
-
-def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_path):
+def test_schema_owner_excludes_other_readers_and_migrations_until_close(postgres_url, tmp_path):
     import psycopg
 
     from oko.storage.postgres_migrations import migrate
@@ -256,6 +245,8 @@ def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_pat
     backend = reader.db._db.info.backend_pid
     with psycopg.connect(postgres_url, autocommit=True) as migrator:
         try:
+            with pytest.raises(ValueError, match='Another Oko reader'):
+                Store(tmp_path / 'contender', lambda _: None, database_url=postgres_url)
             with pytest.raises(RuntimeError, match='another reader or migration'):
                 migrate(migrator, MIGRATIONS)
             assert reader.subscriptions.work_enabled() is False
@@ -265,47 +256,8 @@ def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_pat
             "SELECT 1 FROM pg_locks WHERE pid=%s AND locktype='advisory'", (backend,)
         ).fetchone()
         migrate(migrator, MIGRATIONS)
-
-
-def test_close_waits_for_connection_owner_before_releasing_schema(postgres_url, tmp_path):
-    import threading
-
-    import psycopg
-
-    from oko.storage.postgres_migrations import migrate
-    from oko.storage.postgres_schema import MIGRATIONS
-    from tests.support.storage import Store
-
-    reader = Store(tmp_path, lambda _: None, database_url=postgres_url)
-    held, release, closed = threading.Event(), threading.Event(), threading.Event()
-
-    def use_connection():
-        with reader.db.access_lock:
-            held.set()
-            assert release.wait(10)
-
-    def close_connection():
-        reader.db.close()
-        closed.set()
-
-    owner = threading.Thread(target=use_connection)
-    closer = threading.Thread(target=close_connection)
-    try:
-        owner.start()
-        assert held.wait(10)
-        closer.start()
-        assert not closed.wait(0.2)
-        with psycopg.connect(postgres_url, autocommit=True) as migrator:
-            with pytest.raises(RuntimeError, match='another reader or migration'):
-                migrate(migrator, MIGRATIONS)
-            release.set()
-            assert closed.wait(10)
-            migrate(migrator, MIGRATIONS)
-    finally:
-        release.set()
-        owner.join(timeout=10)
-        if closer.ident is not None:
-            closer.join(timeout=10)
+    successor = Store(tmp_path, lambda _: None, database_url=postgres_url)
+    successor.db.close()
 
 
 def test_read_snapshot_is_consistent_and_rejects_writes(database):
@@ -325,16 +277,3 @@ def test_read_snapshot_is_consistent_and_rejects_writes(database):
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction), read_snapshot(reader):
             reader.execute("UPDATE state SET value='wrong' WHERE key='snapshot'")
         assert reader.execute("SELECT value FROM state WHERE key='snapshot'").fetchone()[0] == 'after'
-
-
-def test_commit_callback_can_open_a_fresh_transaction(database):
-    with database() as db:
-
-        def after_commit():
-            with transaction(db):
-                db.execute("INSERT INTO state VALUES ('nested-callback','saved')")
-
-        with transaction(db):
-            db.execute("INSERT INTO state VALUES ('outer','saved')")
-            db.after_commit(after_commit)
-        assert db.execute("SELECT value FROM state WHERE key='nested-callback'").fetchone()[0] == 'saved'

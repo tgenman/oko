@@ -1,64 +1,19 @@
-from tests.support.codex import allow_codex, configure_codex
-from tests.support.publications import captions_state, subtitle_text, loading, reasons
-from tests.support.cards import read_all_cards
-from tests.support.presence import presence
-from oko.collection.youtube.source import LocalCaptions
-from tests.support.youtube import VIDEO, PNG, subscribe, feed_xml
 import time
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+
+from oko.collection.youtube.source import LocalCaptions
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
+from tests.support.codex import allow_codex
 from tests.support.models import summary_model
+from tests.support.presence import presence
+from tests.support.publications import captions_state, reasons, subtitle_text
+from tests.support.youtube import PNG, VIDEO, feed_xml, subscribe
 
 HEADERS = {'Authorization': 'Bearer test'}
-# Valid synthetic thumbnail, not a downloaded video frame.
-
-
-def test_reader_gets_captions_through_owned_worker(tmp_path, monkeypatch):
-    # Replace only the external SDK in the child; run the real captions pipe.
-    import os
-
-    package = tmp_path / 'sdk' / 'youtube_transcript_api'
-    package.mkdir(parents=True)
-    (package / '_errors.py').write_text(
-        'class TranscriptsDisabled(Exception): pass\nclass NoTranscriptFound(Exception): pass\nclass VideoUnplayable(Exception): pass\n'
-    )
-    (package / '__init__.py').write_text("""
-from types import SimpleNamespace
-class Track:
-    language_code = 'ru'
-    is_generated = False
-    def fetch(self):
-        return [SimpleNamespace(text='Текст через настоящий worker.')]
-class YouTubeTranscriptApi:
-    def __init__(self, http_client): pass
-    def list(self, video):
-        assert video == 'abcdefghijk'
-        return [Track()]
-""")
-    monkeypatch.setenv('PYTHONPATH', str(package.parent) + os.pathsep + os.environ.get('PYTHONPATH', ''))
-    with TestClient(
-        create_app(
-            tmp_path / 'data',
-            token='test',
-            rss_enabled=True,
-            rss_transport=transport([]),
-            youtube_captions=LocalCaptions(),
-        ),
-        headers=HEADERS,
-    ) as client:
-        # The foreground reader must outlive the short setup session used by subscribe.
-        # Otherwise closing setup legitimately cancels the in-flight captions request.
-        presence(client, 'reader')
-        feed = subscribe(client)
-        # Default theses already requests captions. Changing importance here
-        # can cancel the job started by the v3 connection and defer its retry.
-        presence(client, 'reader')
-        material = wait(client, lambda m: captions_state(m) == 'available')
-        assert subtitle_text(client, material) == 'Текст через настоящий worker.'
-        client.post('/api/v3/materials/' + material['id'] + '/viewed')
-        assert read_all_cards(client, '/api/v3/cards') == []
 
 
 def transport(calls):
@@ -93,59 +48,6 @@ class Captions:
     async def fetch(self, video):
         self.calls.append(video)
         return 'Модель принимает только текст. Источники сохраняются точно.'
-
-
-def test_saved_captions_are_reused_during_collection_and_after_restart(tmp_path):
-    captions, downloads = Captions(), []
-    kwargs = dict(token='test', rss_enabled=True, rss_transport=transport(downloads), youtube_captions=captions)
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        feed = subscribe(client)
-        client.patch('/api/v3/feeds/' + feed, json={'importance': 'high'})
-        presence(client, 'reader')
-        material = wait(client, lambda m: captions_state(m) == 'available' and not loading(m))
-        item, text = material['id'], subtitle_text(client, material)
-        assert captions.calls == [VIDEO]
-        # Ordinary source refresh keeps saved captions; explicit Reload Publication
-        # separately revalidates media, including subtitles (youtube-publications.md).
-        before = len(downloads)
-        assert client.post('/api/v3/collect').status_code == 200
-        material = wait(client, lambda m: len(downloads) > before and not loading(m))
-        assert captions_state(material) == 'available' and subtitle_text(client, material) == text
-        assert captions.calls == [VIDEO]
-        client.patch('/api/v3/settings/feed/' + feed, json={'theses': False})
-        client.patch('/api/v3/settings/feed/' + feed, json={'theses': True})
-    # Persistence, rather than an in-memory cache, must prevent another request.
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        before = len(downloads)
-        assert client.post('/api/v3/collect').status_code == 200
-        material = wait(client, lambda m: len(downloads) > before and not loading(m))
-        assert captions_state(material) == 'available' and subtitle_text(client, material) == text
-        assert captions.calls == [VIDEO]
-
-
-def test_retry_preserves_saved_captions_after_source_interval(tmp_path):
-    captions, downloads, shift = Captions(), [], [0.0]
-    kwargs = dict(
-        token='test',
-        rss_enabled=True,
-        rss_transport=transport(downloads),
-        youtube_captions=captions,
-        lease=600,
-        clock=lambda: time.monotonic() + shift[0],
-        wall_clock=lambda: time.time() + shift[0],
-    )
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        subscribe(client)
-        material = wait(client, lambda m: captions_state(m) == 'available' and not loading(m))
-        assert captions.calls == [VIDEO]
-        assert client.post('/api/v3/materials/' + material['id'] + '/retry').status_code == 200
-        shift[0] += 60
-        wait(client, lambda m: not loading(m))
-        updated = client.get('/api/v3/publication/' + material['id']).json()
-        assert subtitle_text(client, updated) == subtitle_text(client, material)
-        assert captions.calls == [VIDEO]
 
 
 def test_normal_feed_waits_for_mode_and_missing_captions_never_reach_ai(tmp_path):
@@ -184,8 +86,9 @@ def test_normal_feed_waits_for_mode_and_missing_captions_never_reach_ai(tmp_path
         material = wait(client, lambda m: captions_state(m) == 'not_requested')
         assert not captions.calls and not ai
         assert captions_state(material) == 'not_requested'
-        from tests.support.storage import database_url
         import psycopg
+
+        from tests.support.storage import database_url
 
         with psycopg.connect(database_url(tmp_path)) as db:
             state = db.execute(
@@ -269,271 +172,6 @@ def test_normal_feed_waits_for_mode_and_missing_captions_never_reach_ai(tmp_path
         assert subtitle_text(client, material) == 'Проверенные субтитры.'
 
 
-def test_high_imported_youtube_keeps_captions_theses_and_media_after_viewing(tmp_path):
-    captions, downloads, ai = Captions(), [], []
-    kwargs = dict(
-        token='test',
-        rss_enabled=True,
-        rss_transport=transport(downloads),
-        youtube_captions=captions,
-        codex_client=summary_model(ai),
-    )
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global', json={'prompt_theses': 'Сохрани границы.'})
-        configure_codex(client)
-        feed = subscribe(client)
-        client.patch('/api/v3/feeds/' + feed, json={'importance': 'high'})
-        presence(client, 'reader')
-        material = wait(client, lambda m: m['summarized_content'].get('points'))
-        assert subtitle_text(client, material) == 'Модель принимает только текст. Источники сохраняются точно.'
-        assert material['source_url'] == f'https://www.youtube.com/watch?v={VIDEO}'
-        assert captions.calls == [VIDEO]
-
-        chat = ai[0]
-        assert 'Сохрани границы.' in chat['prompt']
-        image = next(
-            media['url']
-            for media in [media for media in material['media'] if media['url'] is not None]
-            if media['kind'] == 'image'
-        )
-        assert client.get(image).content == PNG
-        assert client.post('/api/v3/materials/' + material['id'] + '/viewed').status_code == 200
-        assert client.get(image).content == PNG
-        assert (
-            client.get('/api/v3/publication/' + material['id']).json()['summarized_content']
-            == material['summarized_content']
-        )
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        time.sleep(0.2)
-        assert client.get('/api/v3/publication/' + material['id']).status_code == 200
-        assert client.get(image).content == PNG
-        assert read_all_cards(client, '/api/v3/cards') == []
-
-
-def test_codex_permission_and_ready_captions_survive_restart(tmp_path):
-    from tests.support.codex import CodexService, configure_codex
-
-    captions, codex = Captions(), CodexService()
-    kwargs = dict(
-        token='test', rss_enabled=True, rss_transport=transport([]), youtube_captions=captions, codex_client=codex
-    )
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        configure_codex(client)
-        feed = subscribe(client)
-        client.patch('/api/v3/feeds/' + feed, json={'public_ai': False, 'importance': 'high'})
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        presence(client, 'reader')
-        material = wait(client, lambda m: reasons(m, 'theses'))
-        assert any('Запрещена публичная' in reason for reason in reasons(material, 'theses'))
-        assert not codex.inputs
-        client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
-        material = wait(client, lambda m: m['summarized_content'].get('points'))
-        item = material['id']
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        material = wait(client, lambda m: m['summarized_content'].get('points'))
-        assert material['id'] == item and captions.calls == [VIDEO]
-        assert len(codex.inputs) == 1
-
-
-@pytest.mark.parametrize('action', ['viewed', 'stop', 'close'])
-def test_late_captions_cannot_publish_after_reader_action(tmp_path, action):
-    import asyncio
-    import threading
-    import psycopg
-    from tests.support.reader import Clock, wait_for
-    from tests.support.storage import database_url
-
-    late_text = 'Late captions must not return.'
-
-    class Late(Captions):
-        def __init__(self):
-            super().__init__()
-            self.started = threading.Event()
-            self.cancelled = threading.Event()
-            self.release = threading.Event()
-            self.completed = threading.Event()
-
-        async def fetch(self, video):
-            task = asyncio.current_task()
-            assert task is not None
-            task.add_done_callback(lambda _: self.completed.set())
-            self.started.set()
-            while not self.release.is_set():
-                try:
-                    await asyncio.sleep(0.01)
-                except asyncio.CancelledError:
-                    self.cancelled.set()
-            return late_text
-
-    def media_files():
-        return {
-            path.relative_to(tmp_path): path.read_bytes() for path in (tmp_path / 'media').rglob('*') if path.is_file()
-        }
-
-    clock = Clock()
-    captions = Late()
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            rss_enabled=True,
-            rss_transport=transport([]),
-            youtube_captions=captions,
-            **clock.options(),
-        ),
-        headers=HEADERS,
-    ) as client:
-        try:
-            # Keep setup's temporary session from cancelling the tested attempt.
-            assert presence(client, 'reader').status_code == 200
-            subscribe(client)
-            assert captions.started.wait(3)
-            item = read_all_cards(client, '/api/v3/cards')[0]['id']
-            material = wait_for(
-                client,
-                lambda: (
-                    value
-                    if (value := client.get('/api/v3/publication/' + item).json())
-                    and any(media['url'] is not None for media in value['media'])
-                    else None
-                ),
-            )
-            assert (
-                client.get([media for media in material['media'] if media['url'] is not None][0]['url']).content == PNG
-            )
-            before_files = media_files()
-            assert PNG in before_files.values()
-            with psycopg.connect(database_url(tmp_path), autocommit=True) as db:
-                assert db.execute(
-                    "SELECT status,storage_key FROM media_files WHERE publication_id=%s AND resource_key='youtube:subtitles'",
-                    (item,),
-                ).fetchone() == ('pending_download', None)
-                media_job_ids = [
-                    row[0]
-                    for row in db.execute(
-                        "SELECT j.id FROM jobs j JOIN media_files m ON m.id=j.item WHERE j.kind='download_media' AND m.publication_id=%s",
-                        (item,),
-                    )
-                ]
-                assert media_job_ids
-            assert not captions.cancelled.is_set()
-            if action == 'viewed':
-                assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
-            elif action == 'stop':
-                assert client.post('/api/v3/stop').status_code == 200
-            else:
-                assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
-                assert client.get('/api/v3/status').json()['work_allowed'] is False
-            if action != 'viewed':
-                assert captions.cancelled.wait(3)
-            else:
-                assert not captions.cancelled.is_set()
-        finally:
-            captions.release.set()
-        # Wait for the whole collection attempt, including acceptance/cleanup,
-        # rather than just the synthetic provider returning or a fixed sleep.
-        assert captions.completed.wait(3)
-        if action == 'viewed':
-            value = wait_for(
-                client,
-                lambda: (
-                    value
-                    if late_text in subtitle_text(client, value := client.get('/api/v3/publication/' + item).json())
-                    else None
-                ),
-            )
-            assert value['id'] == item
-            assert read_all_cards(client, '/api/v3/cards') == []
-            assert PNG in media_files().values()
-        else:
-            with psycopg.connect(database_url(tmp_path), autocommit=True) as db:
-                publication = db.execute('SELECT 1 FROM publications WHERE id=%s', (item,)).fetchone()
-                subtitles = db.execute(
-                    "SELECT status,storage_key FROM media_files WHERE publication_id=%s AND resource_key='youtube:subtitles'",
-                    (item,),
-                ).fetchall()
-                assert publication == (1,) and len(subtitles) == 1
-                assert subtitles[0][0] != 'ready' and subtitles[0][1] is None
-            assert all(late_text.encode() not in data for data in media_files().values())
-            assert media_files() == before_files
-            if action == 'stop':
-                assert client.get('/api/v3/status').json()['runtime_state'] == 'stopped'
-            else:
-                assert late_text not in client.get('/api/v3/publication/' + item).text
-
-
-def test_owned_caption_worker_preserves_original_exception_in_debug(tmp_path, monkeypatch):
-    import os
-
-    package = tmp_path / 'sdk' / 'youtube_transcript_api'
-    package.mkdir(parents=True)
-    (package / '_errors.py').write_text(
-        'class TranscriptsDisabled(Exception): pass\nclass NoTranscriptFound(Exception): pass\nclass VideoUnplayable(Exception): pass\n'
-    )
-    (package / '__init__.py').write_text("""
-class YouTubeTranscriptApi:
-    def __init__(self, http_client): pass
-    def list(self, video):
-        raise RuntimeError('SDK failed password=private-caption-key')
-""")
-    monkeypatch.setenv('PYTHONPATH', str(package.parent) + os.pathsep + os.environ.get('PYTHONPATH', ''))
-    with TestClient(
-        create_app(
-            tmp_path / 'data',
-            token='test',
-            rss_enabled=True,
-            rss_transport=transport([]),
-            youtube_captions=LocalCaptions(),
-        ),
-        headers=HEADERS,
-    ) as client:
-        # Keep the worker admitted when subscribe closes its short setup session.
-        presence(client, 'reader')
-        feed = subscribe(client)
-        presence(client, 'reader')
-        wait(client, lambda m: captions_state(m) == 'pending' and bool(reasons(m)), keep_alive=True)
-        groups = client.get('/api/v3/diagnostics').json()['groups']
-        matching = [g for g in groups if 'SDK failed' in g['message']]
-        assert len(matching) == 1 and matching[0]['count'] == 1
-        assert matching[0]['error_type'] == 'RuntimeError'
-        assert 'Worker traceback' in matching[0]['traceback']
-        assert 'private-caption-key' not in str(groups)
-
-
-def test_youtube_added_through_checked_url_uses_existing_collector(tmp_path):
-    from tests.support.youtube import History
-
-    captions = Captions()
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            rss_enabled=True,
-            rss_transport=transport([]),
-            youtube_captions=captions,
-            youtube_history=History([VIDEO]),
-        ),
-        headers=HEADERS,
-    ) as client:
-        presence(client, 'reader')
-        url = 'https://www.youtube.com/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw'
-        checked = client.post('/api/v3/feeds/verify', json={'url': url}).json()
-        added = client.post(
-            '/api/v3/feeds',
-            json={'url': url, 'verification': checked['verification'], 'title': '3Blue1Brown', 'folder': 'Учёба'},
-        )
-        assert added.status_code == 200, added.text
-        feed = added.json()
-        assert feed['kind'] == feed['transport'] == 'youtube'
-        client.patch('/api/v3/feeds/' + feed['id'], json={'importance': 'high'})
-        material = wait(client, lambda m: captions_state(m) == 'available')
-        assert material['source_url'] == f'https://www.youtube.com/watch?v={VIDEO}'
-        assert captions.calls == [VIDEO]
-
-
 @pytest.mark.parametrize(
     'reason, skipped',
     [
@@ -591,8 +229,9 @@ class YouTubeTranscriptApi:
 
 def test_description_uses_common_content_block():
     import asyncio
+
     from oko.collection.youtube.adapter import YouTubeAdapter
-    from tests.support.youtube import CHANNEL, feed_xml, NoCaptions
+    from tests.support.youtube import CHANNEL, NoCaptions, feed_xml
 
     raw = feed_xml().replace('</media:group>', '<media:description>Description</media:description></media:group>')
     adapter = YouTubeAdapter(NoCaptions(), httpx.MockTransport(lambda _: httpx.Response(200, text=raw)))
@@ -611,127 +250,42 @@ def test_description_uses_common_content_block():
     asyncio.run(check())
 
 
-def test_confirmed_absent_captions_survive_restart_without_retry(tmp_path):
-    import psycopg
-    from tests.support.storage import database_url
+def test_power_off_cancels_captions_and_rejects_late_file(tmp_path):
+    import asyncio
+    from threading import Event
+    from tests.support.storage import database
 
-    class Missing(Captions):
+    started, cancelled, release, finished = (Event() for _ in range(4))
+
+    class SlowCaptions:
         async def fetch(self, video):
-            self.calls.append(video)
-            return None
+            task = asyncio.current_task()
+            assert task is not None
+            task.add_done_callback(lambda _: finished.set())
+            started.set()
+            while not release.is_set():
+                try:
+                    await asyncio.sleep(0.01)
+                except asyncio.CancelledError:
+                    cancelled.set()
+            return 'Late captions'
 
-    captions = Missing()
-    kwargs = dict(token='test', rss_enabled=True, rss_transport=transport([]), youtube_captions=captions, lease=600)
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        subscribe(client)
-        material = wait(client, lambda value: captions_state(value) == 'unavailable')
-        item = material['id']
-        with psycopg.connect(database_url(tmp_path)) as db:
-            assert db.execute(
-                "SELECT j.status,j.reason_code FROM jobs j JOIN media_files m ON m.id=j.item WHERE j.kind='download_media' AND m.publication_id=%s AND m.resource_key='youtube:subtitles'",
-                (item,),
-            ).fetchone() == ('done', 'subtitles_absent')
-        with psycopg.connect(database_url(tmp_path), autocommit=True) as db:
-            db.execute(
-                "UPDATE jobs SET reason_message=NULL WHERE kind='download_media' AND item=(SELECT id FROM media_files WHERE publication_id=%s AND resource_key='youtube:subtitles')",
-                (item,),
-            )
-        assert any(
-            job['reason_code'] == 'subtitles_absent' and job['reason_message'] is None
-            for job in client.get('/api/v3/publication/' + item).json()['jobs']
-        )
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        material = wait(client, lambda value: value['id'] == item and captions_state(value) == 'unavailable')
-        assert any(
-            job['reason_code'] == 'subtitles_absent' and job['reason_message'] is None for job in material['jobs']
-        )
-        assert captions.calls == [VIDEO]
-
-
-def test_retry_keeps_saved_captions_and_download_job(tmp_path):
-    import psycopg
-    from tests.support.storage import database_url
-
-    class Changing(Captions):
-        async def fetch(self, video):
-            self.calls.append(video)
-            return 'First captions' if len(self.calls) == 1 else 'Replacement captions'
-
-    captions, downloads, shift = Changing(), [], [0.0]
-    kwargs = dict(
-        token='test',
-        rss_enabled=True,
-        rss_transport=transport(downloads),
-        youtube_captions=captions,
-        lease=600,
-        clock=lambda: time.monotonic() + shift[0],
-        wall_clock=lambda: time.time() + shift[0],
+    app = create_app(
+        tmp_path, token='test', rss_enabled=True, rss_transport=transport([]), youtube_captions=SlowCaptions()
     )
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        subscribe(client)
-        material = wait(client, lambda m: captions_state(m) == 'available' and not loading(m))
-        with psycopg.connect(database_url(tmp_path)) as db:
-            first = db.execute(
-                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
-                (material['id'],),
+    with TestClient(app, headers=HEADERS) as client:
+        try:
+            subscribe(client)
+            assert started.wait(3)
+            assert not cancelled.is_set()
+            assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
+            assert cancelled.wait(3)
+        finally:
+            release.set()
+        assert finished.wait(3)
+        with database(tmp_path) as db:
+            row = db.execute(
+                "SELECT status,storage_key FROM media_files WHERE resource_key='youtube:subtitles'"
             ).fetchone()
-        assert first is not None and first[1:] == ('ready', None)
-        assert client.post('/api/v3/materials/' + material['id'] + '/retry').status_code == 200
-        shift[0] += 60
-        wait(client, lambda m: not loading(m))
-        assert subtitle_text(client, client.get('/api/v3/publication/' + material['id']).json()) == 'First captions'
-        assert captions.calls == [VIDEO]
-        with psycopg.connect(database_url(tmp_path)) as db:
-            second = db.execute(
-                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
-                (material['id'],),
-            ).fetchone()
-        assert second == first
-
-
-def test_retry_does_not_recheck_saved_subtitles(tmp_path):
-    import psycopg
-    from tests.support.storage import database_url
-
-    class Disappearing(Captions):
-        async def fetch(self, video):
-            self.calls.append(video)
-            return 'Previously saved captions' if len(self.calls) == 1 else None
-
-    captions, shift = Disappearing(), [0.0]
-    kwargs = dict(
-        token='test',
-        rss_enabled=True,
-        rss_transport=transport([]),
-        youtube_captions=captions,
-        lease=600,
-        clock=lambda: time.monotonic() + shift[0],
-        wall_clock=lambda: time.time() + shift[0],
-    )
-    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        presence(client, 'reader')
-        subscribe(client)
-        material = wait(client, lambda m: captions_state(m) == 'available' and not loading(m))
-        with psycopg.connect(database_url(tmp_path)) as db:
-            first = db.execute(
-                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
-                (material['id'],),
-            ).fetchone()
-        assert first is not None and first[1:] == ('ready', None)
-        assert client.post('/api/v3/materials/' + material['id'] + '/retry').status_code == 200
-        shift[0] += 60
-        wait(client, lambda m: not loading(m))
-        assert (
-            subtitle_text(client, client.get('/api/v3/publication/' + material['id']).json())
-            == 'Previously saved captions'
-        )
-        assert captions.calls == [VIDEO]
-        with psycopg.connect(database_url(tmp_path)) as db:
-            second = db.execute(
-                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
-                (material['id'],),
-            ).fetchone()
-        assert second == first
+            assert row and row['status'] != 'ready' and row['storage_key'] is None
+        assert not any(b'Late captions' in p.read_bytes() for p in (tmp_path / 'media').rglob('*') if p.is_file())

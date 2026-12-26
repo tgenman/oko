@@ -1,13 +1,14 @@
-from tests.support.cards import read_all_cards
-
-"""Feed information through HTTP and atomic storage lifecycle boundaries."""
+import threading
 from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from oko.collection.contracts import DiscoveryResult, SourceObservation
 from tests.support.app import create_app
-from tests.support.filters import FilterSource, setup_filters, filter_model
-from tests.support.reader import HEADERS, wait_for
+from tests.support.cards import read_all_cards
+from tests.support.filters import FilterSource, filter_model, setup_filters
+from tests.support.reader import HEADERS, Clock, wait_for
 from tests.support.subscriptions import configured_sources
 
 
@@ -103,3 +104,114 @@ def test_unread_includes_hidden_and_viewed_dates_follow_actual_scope(tmp_path):
         create_app(tmp_path, token='test', source=FilterSource(), api_only=True), headers=HEADERS
     ) as client:
         assert client.get(path).json()['activity']['marked_read'] == stamp(clock[0])
+
+
+class CollectionProbe:
+    changes = None
+
+    def __init__(self):
+        self.rounds = []
+        self.condition = threading.Condition()
+
+    async def discover(self, cursor):
+        with self.condition:
+            self.rounds.append(cursor)
+            self.condition.notify_all()
+        return DiscoveryResult((), str(len(self.rounds)), SourceObservation())
+
+    async def fetch(self, publication):
+        raise AssertionError('No publications in this scenario')
+
+    def reached(self, count):
+        with self.condition:
+            assert self.condition.wait_for(lambda: len(self.rounds) == count, timeout=2), self.rounds
+
+    def unchanged(self, count):
+        with self.condition:
+            assert not self.condition.wait_for(lambda: len(self.rounds) != count, timeout=0.12), self.rounds
+
+
+def test_automatic_deadline_tracks_interval_changes_but_ignores_manual_collection(tmp_path):
+    clock, source = Clock(), CollectionProbe()
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, source=source, clock=clock), headers=HEADERS
+    ) as client:
+        source.reached(1)  # Existing initial collection.
+        clock.now = 999  # 899 seconds after startup.
+        source.unchanged(1)
+        assert client.post('/api/v3/collect', json={'scope': 'feed', 'feed_id': 'fixture'}).status_code == 200
+        source.reached(2)
+        clock.now = 1000
+        source.reached(3)  # Default 15 minutes; the manual command did not postpone it.
+        clock.now = 1899
+        source.unchanged(3)
+        assert client.post('/api/v3/collect').status_code == 200
+        source.reached(4)
+        clock.now = 1900
+        source.reached(5)
+
+        path = '/api/v3/settings/oko/global'
+        clock.now = 2500
+        source.unchanged(5)
+        assert client.patch(path, json={'feed_refresh_minutes': 20}).status_code == 200
+        clock.now = 2800
+        source.unchanged(5)  # The former 15-minute deadline was postponed.
+        clock.now = 3100
+        source.reached(6)
+        clock.now = 3200
+        assert client.patch(path, json={'feed_refresh_minutes': 1}).status_code == 200
+        source.reached(7)  # Already overdue: 100 seconds since the last automatic round.
+        assert client.patch(path, json={'feed_refresh_minutes': 2}).status_code == 200
+        clock.now = 3319
+        source.unchanged(7)
+        clock.now = 3320
+        source.reached(8)
+        assert client.patch(path, json={'feed_refresh_minutes': None}).status_code == 200
+        clock.now = 4219
+        source.unchanged(8)
+        clock.now = 4220
+        source.reached(9)
+
+
+SUBSCRIPTION_HEADERS = {'Authorization': 'Bearer test-token'}
+
+
+def test_effective_fields_reset_and_feed_permissions_survive_restart(tmp_path: Path):
+    configured_sources(tmp_path, [('https://source.test/example-feed', 'Saved', '3 Политика')])
+    with TestClient(create_app(tmp_path, token='test-token'), headers=SUBSCRIPTION_HEADERS) as client:
+        feed = client.get('/api/v3/subscriptions').json()['feeds'][0]
+        folder = feed['folder_id']
+        url = '/api/v3/settings/feed/' + feed['id']
+        assert client.patch('/api/v3/settings/oko/global', json={'theses': True}).status_code == 200
+        assert (
+            client.patch(
+                '/api/v3/settings/folder/' + folder, json={'prompt_theses': 'Только темы', 'originals': False}
+            ).status_code
+            == 200
+        )
+        result = client.patch(url, json={'prompt_filters': 'Без рекламы'}).json()
+        assert result['effective']['theses'] == {'value': True, 'origin': {'scope': 'oko', 'owner': 'global'}}
+        assert result['effective']['prompt_theses']['value'] == 'Только темы'
+        assert result['effective']['originals']['origin']['scope'] == 'folder'
+        assert result['effective']['prompt_filters']['value'] == 'Без рекламы'
+        assert (
+            client.patch(url, json={'prompt_theses': 'Коротко'}).json()['effective']['prompt_theses']['origin']['scope']
+            == 'feed'
+        )
+        reset = client.patch(url, json={'prompt_theses': None}).json()
+        assert reset['effective']['prompt_theses']['value'] == 'Только темы'
+        assert reset['overrides'] == {'prompt_filters': 'Без рекламы'}
+        patch = {'importance': 'high', 'public_ai': True}
+        assert client.patch('/api/v3/feeds/' + feed['id'], json=patch).status_code == 200
+        assert client.patch('/api/v3/feeds/' + feed['id'], json={'transport': 'telegram'}).status_code == 422
+        assert client.patch(url, json={'importance': 'high'}).status_code == 422
+        assert client.patch(url, json={'theses': 'yes'}).status_code == 422
+        assert client.patch(url, json={'originals': 'wrong'}).status_code == 422
+        assert client.patch('/api/v3/feeds/' + feed['id'], json={'folder_id': 'missing'}).status_code == 400
+    with TestClient(create_app(tmp_path, token='test-token'), headers=SUBSCRIPTION_HEADERS) as client:
+        restored = next(f for f in client.get('/api/v3/subscriptions').json()['feeds'] if f['id'] == feed['id'])
+        for field, value in patch.items():
+            assert restored[field] == value
+        assert 'processor' not in client.get(url).json()['effective']
+        assert client.get(url).json()['effective']['prompt_filters']['value'] == 'Без рекламы'
+        assert client.get('/api/v3/settings/folder/' + folder).json()['effective']['prompt_filters']['value'] == ''

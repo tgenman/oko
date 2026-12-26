@@ -3,13 +3,12 @@
 import asyncio
 import json
 import os
-from pathlib import Path
-import signal
 import socket
 import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -191,15 +190,8 @@ def test_credential_view_excludes_config_rules_and_preserves_refresh(tmp_path):
     assert json.loads((original / 'auth.json').read_text()) == updated
     assert (original / 'config.toml').read_text() == 'model_provider="untrusted"'
     assert not view.exists()
-
-
-def test_credential_refresh_cannot_overwrite_a_concurrent_new_login(tmp_path):
-    from oko.processing.codex_linux import credentials
     from oko.processing.contracts import ProcessingError
 
-    original = tmp_path / 'persistent'
-    original.mkdir(mode=0o700)
-    (original / 'auth.json').write_text(json.dumps(dict(auth_mode='chatgpt', tokens={})))
     with pytest.raises(ProcessingError, match='изменилась'):
         with credentials(original) as view:
             (view / 'auth.json').write_text(json.dumps(dict(auth_mode='chatgpt', tokens={'access_token': 'stale'})))
@@ -249,6 +241,7 @@ def test_cancelled_lease_does_not_hide_unexpected_supervisor_loss(tmp_path):
 
 def test_refreshed_token_survives_supervisor_exit_before_context_commit(tmp_path):
     import subprocess
+
     from oko.processing.codex_linux import credentials
 
     original = tmp_path / 'persistent'

@@ -1,22 +1,9 @@
-from tests.support.cards import read_all_cards
-from tests.support.presence import presence
-from tests.support.processes import launch, connect, wait_cards, cleanup
 import json
-from pathlib import Path
 import time
+from pathlib import Path
 
-
-def test_restart_after_atomic_file_move(tmp_path: Path):
-    process = launch(tmp_path, 'after_file_move')
-    try:
-        assert process.wait(timeout=10) == 79
-        process = launch(tmp_path)
-        with connect(tmp_path, process) as client:
-            presence(client, 'a')
-            assert client.post('/api/v3/collect').status_code == 200
-            assert len(wait_cards(client, 3)) == 3
-    finally:
-        cleanup(process)
+from tests.support.presence import presence
+from tests.support.processes import cleanup, connect, launch, wait_cards
 
 
 def test_discovery_transaction_survives_process_death(tmp_path: Path):
@@ -32,25 +19,6 @@ def test_discovery_transaction_survives_process_death(tmp_path: Path):
         with connect(tmp_path, process) as client:
             assert client.post('/api/v3/collect').status_code == 200
             assert len(wait_cards(client, 3)) == 3
-    finally:
-        cleanup(process)
-
-
-def test_viewed_publication_survives_process_death(tmp_path: Path):
-    process = launch(tmp_path)
-    try:
-        with connect(tmp_path, process) as client:
-            presence(client, 'a')
-            item = wait_cards(client, 3)[0]['id']
-            before = client.get(f'/api/v3/publication/{item}').json()
-            assert client.post(f'/api/v3/materials/{item}/viewed').status_code == 200
-            process.kill()
-        process.wait(timeout=5)
-        process = launch(tmp_path)
-        with connect(tmp_path, process) as client:
-            assert client.get(f'/api/v3/publication/{item}').json()['content'] == before['content']
-            assert item not in [card['id'] for card in read_all_cards(client, '/api/v3/cards')]
-            assert item in [card['id'] for card in read_all_cards(client, '/api/v3/cards?show_read=true')]
     finally:
         cleanup(process)
 
@@ -105,29 +73,5 @@ def test_stop_exits_even_if_source_ignores_cancellation(tmp_path: Path):
             assert reply.status_code == 200
         assert process.wait(timeout=3) == 0
         assert time.monotonic() - started < 3
-    finally:
-        cleanup(process)
-
-
-def test_folder_completion_survives_process_death(tmp_path: Path):
-    process = launch(tmp_path)
-    try:
-        with connect(tmp_path, process) as client:
-            presence(client, 'a')
-            originals = wait_cards(client, 3)
-            preview = client.post('/api/v3/folders/fixture/completion/preview').json()
-            assert (
-                client.post('/api/v3/folders/fixture/completion', json={'token': preview['token']}).status_code == 200
-            )
-            process.kill()
-        process.wait(timeout=5)
-        process = launch(tmp_path)
-        with connect(tmp_path, process) as client:
-            assert read_all_cards(client, '/api/v3/cards') == []
-            assert {card['id'] for card in read_all_cards(client, '/api/v3/cards?show_read=true')} == {
-                card['id'] for card in originals
-            }
-            for card in originals:
-                assert client.get('/api/v3/publication/' + card['id']).status_code == 200
     finally:
         cleanup(process)

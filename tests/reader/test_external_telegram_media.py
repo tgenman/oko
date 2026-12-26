@@ -1,11 +1,11 @@
 """External Telegram media are readable saved publications, not download errors."""
 
-from tests.support.telegram import configure_fast_web
 import httpx
 
 from tests.support.app import create_app
-from tests.support.telegram import settled
-from tests.support.telegram_web import external_page as page, AUDIO, VIDEO
+from tests.support.telegram import configure_fast_web, settled
+from tests.support.telegram_web import AUDIO, VIDEO
+from tests.support.telegram_web import external_page as page
 from tests.support.v3 import TestClient
 
 
@@ -31,113 +31,6 @@ def test_external_audio_is_saved_without_errors_and_is_typed_for_reader(tmp_path
         )
         assert media['url'] == 'https://t.me/fixture/11' and media['reason'] == 'public_preview_unavailable'
         assert cards[0]['external_attachment_kinds'] == ['audio']
-
-
-def test_local_video_copy_wins_over_later_web_restriction(tmp_path):
-    restricted = [False]
-
-    def response(request):
-        if request.url.host == 'cdn.example':
-            return httpx.Response(200, content=b'local-video', headers={'content-type': 'video/mp4'})
-        body = (
-            VIDEO
-            if restricted[0]
-            else '<a class="tgme_widget_message_video_player"><video src="https://cdn.example/video.mp4"></video></a>'
-        )
-        return httpx.Response(
-            200, text=page([(11, 'Same own text' + body)], before=int(request.url.params.get('before', '0')))
-        )
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
-        card = settled(client)[0]
-        url = '/api/v3/materials/' + card['id']
-        first = client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json()
-        video = next(a for a in [media for media in first['media'] if media['url'] is not None] if a['kind'] == 'video')
-        assert client.get(video['url']).content == b'local-video'
-        restricted[0] = True
-        client.post(url + '/retry')
-        settled(client, timeout=15)
-        second = client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json()
-        assert not any(block['type'] == 'external_media' for block in second['content'].get('blocks', []))
-        assert (
-            client.get(
-                next(
-                    a['url']
-                    for a in [media for media in second['media'] if media['url'] is not None]
-                    if a['kind'] == 'video'
-                )
-            ).content
-            == b'local-video'
-        )
-        problems = client.get('/api/v3/status/details').json()['problems']
-        assert problems['count'] == 0, problems
-
-
-import pytest
-
-
-def test_lost_local_file_does_not_turn_into_a_normal_external_notice(tmp_path):
-    restricted = [False]
-
-    def response(request):
-        if request.url.host == 'cdn.example':
-            return httpx.Response(200, content=b'local-video', headers={'content-type': 'video/mp4'})
-        video = (
-            VIDEO
-            if restricted[0]
-            else '<a class="tgme_widget_message_video_player"><video src="https://cdn.example/video.mp4"></video></a>'
-        )
-        return httpx.Response(
-            200, text=page([(11, 'Own text' + video)], before=int(request.url.params.get('before', '0')))
-        )
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
-        url = '/api/v3/materials/' + settled(client)[0]['id']
-        attachment = [
-            media
-            for media in client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json()['media']
-            if media['url'] is not None
-        ][0]
-        from tests.support.storage import database
-
-        media_id = attachment['url'].rsplit('/', 1)[-1]
-        with database(tmp_path) as db:
-            key = db.execute('SELECT storage_key FROM media_files WHERE id=%s', (media_id,)).fetchone()[0]
-        local_file = tmp_path / key
-        assert local_file.is_file()
-        local_file.unlink()
-        restricted[0] = True
-        client.post(url + '/retry')
-        settled(client)
-        from tests.support.reader import wait_for
-
-        recovered = wait_for(
-            client,
-            lambda: (
-                value
-                if (value := client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json())
-                and any(media['id'] == media_id and media['url'] for media in value['media'])
-                else None
-            ),
-        )
-        media = next(media for media in recovered['media'] if media['id'] == media_id)
-        assert client.get(media['url']).content == b'local-video'
-        assert client.get('/api/v3/status/details').json()['problems']['count'] == 0
-        with database(tmp_path) as db:
-            row = db.execute(
-                "SELECT status,reason_message FROM jobs WHERE kind='download_media' AND item=%s", (media_id,)
-            ).fetchone()
-            assert row is None
 
 
 def test_external_document_metadata_text_and_restart(tmp_path):
@@ -207,3 +100,42 @@ def test_external_document_metadata_text_and_restart(tmp_path):
             == media
         )
         assert client.get('/api/v3/status/details').json()['problems']['count'] == 0
+
+
+def test_local_video_copy_wins_over_later_web_restriction(tmp_path):
+    restricted = [False]
+
+    def response(request):
+        if request.url.host == 'cdn.example':
+            return httpx.Response(200, content=b'local-video', headers={'content-type': 'video/mp4'})
+        body = (
+            VIDEO
+            if restricted[0]
+            else '<a class="tgme_widget_message_video_player"><video src="https://cdn.example/video.mp4"></video></a>'
+        )
+        return httpx.Response(
+            200, text=page([(11, 'Same own text' + body)], before=int(request.url.params.get('before', '0')))
+        )
+
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
+        headers={'Authorization': 'Bearer test'},
+    ) as client:
+        configure_fast_web(client)
+        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
+        card = settled(client)[0]
+        path = '/api/v3/publication/' + card['id']
+
+        def local_video(publication):
+            video = next(m for m in publication['media'] if m['kind'] == 'video' and m['url'])
+            return client.get(video['url']).content
+
+        assert local_video(client.get(path).json()) == b'local-video'
+        restricted[0] = True
+        assert client.post('/api/v3/materials/' + card['id'] + '/retry').status_code == 200
+        settled(client, timeout=15)
+        second = client.get(path).json()
+        assert not any(block['type'] == 'external_media' for block in second['content'].get('blocks', []))
+        assert local_video(second) == b'local-video'
+        problems = client.get('/api/v3/status/details').json()['problems']
+        assert problems['count'] == 0, problems

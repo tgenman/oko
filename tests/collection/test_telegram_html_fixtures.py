@@ -1,9 +1,11 @@
-"""Recorded HTML evidence for #20, without pretending a web adapter exists."""
-
 import hashlib
-from html.parser import HTMLParser
 import json
+from html.parser import HTMLParser
 from pathlib import Path
+
+import pytest
+
+from oko.collection.contracts import SourceError
 
 ROOT = Path(__file__).resolve().parents[1] / 'fixtures/telegram'
 
@@ -53,9 +55,6 @@ def test_public_snapshots_preserve_actual_media_album_anchors_and_page_states():
     assert not empty.has_class('js-messages_more')
     assert not unavailable.has_class('tgme_channel_history')
     assert unavailable.has_class('tgme_page_description')
-
-
-def test_recorded_album_parser_does_not_create_individual_publications_for_parts():
     from oko.collection.telegram.web import parse_page
 
     posts = parse_page((ROOT / 'album.html').read_bytes(), 'durov').posts
@@ -64,11 +63,7 @@ def test_recorded_album_parser_does_not_create_individual_publications_for_parts
     assert len(albums) == 1
     assert albums[0].members == tuple(range(373, 382))
     assert not any(p.members == (member,) for p in posts for member in range(374, 382))
-
-
-def test_adapter_exposes_only_common_blocks_and_telegram_members():
     from oko.collection.telegram.adapter import content
-    from oko.collection.telegram.web import parse_page
 
     post = next(
         post for post in parse_page((ROOT / 'public.html').read_bytes(), 'telegram').posts if not post.malformed
@@ -77,3 +72,20 @@ def test_adapter_exposes_only_common_blocks_and_telegram_members():
     assert set(described.content['extra']['telegram']) == {'members'}
     assert 'manifest' not in described.content['extra']['telegram']
     assert 'blocks' in described.content
+
+
+@pytest.mark.parametrize(
+    'payload,adapter',
+    [
+        ({'format_version': 2, 'adapter': 'web', 'selection': {}, 'position': {}}, 'web'),
+        ({'format_version': 1, 'adapter': 'client', 'selection': {}, 'position': {}}, 'web'),
+        ({'after': 20, 'since': 1}, 'web'),
+        ({'format_version': 1, 'adapter': 'web', 'selection': {'scan_complete': 'false'}, 'position': {}}, 'web'),
+        ([], 'web'),
+    ],
+)
+def test_incompatible_cursor_is_visible_instead_of_resetting_history(payload, adapter):
+    from oko.collection.telegram.contracts import HistoryEnvelope
+
+    with pytest.raises(SourceError, match='курсор'):
+        HistoryEnvelope.decode(json.dumps(payload), adapter=adapter)

@@ -1,14 +1,14 @@
-"""Independent fetch/media completion must not lose a newer resource description."""
-
 import asyncio
 from dataclasses import replace
 
 import pytest
 
 from oko.collection.adapters import AdapterErrorKind, AdapterException, AdapterIssue
+from oko.domain.job import Job
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.job_claim import claim_job
 from tests.support.source import Image, StructuredSource, SyntheticMaterial
+from tests.support.storage import Store
 from tests.support.worker_library import collection_worker, worker_library
 
 
@@ -100,32 +100,17 @@ def test_media_key_cannot_read_outside_library(tmp_path, kind):
         assert external.read_text() == 'private'
     finally:
         store.db.close()
+    if kind == 'absolute':
+        from tests.support.app import create_app
+        from tests.support.reader import HEADERS
+        from tests.support.v3 import TestClient
 
-
-def test_reader_http_does_not_serve_a_media_key_outside_the_library(tmp_path):
-    from tests.support.app import create_app
-    from tests.support.reader import HEADERS
-    from tests.support.v3 import TestClient
-
-    root = tmp_path / 'library'
-    store, item, execution, tasks = worker_library(root)
-    try:
-        source = StructuredSource(None)
-        accept_material(store, item, image_material(source, store, item))
-        job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
-        secret = tmp_path / 'outside.txt'
-        secret.write_text('private')
-        with store.queue.transaction(lambda: True):
-            store.db.execute(
-                "UPDATE media_files SET status='ready',storage_key=%s WHERE id=%s", (str(secret), job.item)
-            )
-    finally:
-        store.db.close()
-    with TestClient(create_app(root, token='test', api_only=True), headers=HEADERS) as client:
-        response = client.get('/api/v3/materials/' + item + '/media/' + job.item)
-        assert response.status_code == 404
-        assert 'private' not in response.text
-        assert client.get('/api/v3/publication/' + item).status_code == 200
+        root = tmp_path / 'library'
+        with TestClient(create_app(root, token='test', api_only=True), headers=HEADERS) as client:
+            response = client.get('/api/v3/materials/' + item + '/media/' + job.item)
+            assert response.status_code == 404
+            assert 'private' not in response.text
+            assert client.get('/api/v3/publication/' + item).status_code == 200
 
 
 def test_failed_media_attempt_and_diagnostic_roll_back_together(tmp_path, monkeypatch):
@@ -235,3 +220,67 @@ def test_cancelled_caption_attempt_cannot_block_or_release_new_owner(tmp_path):
             store.db.close()
 
     asyncio.run(scenario())
+
+
+def test_media_job_reason_tracks_failure_and_success(tmp_path, postgres_url):
+    store = Store(tmp_path, lambda _: None, database_url=postgres_url)
+    try:
+        with store.db:
+            store.db.execute(
+                "INSERT INTO publications(id,platform,external_id) VALUES ('article','other_web','article')"
+            )
+            store.db.execute(
+                "INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status) VALUES ('file','article','image:1','https://example.test/file','file','pending_download')"
+            )
+            job = store.db.execute(
+                "INSERT INTO jobs(kind,item,status,generation) VALUES ('download_media','file','running',1) RETURNING id"
+            ).fetchone()[0]
+            store.collection_jobs.fail_media(
+                Job(job, 'download_media', 'file', 1),
+                AdapterIssue('media-too-large', 'Too large', AdapterErrorKind.permanent),
+            )
+            row = store.db.execute('SELECT reason_code,reason_message FROM jobs WHERE id=%s', (job,)).fetchone()
+            assert tuple(row) == ('media-too-large', 'Too large')
+            store.db.execute("UPDATE jobs SET status='running',generation=2 WHERE id=%s", (job,))
+            store.jobs.finish(Job(job, 'download_media', 'file', 2))
+            row = store.db.execute('SELECT reason_code,reason_message FROM jobs WHERE id=%s', (job,)).fetchone()
+            assert row is None
+    finally:
+        store.db.close()
+
+
+def test_retry_article_and_media_clears_reasons_but_preserves_source_wait(tmp_path, postgres_url):
+    store = Store(tmp_path, lambda _: None, database_url=postgres_url)
+    try:
+        with store.db:
+            store.db.execute(
+                "INSERT INTO publications(id,platform,external_id) VALUES ('article','other_web','article')"
+            )
+            deadline = store.wall_clock() + 3600
+            job = store.db.execute(
+                "INSERT INTO jobs(kind,item,status,generation,reason_code,reason_message,wait_scope,retry_at,next) VALUES ('fetch','article','unavailable',4,'source-wait','old','source',%s,123) RETURNING id",
+                (deadline,),
+            ).fetchone()[0]
+            store.queue.enqueue_fetch('article')
+            row = store.db.execute(
+                'SELECT status,generation,wait_scope,retry_at,reason_code,reason_message FROM jobs WHERE id=%s', (job,)
+            ).fetchone()
+            assert tuple(row) == ('pending', 5, 'source', deadline, None, None)
+            store.db.execute(
+                "INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status) VALUES ('file','article','image:1','https://example.test/file','file','unavailable')"
+            )
+            deadline = store.wall_clock() + 3600
+            job = store.db.execute(
+                "INSERT INTO jobs(kind,item,status,generation,wait_scope,retry_at,next,reason_code,reason_message) VALUES ('download_media','file','unavailable',1,'source',%s,123,'access','Restricted') RETURNING id",
+                (deadline,),
+            ).fetchone()[0]
+            store.jobs.retry_media('article')
+            row = store.db.execute(
+                'SELECT status,generation,wait_scope,retry_at,reason_code,reason_message FROM jobs WHERE id=%s', (job,)
+            ).fetchone()
+            assert tuple(row) == ('pending', 2, 'source', deadline, None, None)
+            assert (
+                store.db.execute("SELECT status FROM media_files WHERE id='file'").fetchone()[0] == 'pending_download'
+            )
+    finally:
+        store.db.close()
