@@ -22,7 +22,6 @@ test(
     await expect(external.locator('a')).toHaveAttribute('href', 'https://t.me/externalmedia/12');
     await expect(page.locator('#retry')).toBeHidden();
     await expect(page.locator('#status-toggle')).toHaveText('Problems · 0');
-    await page.screenshot({path: artifactPath('external-video-desktop.png')});
     await page.setViewportSize({width: 390, height: 844});
     await external.screenshot({path: artifactPath('external-video-mobile.png')});
     await page.setViewportSize({width: 1280, height: 900});
@@ -40,7 +39,6 @@ test(
         return status.problems.count;
       })
       .toBe(0);
-    await page.screenshot({path: artifactPath('external-audio-desktop.png')});
     const document = page.locator('[data-card]').filter({hasText: 'External document post'});
     await expect(document.getByRole('img', {name: 'Файл доступен у источника', exact: true})).toBeVisible();
     await document.click();
@@ -49,7 +47,6 @@ test(
     await expect(external.locator('a')).toHaveAttribute('href', 'https://t.me/externalmedia/13');
     await expect(page.locator('#retry')).toBeHidden();
     await document.locator('.external-media-badges').hover();
-    await page.screenshot({path: artifactPath('external-document-desktop.png')});
     await audio.click();
     await expect(external).not.toContainText('Бесы.txt');
     await document.click();

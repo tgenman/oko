@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 // Fetch/SDK rules do not require a DOM, reader server or browser.
 import type {ReaderError} from '../../frontend/src/api/errors';
 interface TransportRequest {
@@ -217,4 +218,33 @@ test('server rejection stays local with its message and diagnostic identity', as
     diagnosticId: 'feed-diagnostic',
   });
   expect(lost).toBe(false);
+});
+
+test('independent SDK accepts compatible versions and rejects another major before mutation', async () => {
+  const results = [];
+  for (const version of ['3.1.0', '3.0.1', '4.0.0']) {
+    const methods: string[] = [];
+    const api = createReaderApi({
+      token: 'synthetic',
+      origin: 'http://oko.test',
+      fetch: async (path, options) => {
+        methods.push(options?.method || 'GET');
+        return Response.json(String(path).endsWith('/status') ? {api_version: version} : {ok: true});
+      },
+    });
+    let error = '';
+    try {
+      await api.stop();
+    } catch (caught) {
+      error = String(caught);
+    }
+    results.push({version, methods, error});
+  }
+
+  for (const entry of results.slice(0, 2)) {
+    assert.equal(entry.error, '');
+    assert.deepEqual(entry.methods, ['GET', 'POST']);
+  }
+  assert.deepEqual(results[2]!.methods, ['GET']);
+  assert.match(results[2]!.error, /Unsupported Oko API version/);
 });

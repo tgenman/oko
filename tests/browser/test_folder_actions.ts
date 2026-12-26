@@ -1,7 +1,6 @@
 import type {ReaderFixture} from './support.ts';
 import {test} from 'node:test';
 import {reader, material, expect} from './support.ts';
-import {artifactPath} from './artifacts.ts';
 
 async function chooseFolder(r: ReaderFixture, id = 'f') {
   await r.page.locator('#folders [data-folder="' + id + '"]').click();
@@ -40,10 +39,10 @@ test('late folder completion preserves another folder material and confirmation 
         body: window.readerFixtures.cardPage(cards.filter((c) => c.feed_id === 'other-feed')),
       });
       readerTransport.replies.set('/api/v3/folders/f/completion/preview', {
-        body: {cards: 1, originals: 1, token: 'first'},
+        body: {cards_count: 1, publications_count: 1, token: 'first'},
       });
       readerTransport.replies.set('/api/v3/folders/other/completion/preview', {
-        body: {cards: 1, originals: 1, token: 'other'},
+        body: {cards_count: 1, publications_count: 1, token: 'other'},
       });
       readerTransport.held.set('/api/v3/folders/f/completion', true);
     });

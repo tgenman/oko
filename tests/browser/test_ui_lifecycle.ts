@@ -1,8 +1,8 @@
 import type {Route} from 'playwright';
 import {test} from 'node:test';
 import {reader, expect} from './support.ts';
-import {editSetting, settingsHome, feedOptions} from './settings-actions.ts';
-import {objects, models} from './settings-fixtures.ts';
+import {editSetting} from './settings-actions.ts';
+import {models} from './settings-fixtures.ts';
 import assert from 'node:assert/strict';
 
 test('a completed field write reconciles after Back without discarding a newer draft', async () => {
@@ -52,16 +52,29 @@ test('Back restores the current field and section links after a saved editor rer
     });
     await r.api('settings/oko/global', 'PATCH', {theses: true});
     await r.page.locator('#settings-open').click();
-    await editSetting(r.page, 'theses');
-    await r.page.locator('#setting-theses').uncheck();
+    await expect(r.page.getByRole('button', {name: 'Reading', exact: true})).toBeVisible();
+    await expect(r.page.locator('#setting-theses')).toBeHidden();
+    await r.page.getByRole('button', {name: 'Reading', exact: true}).click();
+    await expect(r.page.getByRole('button', {name: /Show Original Publication/})).toHaveCount(0);
+    await expect(r.page.locator('#setting-originals')).toHaveCount(0);
+    await r.page.getByRole('button', {name: /Publication Summaries/}).click();
+    await r.page.getByRole('switch', {name: 'Publication Summaries'}).uncheck();
+    expect((await r.api('settings/oko/global')).effective.theses.value).toBe(true);
     await r.page.getByRole('button', {name: 'Save', exact: true}).click();
     await expect(r.page.locator('#settings-message')).toHaveText('Setting saved');
+    expect((await r.api('settings/oko/global')).effective.theses.value).toBe(false);
     await r.page.locator('#settings-dialog .settings-back').click();
     const field = r.page.getByRole('button', {name: 'Publication Summaries', exact: true});
     await expect(field).toBeFocused();
     await expect(field).toHaveAccessibleDescription('Disabled');
     await r.page.locator('#settings-dialog .settings-back').click();
     await expect(r.page.getByRole('button', {name: 'Reading', exact: true})).toBeFocused();
+    await r.page.keyboard.press('Escape');
+    await r.page.locator('#settings-open').click();
+    await r.page.getByRole('button', {name: 'Reading', exact: true}).click();
+    await expect(r.page.getByRole('button', {name: /Publication Summaries/})).toContainText('Disabled');
+    expect(await r.page.locator('#settings-dialog').evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+    expect(r.errors).toEqual([]);
   } finally {
     await r.close();
   }

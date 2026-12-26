@@ -3,7 +3,6 @@ import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
 import {addSources} from './connections';
 import {reader, material} from './support';
-import {artifactPath} from './artifacts';
 
 test(
   'folder menu A preserves selection and supports settings, rename, read all and empty-only deletion',
@@ -36,7 +35,6 @@ test(
       '✎Rename…',
       '⌫Delete…',
     ]);
-    await page.screenshot({path: artifactPath('folder-menu-a.png')});
     await page.keyboard.press('End');
     await expect(page.getByRole('menuitem', {name: 'Delete…', exact: true})).toBeFocused();
     await page.keyboard.press('Escape');
@@ -48,7 +46,6 @@ test(
     await row(science.id).click({button: 'right'});
     await page.getByRole('menuitem', {name: 'Delete…', exact: true}).click();
     await expect(page.locator('#folder-action-heading')).toHaveText('Folder Is Not Empty');
-    await page.screenshot({path: artifactPath('folder-menu-nonempty.png')});
     await page.getByRole('button', {name: 'OK', exact: true}).click();
     expect((await api('subscriptions')).feeds).toHaveLength(2);
     await row(science.id).click({button: 'right'});

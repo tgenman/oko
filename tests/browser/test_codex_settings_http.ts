@@ -2,7 +2,6 @@ import {addSources} from './connections';
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader.ts';
-import {artifactPath} from './artifacts.ts';
 
 test(
   'production HTTP saves choices, reads provenance and recreates material from the browser',
@@ -20,13 +19,19 @@ test(
     await page.locator('[data-settings-target="models"]').click();
     await page.locator('[data-settings-target="codex"]').click();
     await expect(page.locator('#codex-theses-model')).toHaveValue('synthetic');
+    await expect(page.locator('#codex-choices fieldset')).toHaveCount(2);
+    await expect(page.locator('#codex-theses-effort')).toHaveValue('low');
+    await expect(page.locator('#codex-theses-fast')).not.toBeChecked();
     await page.locator('#codex-save').click();
     await expect(page.locator('#codex-choice-status')).toContainText('saved');
-    expect((await api('processors/codex')).configuration!.theses).toEqual({
-      model: 'synthetic',
-      reasoning_effort: 'low',
-      fast: false,
-    });
+    const config = (await api('processors/codex')).configuration;
+    expect(config!.theses).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
+    expect(Object.keys(config!).sort()).toEqual(['filter', 'theses']);
+    expect(config!.filter).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
+    const width = await page
+      .locator('#settings-dialog')
+      .evaluate((dialog) => ({scroll: dialog.scrollWidth, client: dialog.clientWidth}));
+    expect(width.scroll).toBeLessThanOrEqual(width.client + 1);
     await page.locator('#settings-close').click();
     await api('feeds/' + feed.id, 'PATCH', {public_ai: true});
     await api('settings/oko/global', 'PATCH', {theses: true});
@@ -52,29 +57,3 @@ test(
     expect(errors).toEqual([]);
   },
 );
-
-test('model settings save independent Codex choices through production HTTP', {timeout: 30000}, async (t) => {
-  const {page, api, openReader} = await productionReader(t);
-  await page.setViewportSize({width: 1280, height: 900});
-  await openReader();
-  await expect(page.locator('#collect')).toBeEnabled();
-  await page.locator('#settings-open').click();
-  await page.locator('[data-settings-target="models"]').click();
-  await page.getByRole('button', {name: 'Codex', exact: true}).click();
-  await expect(page.locator('#codex-choices fieldset')).toHaveCount(2);
-  await expect(page.locator('#codex-theses-effort')).toHaveValue('low');
-  await expect(page.locator('#codex-theses-fast')).not.toBeChecked();
-  await page.locator('#codex-save').click();
-  await expect(page.locator('#codex-choice-status')).toContainText('saved');
-  const config = (await api('processors/codex')).configuration;
-  expect(config!.theses).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
-  expect(Object.keys(config!).sort()).toEqual(['filter', 'theses']);
-  expect(config!.filter).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
-  const width = await page
-    .locator('#settings-dialog')
-    .evaluate((dialog) => ({scroll: dialog.scrollWidth, client: dialog.clientWidth}));
-  expect(width.scroll).toBeLessThanOrEqual(width.client + 1);
-  const screenshot = artifactPath('react-models-desktop.png');
-  await page.screenshot({path: screenshot, fullPage: true});
-  console.log('Models screenshot: ' + screenshot);
-});

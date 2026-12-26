@@ -1,6 +1,5 @@
 import type {Page} from 'playwright';
 import {test} from 'node:test';
-import {artifactPath} from './artifacts';
 import {reader, material, expect} from './support.ts';
 import assert from 'node:assert/strict';
 
@@ -68,7 +67,6 @@ test('opened publication shows variant B with avatar and wrapping long feed and 
     expect(layout.bylineTop).toBeGreaterThanOrEqual(layout.titleBottom);
     expect(layout.textTop).toBeGreaterThan(layout.bylineBottom);
     expect(layout.overflow).toBe(false);
-    await r.page.screenshot({path: artifactPath('opened-feed-identity-b.png')});
     await r.page.locator('#cards button').filter({hasText: 'two'}).click();
     await expect(r.page.locator('#material-feed-title')).toHaveText('Другой фид');
     await expect(avatar).toHaveCount(0);
@@ -112,45 +110,38 @@ test('opened publication shows variant B with avatar and wrapping long feed and 
   }
 });
 
-test('switch clears old material immediately and ignores late opening errors', async () => {
+test('switch clears old material and ignores late success and failure', async () => {
   const r = await reader();
   try {
-    await r.start([material('A'), material('B'), material('C')]);
+    await r.start([material('A'), material('B'), material('C'), material('D')]);
     await r.page.locator('#cards').getByRole('button', {name: /^A/}).click();
     await expect(r.page.locator('#text')).toHaveText('Текст A');
     await r.page.evaluate(() => {
       readerTransport.held.set('/api/v3/publication/B', true);
       readerTransport.held.set('/api/v3/publication/C', true);
+      readerTransport.held.set('/api/v3/publication/D', true);
     });
     await r.page.getByRole('button', {name: /^B/}).click();
     await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/B'));
     await expect(r.page.locator('#text')).toHaveText('');
     await expect(r.page.locator('#empty')).toHaveText('Loading item…');
+    await r.page.locator('[data-card="D"]').click();
+    await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/D'));
     await r.page.locator('#cards').getByRole('button', {name: /^C/}).click();
     await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/C'));
     await r.page.evaluate((body) => readerTransport.release('/api/v3/publication/C', body), material('C'));
     await expect(r.page.locator('#text')).toHaveText('Текст C');
+    await r.page.evaluate((body) => readerTransport.release('/api/v3/publication/D', body), material('D'));
+    await settle(r.page);
+    await expect(r.page.locator('#text')).toHaveText('Текст C');
     await r.page.evaluate(() => readerTransport.release('/api/v3/publication/B', {detail: 'Поздняя ошибка B'}, 500));
     await settle(r.page);
     await expect(r.page.locator('#text')).toHaveText('Текст C');
-    assert.deepEqual(r.errors, []);
-  } finally {
-    await r.close();
-  }
-});
-
-test('late success of an old opening cannot replace the selected card', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('A'), material('B')]);
-    await r.page.evaluate(() => readerTransport.held.set('/api/v3/publication/A', true));
-    await r.page.locator('#cards').getByRole('button', {name: /^A/}).click();
-    await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/A'));
-    await r.page.getByRole('button', {name: /^B/}).click();
-    await expect(r.page.locator('#text')).toHaveText('Текст B');
-    await r.page.evaluate((body) => readerTransport.release('/api/v3/publication/A', body), material('A'));
-    await settle(r.page);
-    await expect(r.page.locator('#text')).toHaveText('Текст B');
+    await r.page.evaluate(() =>
+      readerTransport.replies.set('/api/v3/publication/B', {status: 503, body: {detail: 'Ошибка открытия'}}),
+    );
+    await r.page.locator('[data-card="B"]').click();
+    await expect(r.page.locator('#empty')).toContainText('Ошибка открытия');
     assert.deepEqual(r.errors, []);
   } finally {
     await r.close();
@@ -339,59 +330,22 @@ test('viewing in another tab keeps its pending opening and preserves unrelated f
   }
 });
 
-for (const interruption of ['stop']) {
-  test(interruption + ' rejects a delayed material response', async () => {
-    const r = await reader();
-    try {
-      await r.start([material('A')]);
-      await r.page.evaluate(() => readerTransport.held.set('/api/v3/publication/A', true));
-      await r.page.locator('#cards').getByRole('button', {name: /^A/}).click();
-      await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/A'));
-      if (interruption === 'stop')
-        await r.page.evaluate(() => {
-          readerTransport.replies.get('/api/v3/status')!.body!.stopped = true;
-        });
-      else {
-        await r.page.evaluate(() =>
-          readerTransport.replies.set('/api/v3/status', {status: 503, body: {detail: 'Связь потеряна'}}),
-        );
-      }
-      await expect(r.page.locator('#empty')).toHaveText('Select an item');
-      await r.page.evaluate((body) => readerTransport.release('/api/v3/publication/A', body), material('A'));
-      await settle(r.page);
-      await expect(r.page.locator('#text')).toHaveText('');
-      await expect(r.page.locator('#material')).toBeHidden();
-      assert.deepEqual(r.errors, []);
-    } finally {
-      await r.close();
-    }
-  });
-}
-
-test('background processing updates keep long material visible and preserve scroll while waiting', async () => {
+test('stop rejects a delayed material response', async () => {
   const r = await reader();
   try {
-    await r.start([material('long', {text: 'Длинный текст\n'.repeat(500)})]);
-    await r.page.locator('[data-card="long"]').click();
-    await expect(r.page.locator('#text')).toContainText('Длинный текст');
-    await r.page.locator('article').evaluate((node) => (node.scrollTop = 700));
-    const before = await r.page.locator('article').evaluate((node) => node.scrollTop);
-    expect(before).toBeGreaterThan(100);
+    await r.start([material('A')]);
+    await r.page.evaluate(() => readerTransport.held.set('/api/v3/publication/A', true));
+    await r.page.locator('#cards').getByRole('button', {name: /^A/}).click();
+    await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/A'));
     await r.page.evaluate(() => {
-      const t = readerTransport;
-      t.held.set('/api/v3/publication/long', true);
+      readerTransport.replies.get('/api/v3/status')!.body!.stopped = true;
     });
-    await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/long'));
-    await expect(r.page.locator('#text')).toContainText('Длинный текст');
-    expect(await r.page.locator('article').evaluate((node) => node.scrollTop)).toBe(before);
-    await r.page.evaluate(() =>
-      readerTransport.release(
-        '/api/v3/publication/long',
-        readerTransport.replies.get('/api/v3/publication/long')!.body,
-      ),
-    );
-    await expect(r.page.locator('#text')).toContainText('Длинный текст');
-    expect(await r.page.locator('article').evaluate((node) => node.scrollTop)).toBe(before);
+    await expect(r.page.locator('#empty')).toHaveText('Select an item');
+    await r.page.evaluate((body) => readerTransport.release('/api/v3/publication/A', body), material('A'));
+    await settle(r.page);
+    await expect(r.page.locator('#text')).toHaveText('');
+    await expect(r.page.locator('#material')).toBeHidden();
+    assert.deepEqual(r.errors, []);
   } finally {
     await r.close();
   }
@@ -403,16 +357,23 @@ test('new text waits for a button, keeps its paragraph and never mixes summaries
     const text = Array.from({length: 90}, (_, i) => 'Абзац ' + i + ' ' + 'сохранённый текст '.repeat(10)).join('\n\n');
     const old = material('A', {
       text,
-      revision_id: 'old',
-      theses: {
-        state: 'ready',
-        error: null,
-        result: {points: ['Старые тезисы'], references: [[]], provenance: {kind: 'unknown', reason: 'not_recorded'}},
-      },
+      summarized_content: {points: [{text: 'Старые тезисы', source_publication_ids: []}]},
+      processing_metadata: {summary: {processor: 'codex', model: 'example', completed_at: 10}},
+      jobs: [
+        {
+          operation: 'theses',
+          object_id: 'A',
+          status: 'running',
+          reason_code: null,
+          reason_message: null,
+          retry_at: null,
+        },
+      ],
     });
     await r.start([old]);
     await r.page.locator('[data-card="A"]').click();
     await expect(r.page.locator('#theses')).toHaveText('Старые тезисы');
+    await expect(r.page.locator('#ai-status')).toContainText('Generating summary');
     await r.page
       .locator('#text [data-reading-paragraph]')
       .nth(25)
@@ -421,25 +382,33 @@ test('new text waits for a button, keeps its paragraph and never mixes summaries
     const freshText = 'Новый первый абзац\n\n'.repeat(8) + text;
     const fresh = {
       ...old,
+      jobs: [],
       content: {blocks: [{type: 'text' as const, role: 'body' as const, text: freshText}]},
       summarized_content: {points: [{text: 'Новые тезисы', source_publication_ids: []}]},
     };
+    const article = r.page.locator('article');
+    const scroll = await article.evaluate((node) => node.scrollTop);
+    expect(scroll).toBeGreaterThan(100);
+    await r.page.evaluate(() => readerTransport.held.set('/api/v3/publication/A', true));
+    await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/publication/A'));
+    await expect(r.page.locator('#text')).toHaveText(text);
+    expect(await article.evaluate((node) => node.scrollTop)).toBe(scroll);
+    await r.page.evaluate((fresh) => readerTransport.release('/api/v3/publication/A', fresh), fresh);
     await r.page.evaluate((fresh) => readerTransport.replies.set('/api/v3/publication/A', {body: fresh}), fresh);
     await expect(r.page.locator('#material-update-button')).toBeVisible();
+    expect(await article.evaluate((node) => node.scrollTop)).toBe(scroll);
     await expect(r.page.locator('#text')).toHaveText(text);
     await expect(r.page.locator('#theses')).toHaveText('Старые тезисы');
     expect(
       Math.abs((await r.page.locator('#text [data-reading-paragraph]').nth(25).boundingBox())!.y - before!.y),
     ).toBeLessThan(2);
     // Click without scrolling the article to the update banner.
-    await r.page.screenshot({path: artifactPath('version-available.png')});
     await r.page.locator('#material-update-button').click();
     await expect(r.page.locator('#text')).toHaveText(freshText);
     await expect(r.page.locator('#theses')).toHaveText('Новые тезисы');
     expect(
       Math.abs((await r.page.locator('#text [data-reading-paragraph]').nth(33).boundingBox())!.y - before!.y),
     ).toBeLessThan(2);
-    await r.page.screenshot({path: artifactPath('version-switched.png')});
     assert.deepEqual(r.errors, []);
   } finally {
     await r.close();
@@ -456,6 +425,19 @@ test('removed cards and connection loss keep loaded text, reload drops it', asyn
       readerTransport.replies.set('/api/v3/cards', {body: window.readerFixtures.cardPage([])}),
     );
     await expect(r.page.locator('#cards button')).toHaveCount(0);
+    await expect(r.page.locator('#text')).toHaveText('Текст A');
+    await r.page.evaluate(() =>
+      readerTransport.replies.set('/api/v3/publication/A', {
+        status: 404,
+        body: {
+          code: 'resource_not_found',
+          message: 'Publication not found',
+          details: {resource: {kind: 'material', material_id: 'A'}},
+          diagnostic_id: null,
+        },
+      }),
+    );
+    await expect(r.page.locator('#material-retained')).toBeVisible();
     await expect(r.page.locator('#text')).toHaveText('Текст A');
     await r.page.evaluate(() =>
       readerTransport.replies.set('/api/v3/status', {status: 503, body: {detail: 'Offline'}}),
@@ -490,7 +472,7 @@ test('storage replacement rejects old media replies and stages the replacement b
         return new Response(await reply.text(), {status: reply.status, headers: responseHeaders});
       };
     });
-    await r.start([material('A', {revision_id: 'old', media: []})]);
+    await r.start([material('A', {media: []})]);
     await r.page.evaluate((url) => {
       const reply = readerTransport.replies.get('/api/v3/publication/A');
       if (!reply?.body || typeof reply.body !== 'object') throw new Error('Missing material fixture');
@@ -570,7 +552,6 @@ test('reply context is a compact separate card with safe navigation and local ex
     assert.equal(await link.getAttribute('target'), '_blank');
     assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
     assert.equal(await card.locator('.reply-preview-text').evaluate((e) => getComputedStyle(e).webkitLineClamp), '2');
-    await r.page.screenshot({path: artifactPath('telegram-reply-compact-desktop.png')});
     // Local expansion must not request unrelated content. Collection status,
     // and version polling run independently.
     const requests = await r.page.evaluate(() => readerTransport.requests);
@@ -610,10 +591,8 @@ test('reply context is a compact separate card with safe navigation and local ex
     assert.ok(polls.length >= 2);
     assert.ok(polls.every((q) => q.method === 'GET' && !q.body));
     assert.ok(!observed.some((q) => q.url === '/api/v3/reading/check'));
-    await r.page.screenshot({path: artifactPath('telegram-reply-desktop.png')});
     await r.page.setViewportSize({width: 1120, height: 900});
     await card.getByRole('button', {name: 'Свернуть'}).click();
-    await r.page.screenshot({path: artifactPath('telegram-reply-narrow.png')});
     assert.equal(await card.evaluate((e) => e.scrollWidth <= e.clientWidth), true);
     await r.page.setViewportSize({width: 1280, height: 900});
     await r.page.locator('#cards').getByRole('button', {name: /^B/}).click();
@@ -701,7 +680,7 @@ test('a late old-library publication response cannot cross an accepted storage r
         return original(url, options);
       };
     });
-    await r.start([material('A', {revision_id: 'same', text: 'Original text'})]);
+    await r.start([material('A', {text: 'Original text'})]);
     await r.page.locator('[data-card="A"]').click();
     await expect(r.page.locator('#text')).toHaveText('Original text');
     await r.page.evaluate(() => {
@@ -752,82 +731,22 @@ test('a late old-library publication response cannot cross an accepted storage r
   }
 });
 
-test('processing and error states show the current attempt without inventing a retry schedule', async () => {
+test('processing errors distinguish waiting, retry and stale results', async () => {
   const r = await reader();
   try {
-    await r.page.addInitScript(() => {
-      const original = window.fetch.bind(window),
-        state = {mode: 'processing'};
-      Object.assign(window, {publicationProcessingState: state});
-      window.fetch = async (url, options) => {
-        if (String(url) !== '/api/v3/publication/A') return original(url, options);
-        const headers = new Headers(options?.headers);
-        headers.delete('If-None-Match');
-        const response = await original(url, {...options, headers}),
-          body = await response.json();
-        body.theses = {state: state.mode, result: null, error: state.mode === 'error' ? 'Processor unavailable' : null};
-        body.jobs = [
+    const attempt = (status: 'running' | 'failed' | 'pending') =>
+      material('A', {
+        jobs: [
           {
             operation: 'theses',
             object_id: 'A',
-            status: state.mode === 'processing' ? 'running' : state.mode === 'error' ? 'failed' : 'pending',
+            status,
             reason_code: null,
-            reason_message: state.mode === 'error' ? 'Processor unavailable' : null,
+            reason_message: status === 'failed' ? 'Processor unavailable' : null,
             retry_at: null,
           },
-        ];
-        return new Response(JSON.stringify(body), {
-          headers: {'Content-Type': 'application/json', ETag: '"' + state.mode + '"'},
-        });
-      };
-    });
-    await r.start([material('A')]);
-    await r.page.locator('[data-card="A"]').click();
-    await expect(r.page.locator('#ai-status')).toHaveText('Generating summary');
-    await expect(r.page.locator('#theses-retry')).toBeHidden();
-    await r.page.evaluate(() => {
-      (window as unknown as {publicationProcessingState: {mode: string}}).publicationProcessingState.mode = 'error';
-    });
-    await expect(r.page.locator('#ai-status')).toHaveText('Processor unavailable');
-    await expect(r.page.locator('#theses-retry')).toBeVisible();
-    await r.page.evaluate(() => {
-      (window as unknown as {publicationProcessingState: {mode: string}}).publicationProcessingState.mode = 'pending';
-    });
-    await expect(r.page.locator('#ai-status')).toHaveText('Waiting for Codex');
-    await expect(r.page.locator('#theses-retry')).toBeHidden();
-  } finally {
-    await r.close();
-  }
-});
-
-test('HTTP 404 after opening retains the already displayed publication', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('gone')]);
-    await r.page.locator('[data-card="gone"]').click();
-    await expect(r.page.locator('#text')).toHaveText('Текст gone');
-    await r.page.evaluate(() =>
-      readerTransport.replies.set('/api/v3/publication/gone', {
-        status: 404,
-        body: {
-          code: 'resource_not_found',
-          message: 'Publication not found',
-          details: {resource: {kind: 'material', material_id: 'gone'}},
-          diagnostic_id: null,
-        },
-      }),
-    );
-    await expect(r.page.locator('#material-retained')).toBeVisible();
-    await expect(r.page.locator('#text')).toHaveText('Текст gone');
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
-test('stale filter keeps its reason and current processing error visible', async () => {
-  const r = await reader();
-  try {
+        ],
+      });
     const item = material('stale', {
       filtered_content: {hidden: true, reason: 'Реклама', removed: [], blocks: []},
       summarized_content: {points: [{text: 'Saved summary', source_publication_ids: ['stale']}]},
@@ -851,7 +770,21 @@ test('stale filter keeps its reason and current processing error visible', async
         },
       ],
     });
-    await r.start([item]);
+    await r.page.clock.install();
+    await r.start([attempt('running'), item]);
+    await r.page.locator('[data-card="A"]').click();
+    await expect(r.page.locator('#ai-status')).toHaveText('Generating summary');
+    await expect(r.page.locator('#theses-retry')).toBeHidden();
+    for (const [status, message] of [
+      ['failed', 'Processor unavailable'],
+      ['pending', 'Waiting for Codex'],
+    ] as const) {
+      await r.page.evaluate((body) => readerTransport.replies.set('/api/v3/publication/A', {body}), attempt(status));
+      await r.page.clock.fastForward(1100);
+      await expect(r.page.locator('#ai-status')).toHaveText(message);
+      if (status === 'failed') await expect(r.page.locator('#theses-retry')).toBeVisible();
+      else await expect(r.page.locator('#theses-retry')).toBeHidden();
+    }
     await r.page.locator('[data-card="stale"]').click();
     await expect(r.page.locator('#filter-status')).toContainText('Filter out of date');
     await expect(r.page.locator('#filter-status')).toContainText('Реклама');

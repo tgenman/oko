@@ -32,11 +32,13 @@ async function status(r: ReaderFixture, current: Problem[]) {
       }),
     {current},
   );
+  await r.page.clock.fastForward(1100);
 }
 
 test('late status-target opening cannot navigate a reopened settings menu', async () => {
   const r = await reader();
   try {
+    await r.page.clock.install();
     await r.start([]);
     await status(r, [modelProblem]);
     await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 1');
@@ -60,7 +62,7 @@ test('late status-target opening cannot navigate a reopened settings menu', asyn
     await r.page.locator('#settings-open').click();
     await expect(r.page.locator('#settings-dialog')).toHaveAttribute('data-settings-view', 'home');
     await r.page.evaluate(() => window.releaseOldMenu());
-    await r.page.waitForTimeout(150);
+    await r.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(r.page.locator('#settings-dialog')).toHaveAttribute('data-settings-view', 'home');
   } finally {
     await r.close();
@@ -70,6 +72,7 @@ test('late status-target opening cannot navigate a reopened settings menu', asyn
 test('offline state keeps last problems without a false zero and distinguishes a confirmed stop', async () => {
   const r = await reader();
   try {
+    await r.page.clock.install();
     await r.start([]);
     await status(r, [modelProblem]);
     await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 1');
@@ -92,20 +95,8 @@ test('offline state keeps last problems without a false zero and distinguishes a
     await r.page.locator('#status-toggle').click();
     await expect(r.page.locator('#status-panel')).toContainText('Oko stopped');
     await expect(r.page.locator('.status-action')).toBeDisabled();
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
-test('expanded problem keeps focus across updates and disappears when resolved', async () => {
-  const r = await reader();
-  try {
-    await r.start([]);
     await status(r, [modelProblem]);
-    await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 1');
-    await openAdmin(r.page);
-    await r.page.locator('#status-toggle').click();
+    await expect(r.page.locator('.status-action')).toBeEnabled();
     const summary = r.page.locator('[data-problem-id="' + modelProblem.id + '"] summary');
     await summary.click();
     await status(r, [{...modelProblem, id: 'another'}, modelProblem]);
@@ -125,6 +116,7 @@ test('expanded problem keeps focus across updates and disappears when resolved',
 test('viewing in another tab preserves problem references', async () => {
   const r = await reader();
   try {
+    await r.page.clock.install();
     await r.start([material('one')]);
     const other = await r.context.newPage();
     await r.start([material('one')], other);

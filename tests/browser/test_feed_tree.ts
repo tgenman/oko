@@ -1,12 +1,6 @@
 import {addSources} from './connections';
 import {test} from 'node:test';
 import {reader, expect} from './support.ts';
-import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
-const screenshots = fs.mkdtempSync(path.join(os.tmpdir(), 'oko-feed-tree-'));
-const artifactPath = (name: string) => path.join(screenshots, name);
-console.log('Screenshots:', screenshots);
 
 test('feed settings independently expand folders and return to the selected object after catalog refresh', async () => {
   const r = await reader();
@@ -58,8 +52,6 @@ test('feed settings independently expand folders and return to the selected obje
         ),
       ),
     ).toEqual([]);
-    await r.page.setViewportSize({width: 1280, height: 900});
-    await r.page.screenshot({path: artifactPath('feed-tree-settings-desktop.png')});
     expect(r.errors).toEqual([]);
   } finally {
     await r.close();

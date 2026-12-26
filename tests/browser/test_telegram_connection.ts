@@ -15,7 +15,7 @@ async function setup() {
   return r;
 }
 
-test('Telegram web connection sends exact history', async () => {
+test('Telegram sends exact history and shows failures only in the submitting form', async () => {
   const r = await setup();
   try {
     await r.page.locator('#telegram-peer').fill('https://t.me/s/channel/42');
@@ -39,49 +39,7 @@ test('Telegram web connection sends exact history', async () => {
       ),
     );
     await expect(r.page.locator('#telegram-message')).toHaveText('Недоступен');
-    assert.deepEqual(r.errors, []);
-  } finally {
-    await r.close();
-  }
-});
-
-test('duplicate public Telegram source remains visible', async () => {
-  const r = await setup();
-  try {
-    await r.page.locator('#telegram-peer').fill('@channel');
-    await r.page.locator('#telegram-add').click();
-    await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/telegram/connect'));
-    await r.page.evaluate(() =>
-      readerTransport.release(
-        '/api/v3/telegram/connect',
-        {
-          code: 'duplicate_source',
-          message: 'Already added',
-          details: {
-            existing_feeds: [
-              {
-                feed_id: 'old',
-                title: 'Channel',
-                access: {kind: 'web', preview_url: 'https://t.me/s/channel', username: 'channel'},
-              },
-            ],
-          },
-        },
-        409,
-      ),
-    );
-    await expect(r.page.getByRole('dialog', {name: 'Source already added'})).toContainText('Channel');
-    await r.page.locator('#telegram-duplicate-close').click();
-    await expect(r.page.locator('#telegram-peer')).toHaveValue('@channel');
-    assert.deepEqual(r.errors, []);
-  } finally {
-    await r.close();
-  }
-});
-
-test('late Telegram connect failure cannot replace the new form context', async () => {
-  const r = await setup();
-  try {
+    await r.page.evaluate(() => readerTransport.held.set('/api/v3/telegram/connect', true));
     await r.page.locator('#telegram-peer').fill('@first');
     await r.page.locator('#telegram-add').click();
     await r.page.waitForFunction(() => readerTransport.pending.has('/api/v3/telegram/connect'));
@@ -95,6 +53,7 @@ test('late Telegram connect failure cannot replace the new form context', async 
     );
     await r.page.locator('#add-telegram-tab').click();
     await expect(r.page.locator('#telegram-message')).not.toContainText('Старый ответ');
+
     assert.deepEqual(r.errors, []);
   } finally {
     await r.close();

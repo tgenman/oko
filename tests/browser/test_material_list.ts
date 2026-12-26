@@ -2,40 +2,17 @@ import {openAdmin, openReading} from './admin-navigation';
 import {test} from 'node:test';
 import {reader, material, card, expect} from './support.ts';
 
-test('compact rows show titles without post excerpts and current area with actions in menu', async () => {
-  const r = await reader();
-  try {
-    await r.start([
-      material('video', {title: 'Заголовок видео', feed_title: 'Канал'}),
-      material('article', {title: 'Статья'}),
-    ]);
-    await expect(r.page.locator('#list-title')).toHaveText('All Items');
-    await expect(r.page.locator('#count-label')).toHaveText('2');
-    await expect(r.page.locator('#cards .card-snippet')).toHaveCount(0);
-    await expect(r.page.locator('#cards .card-kind')).toHaveCount(0);
-    await expect(r.page.locator('#cards .card-preview')).toHaveCount(2);
-    await r.page.locator('[data-folder="f"]').click();
-    await expect(r.page.locator('#list-title')).toHaveText('Тема');
-    await expect(r.page.locator('#folder-viewed')).toBeVisible();
-    await r.page.locator('#list-menu-toggle').click();
-    await expect(r.page.locator('#compress,#digest-now')).toHaveCount(0);
-    await r.page.keyboard.press('Escape');
-    await r.page.locator('[data-feed="feed"]').click();
-    await r.page.locator('#list-menu-toggle').click();
-    await expect(r.page.locator('#compress,#digest-now')).toHaveCount(0);
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
 test('keyboard focus does not open content and viewing focuses next without opening it', async () => {
   const r = await reader();
   try {
-    await r.start([material('one'), material('two'), material('three')]);
+    await r.start([
+      material('one'),
+      material('two'),
+      material('three', {description: 'Описание из Atom', text: 'Сохранённые субтитры'}),
+    ]);
     await r.page.evaluate(() => {
       const t = readerTransport,
-        [one, two, three] = t.replies.get('/api/v3/cards')!.body!.items;
+        [one, , three] = t.replies.get('/api/v3/cards')!.body!.items;
       for (const [id, rows] of [
         ['two', [one, three]],
         ['three', [one]],
@@ -46,6 +23,13 @@ test('keyboard focus does not open content and viewing focuses next without open
           next: [['/api/v3/cards', {body: window.readerFixtures.cardPage([...rows])}]],
         });
     });
+    await expect(r.page.locator('[data-card="one"]')).not.toContainText('Updated');
+    await expect(r.page.locator('[data-card="one"] [aria-label="Публикация недоступна"]')).toHaveCount(0);
+    await expect(r.page.locator('#list-title')).toHaveText('All Items');
+    await expect(r.page.locator('#count-label')).toHaveText('3');
+    await expect(r.page.locator('#cards .card-snippet')).toHaveCount(0);
+    await expect(r.page.locator('#cards .card-kind')).toHaveCount(0);
+    await expect(r.page.locator('#cards .card-preview')).toHaveCount(3);
     await r.page.locator('[data-card="one"]').focus();
     await r.page.keyboard.press('ArrowDown');
     await expect(r.page.locator('[data-card="two"]')).toBeFocused();
@@ -60,6 +44,9 @@ test('keyboard focus does not open content and viewing focuses next without open
     await expect(r.page.locator('#material-retained')).toBeHidden();
     await r.page.keyboard.press('Enter');
     await expect(r.page.locator('#title')).toHaveText('three');
+    await expect(r.page.locator('#description')).toHaveText('Описание из Atom');
+    await expect(r.page.locator('#text p').last()).toHaveText('Сохранённые субтитры');
+
     await openReading(r.page);
     await r.page.locator('#viewed').click();
     await expect(r.page.locator('[data-card="one"]')).toBeFocused();
@@ -107,19 +94,6 @@ test('date groups, saved sorting and displayed hidden card count use current row
   }
 });
 
-test('opened YouTube material preserves description separately from captions', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('video', {description: 'Описание из Atom', text: 'Сохранённые субтитры'})]);
-    await r.page.locator('[data-card="video"]').click();
-    await expect(r.page.locator('#description')).toHaveText('Описание из Atom');
-    await expect(r.page.locator('#text p').last()).toHaveText('Сохранённые субтитры');
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
 test('polling preserves row focus and anchored scroll, and returning restores area position', async () => {
   const r = await reader();
   try {
@@ -157,6 +131,8 @@ test('polling preserves row focus and anchored scroll, and returning restores ar
       window.readerFixtures.cardWindows(page.items);
     });
     await expect(r.page.locator('#cards-new')).toBeVisible();
+    await expect(r.page.locator('#cards-new')).toBeInViewport();
+    await expect(r.page.locator('[data-card="new"]')).toHaveCount(0);
     await expect(r.page.locator('#cards button')).toHaveCount(30);
     await expect(r.page.locator('[data-card="item-20"]')).toBeFocused();
     expect(await r.page.locator('[data-card="item-20"]').evaluate((n) => n.getBoundingClientRect().top)).toBe(before);
@@ -169,6 +145,7 @@ test('polling preserves row focus and anchored scroll, and returning restores ar
     expect(await r.page.locator('#card-scroll').evaluate((n) => n.scrollTop)).toBe(allPosition);
     await r.page.locator('#cards-new').click();
     await expect(r.page.locator('#cards button')).toHaveCount(31);
+    await expect(r.page.locator('[data-card="new"]')).toBeVisible();
     expect(r.errors).toEqual([]);
   } finally {
     await r.close();
@@ -232,9 +209,11 @@ test('failed refresh keeps rows and retry updates current area, late failed sele
   }
 });
 
-test('news titles show link labels without Markdown destinations', async () => {
+test('Markdown uses safe semantic body links and plain labels in accessible titles', async () => {
   const r = await reader();
   try {
+    const text =
+      '# Заголовок\n\n**Важно** и *выделение*. [Статья](https://example.net/a_(b)?x=1&y=2) и [Относительная](../story).\n\n[По ссылке][ref]\n\n[ref]: https://example.net/ref\n\n<https://example.net/auto> https://example.net/plain\n\n- Первый\n- Второй\n\n> Цитата\n\n`[Код](https://code.test)`\n\n<script>alert(1)</script>\n\n[Опасно](javascript:alert(1)) [Файл](file:///etc/passwd) [Почта](mailto:reader@example.net)\n\n![Подпись изображения](https://image.test/x.png)';
     const longTitle = 'Дополнительный текст заголовка. '.repeat(15).trim();
     const cases = [
       [
@@ -252,9 +231,37 @@ test('news titles show link labels without Markdown destinations', async () => {
       ['Начало [интервью](https://t.me/pr', 'Начало интервью'],
       ['Обычный заголовок [часть 1]', 'Обычный заголовок [часть 1]'],
     ];
-    await r.start(
-      cases.map(([title], i) => material('link-' + i, {title, text: 'Текст [ссылка](https://example.test/body)'})),
+    await r.start([
+      material('A', {text, source_url: 'https://example.org/posts/A'}),
+      ...cases.map(([title], i) => material('link-' + i, {title, text: 'Текст [ссылка](https://example.test/body)'})),
+    ]);
+    await r.page.locator('[data-card="A"]').click();
+    const body = r.page.locator('#text');
+    await expect(body.getByRole('link', {name: 'Статья', exact: true})).toHaveAttribute(
+      'href',
+      'https://example.net/a_(b)?x=1&y=2',
     );
+    await expect(body.getByRole('link', {name: 'Относительная', exact: true})).toHaveAttribute(
+      'href',
+      'https://example.org/story',
+    );
+    await expect(body.getByRole('link', {name: 'По ссылке', exact: true})).toHaveAttribute(
+      'href',
+      'https://example.net/ref',
+    );
+    await expect(body.locator('strong')).toHaveText('Важно');
+    await expect(body.locator('em')).toHaveText('выделение');
+    await expect(body.locator('li')).toHaveCount(2);
+    await expect(body.locator('blockquote')).toHaveText('Цитата');
+    await expect(body.locator('code')).toHaveText('[Код](https://code.test)');
+    await expect(body.locator('script,img,iframe')).toHaveCount(0);
+    await expect(body.locator('a[href^="javascript:"],a[href^="file:"]')).toHaveCount(0);
+    await expect(body.getByRole('link', {name: 'Почта'})).toHaveAttribute('href', 'mailto:reader@example.net');
+    await expect(body).toContainText('Подпись изображения');
+    await expect(body.locator('a[href="https://example.net/auto"]')).toHaveCount(1);
+    await expect(body.locator('a[href="https://example.net/plain"]')).toHaveCount(1);
+    await expect(body.getByRole('link', {name: 'Статья', exact: true})).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(body.getByRole('link', {name: 'Статья', exact: true})).toHaveAttribute('target', '_blank');
     for (const [i, [, title]] of cases.entries()) {
       const row = r.page.locator(`[data-card="link-${i}"]`);
       await expect(row.locator('.card-title')).toHaveText(title!);
@@ -272,28 +279,7 @@ test('news titles show link labels without Markdown destinations', async () => {
     await r.page.locator('[data-card="link-0"]').click();
     await expect(r.page.locator('#title')).toHaveText(cases[0]![1]!);
     await expect(r.page.locator('#completeness')).toHaveText('Fully saved');
-    await r.page.screenshot({path: '/tmp/oko-title-links.png', fullPage: true});
     expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
-test('old change marker does not appear on a publication card', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('one')]);
-    await expect(r.page.locator('[data-card="one"]')).not.toContainText('Updated');
-  } finally {
-    await r.close();
-  }
-});
-
-test('card rendering does not branch on source-specific availability', async () => {
-  const r = await reader();
-  try {
-    await r.start([material('one')]);
-    await expect(r.page.locator('[data-card="one"] [aria-label="Публикация недоступна"]')).toHaveCount(0);
   } finally {
     await r.close();
   }

@@ -1,4 +1,3 @@
-import {installReadingFixtures} from './reading-fixtures';
 import type {FixtureMaterial, ReplyMap} from './fixture-types.ts';
 import type {CardListItem, PublicationBlock} from '../../frontend/src/api/generated/types.gen';
 import {productionReader} from './http-reader.ts';
@@ -21,7 +20,6 @@ async function reader() {
         }
       }
     });
-    await context.addInitScript(installReadingFixtures);
     await context.addInitScript(() => {
       // External transport adapter deliberately ignores cancellation: a late
       // response must be harmless even when abort cannot stop its delivery.
@@ -369,7 +367,6 @@ async function reader() {
         };
       };
       const response = async (url: string, method: string, body: unknown, status = 200) => {
-        body = window.readingFixtureReply(url, method, body, status);
         if (status >= 200 && status < 300) {
           body = v3Reply(url, method, body);
           if (url === '/api/v3/status' && body && typeof body === 'object' && 'work' in body)
@@ -639,9 +636,6 @@ function card(value: FixtureMaterial): CardListItem {
   if (!metadata) throw new Error('Publication fixture has no explicitly prepared card');
   return structuredClone(metadata.card);
 }
-type Provenance =
-  {kind: 'unknown'; reason: 'not_recorded'} | {kind: 'codex'; model: string; reasoning_effort: string; fast: boolean};
-type PublicationReference = {material_id: string; source_url: string};
 type FixtureInput = Partial<FixtureMaterial> & {
   folder_id?: string;
   feed_title?: string;
@@ -649,37 +643,9 @@ type FixtureInput = Partial<FixtureMaterial> & {
   description?: string;
   reply_preview?: {author: string | null; text: string; source_url: string | null} | null;
   text?: string;
-  revision_id?: string | null;
-  availability?: 'available' | 'pending';
-  loading?: boolean;
-  completeness?: {state: string; reason?: string; message?: string} | null;
-  filter?: {
-    state: 'disabled' | 'pending' | 'processing' | 'ready' | 'error';
-    error: string | null;
-    result: {hidden: boolean; reason: string; text: string; removed: string[]; provenance: Provenance} | null;
-  };
-  theses?: {
-    state: 'disabled' | 'pending' | 'processing' | 'ready' | 'error';
-    error: string | null;
-    result: {points: string[]; references: PublicationReference[][]; provenance: Provenance} | null;
-  };
 };
 function material(id: string, extra: FixtureInput = {}): FixtureMaterial {
-  const {
-    folder_id = 'f',
-    feed_title,
-    card: cardOverrides,
-    description,
-    reply_preview,
-    text,
-    revision_id,
-    availability,
-    loading,
-    completeness,
-    filter,
-    theses,
-    ...overrides
-  } = extra;
+  const {folder_id = 'f', feed_title, card: cardOverrides, description, reply_preview, text, ...overrides} = extra;
   const feed = overrides.feed_id || 'feed',
     url = overrides.source_url || 'https://example.org/' + id;
   const title = overrides.title || id,
@@ -688,75 +654,6 @@ function material(id: string, extra: FixtureInput = {}): FixtureMaterial {
   if (reply_preview) blocks.push({type: 'quote', ...reply_preview});
   if (description) blocks.push({type: 'text', role: 'description', text: description});
   if (text !== '') blocks.push({type: 'text', role: 'body', text: text ?? 'Текст ' + id});
-  const legacySummary = theses?.result;
-  const legacyFilter = filter?.result;
-  const filtered = legacyFilter
-    ? {
-        hidden: legacyFilter.hidden,
-        reason: legacyFilter.reason,
-        removed: legacyFilter.removed.map((text, index) => ({publication_id: id, block_index: index, text})),
-        blocks: legacyFilter.hidden ? [] : [{type: 'text' as const, role: 'body' as const, text: legacyFilter.text}],
-      }
-    : {};
-  const summarized = legacySummary
-    ? {
-        points: legacySummary.points.map((text, index) => ({
-          text,
-          source_publication_ids: (legacySummary.references[index] || []).map((ref) => ref.material_id),
-        })),
-      }
-    : {};
-  const origin = legacySummary?.provenance;
-  const summaryMetadata =
-    origin?.kind === 'codex'
-      ? {
-          summary: {
-            processor: 'codex',
-            model: origin.model,
-            parameters: {reasoning_effort: origin.reasoning_effort, fast: origin.fast},
-          },
-        }
-      : {};
-  const summaryJobs: FixtureMaterial['jobs'] =
-    theses && theses.state !== 'disabled'
-      ? [
-          {
-            operation: 'theses',
-            object_id: id,
-            status:
-              theses.state === 'processing'
-                ? 'running'
-                : theses.state === 'ready'
-                  ? 'done'
-                  : theses.state === 'error'
-                    ? 'failed'
-                    : 'pending',
-            reason_code: null,
-            reason_message: theses.error,
-            retry_at: null,
-          },
-        ]
-      : [];
-  const filterJobs: FixtureMaterial['jobs'] =
-    filter && filter.state !== 'disabled'
-      ? [
-          {
-            operation: 'filter',
-            object_id: id,
-            status:
-              filter.state === 'processing'
-                ? 'running'
-                : filter.state === 'ready'
-                  ? 'done'
-                  : filter.state === 'error'
-                    ? 'failed'
-                    : 'pending',
-            reason_code: null,
-            reason_message: filter.error,
-            retry_at: null,
-          },
-        ]
-      : [];
   const row: CardListItem = {
     id,
     title,
@@ -777,15 +674,15 @@ function material(id: string, extra: FixtureInput = {}): FixtureMaterial {
     source_url: url,
     platform: 'rss',
     external_id: id,
-    status: availability === 'pending' ? 'pending_collection' : 'ready',
+    status: 'ready',
     discovered_at: new Date(100000).toISOString(),
     media_ids: [],
     content: {blocks},
-    filtered_content: filtered,
-    summarized_content: summarized,
-    processing_metadata: summaryMetadata,
+    filtered_content: {},
+    summarized_content: {},
+    processing_metadata: {},
     linked_publications: [],
-    jobs: [...filterJobs, ...summaryJobs],
+    jobs: [],
     media: [],
     ...overrides,
   };

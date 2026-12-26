@@ -2,7 +2,6 @@ import {openAdmin, openReading} from './admin-navigation';
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
-import {artifactPath} from './artifacts';
 
 test(
   'domain status opens the real processor form and removes the expanded problem after configuration',
@@ -18,10 +17,6 @@ test(
     await page.locator('#status-toggle').click();
     const problem = page.locator('.status-problem').first();
     const id = await problem.getAttribute('data-problem-id');
-    await page.screenshot({path: artifactPath('status-v3-current-desktop.png')});
-    await page.setViewportSize({width: 390, height: 844});
-    await page.screenshot({path: artifactPath('status-v3-current-mobile.png')});
-    await page.setViewportSize({width: 1280, height: 900});
     await problem.locator('summary').click();
     await expect(problem.locator('details')).toHaveAttribute('open', '');
     await problem.getByRole('button', {name: 'Configure Model', exact: true}).click();
@@ -34,15 +29,12 @@ test(
     await expect(page.locator('[data-problem-id="' + id + '"]')).toHaveCount(0);
     await expect(page.locator('.status-empty')).toBeVisible();
     await expect(page.locator('#status-toggle')).toHaveText('Problems · 0');
-    await page.screenshot({path: artifactPath('status-v3-desktop.png')});
-    await page.setViewportSize({width: 390, height: 844});
-    await page.screenshot({path: artifactPath('status-v3-mobile.png')});
     expect(requests).toContain('/api/v3/status');
     expect(requests).not.toContain('/api/status');
   },
 );
 
-test('confirmed rejection is shown at the processor form and leaves status clean', {timeout: 20000}, async (t) => {
+test('processor rejection stays local and a lost retry is never replayed', {timeout: 20000}, async (t) => {
   const {page, api, origin, token} = await productionReader(t);
   const config = {
     filter: {model: 'synthetic', reasoning_effort: 'low', fast: false},
@@ -84,26 +76,7 @@ test('confirmed rejection is shown at the processor form and leaves status clean
   expect(snapshot).toHaveProperty('problems.count', 0);
   expect(snapshot.problems.current).toEqual([]);
   expect(Object.keys(snapshot.problems).sort()).toEqual(['count', 'current', 'updated_at']);
-});
-
-test('closed settings report connection loss and never replay a save', {timeout: 20000}, async (t) => {
-  const {page, api, origin, token} = await productionReader(t);
-  const config = {
-    filter: {model: 'synthetic', reasoning_effort: 'low', fast: false},
-    theses: {model: 'synthetic', reasoning_effort: 'low', fast: false},
-  };
-  await page.goto(origin + '/#token=' + token);
-  await expect
-    .poll(async () => {
-      const state = await api('v3/status/details');
-      return !!state && typeof state === 'object' && 'work_allowed' in state && state.work_allowed === true;
-    })
-    .toBe(true);
-  await api('v3/processors/codex', 'PUT', config);
-  await openReading(page);
-  await page.locator('#settings-open').click();
-  await page.locator('#settings-dialog [data-settings-target="models"]').click();
-  await page.locator('#settings-dialog [data-settings-target="codex"]').click();
+  await page.unroute('**/api/v3/processors/codex');
   let puts = 0;
   await page.route('**/api/v3/processors/codex', async (route) => {
     if (route.request().method() === 'PUT') {

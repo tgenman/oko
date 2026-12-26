@@ -1,12 +1,15 @@
 import {test} from 'node:test';
-import {reader, expect} from './support.ts';
+import {reader, material, expect} from './support.ts';
 import {feedOptions} from './settings-actions.ts';
 import {artifactPath} from './artifacts.ts';
 
-test('RSS settings show the shortage reason and can request count or inclusive date history', async () => {
+test('RSS settings show the shortage reason and request history by count', async () => {
   const r = await reader();
   try {
-    await r.start([]);
+    await r.start([material('unknown', {feed_id: 'rss', published_at: null})]);
+    await expect(r.page.locator('#cards')).toContainText('Unknown date');
+    await r.page.locator('#cards button').click();
+    await expect(r.page.locator('#date')).toHaveText('Unknown date');
     await r.page.evaluate(() => {
       const t = readerTransport;
       const history = {
@@ -24,7 +27,7 @@ test('RSS settings show the shortage reason and can request count or inclusive d
           errors: [],
           scan_complete: true,
           manifest_complete: true,
-          warnings: [],
+          warnings: ['Порядок RSS неоднозначен: точность выбора последних N не подтверждена'],
           discovery_problem: null,
           stop_reason: 'no_continuation',
         },
@@ -47,6 +50,10 @@ test('RSS settings show the shortage reason and can request count or inclusive d
     await r.page.locator('#feed-tree [data-owner="feed/rss"]').click();
     await feedOptions(r.page);
     await expect(r.page.locator('#history-progress')).toContainText('Found 20 of 200');
+    await expect(r.page.locator('#feed-options')).toContainText('Requested 200, available 20');
+    await expect(r.page.locator('#feed-options')).toContainText(
+      'Порядок RSS неоднозначен: точность выбора последних N не подтверждена',
+    );
     await expect(r.page.locator('#history-progress')).toContainText('The source provides no continuation');
     await expect(r.page.locator('#history-progress')).not.toContainText('Initial history complete');
     for (const [width, height, name] of [

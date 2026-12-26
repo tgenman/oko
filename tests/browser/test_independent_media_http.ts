@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
-import {artifactPath} from './artifacts';
 
 test('text stays visible through media waiting, error and manual retry', {timeout: 60000}, async (t) => {
   const r = await productionReader(t, {publicationPipeline: true});
@@ -21,7 +20,6 @@ test('text stays visible through media waiting, error and manual retry', {timeou
   await r.setMediaState('error');
   await expect(r.page.locator('#completeness')).toContainText('Не удалось загрузить вложение');
   await expect(r.page.getByRole('button', {name: 'Retry Download', exact: true})).toBeVisible();
-  await r.page.screenshot({path: artifactPath('independent-media-error.png')});
   await r.setMediaState('ready');
   await r.page.getByRole('button', {name: 'Retry Download', exact: true}).click();
   const item = (await r.api('cards')).items[0].id;
@@ -37,5 +35,4 @@ test('text stays visible through media waiting, error and manual retry', {timeou
   await expect(r.page.locator('#images img')).toHaveAttribute('src', /^blob:/, {timeout: 10000});
   await expect(r.page.locator('#completeness')).toContainText('Fully saved');
   await expect(r.page.locator('#text')).toContainText('Text before media');
-  await r.page.screenshot({path: artifactPath('independent-media-ready.png')});
 });

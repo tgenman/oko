@@ -16,11 +16,6 @@ async function editSetting(page: Page, key: keyof typeof sections) {
   await page.getByRole('button', {name: sections[key], exact: true}).click();
   await page.getByRole('button', {name: titles[key], exact: true}).click();
 }
-async function modelPage(page: Page, title = 'Codex') {
-  await settingsHome(page);
-  await page.getByRole('button', {name: /^Models/}).click();
-  await page.locator('[data-settings-target="' + title.toLowerCase() + '"]').click();
-}
 async function feedOptions(page: Page) {
   const connection = page.locator('[data-settings-page=feed-connection]');
   const link = page.getByRole('button', {name: 'Connection and Options', exact: true});
@@ -37,7 +32,7 @@ async function feedOptions(page: Page) {
   await settingsHome(page);
   await link.click();
 }
-export {editSetting, settingsHome, modelPage, feedOptions};
+export {editSetting, settingsHome, feedOptions};
 
 const syntheticChoice = {model: 'synthetic', reasoning_effort: 'low', fast: false};
 export const syntheticChoices = {filter: syntheticChoice, theses: syntheticChoice};

@@ -4,47 +4,6 @@ import assert from 'node:assert/strict';
 import {reader, material, expect} from './support';
 import {productionReader} from './http-reader';
 import {addSources} from './connections';
-import {artifactPath} from './artifacts';
-
-test('publication Markdown renders semantic text and safe links without external images', async () => {
-  const r = await reader();
-  try {
-    const text =
-      '# Заголовок\n\n**Важно** и *выделение*. [Статья](https://example.net/a_(b)?x=1&y=2) и [Относительная](../story).\n\n[По ссылке][ref]\n\n[ref]: https://example.net/ref\n\n<https://example.net/auto> https://example.net/plain\n\n- Первый\n- Второй\n\n> Цитата\n\n`[Код](https://code.test)`\n\n<script>alert(1)</script>\n\n[Опасно](javascript:alert(1)) [Файл](file:///etc/passwd) [Почта](mailto:reader@example.net)\n\n![Подпись изображения](https://image.test/x.png)';
-    await r.start([material('A', {text, source_url: 'https://example.org/posts/A'})]);
-    await r.page.locator('[data-card="A"]').click();
-    const body = r.page.locator('#text');
-    await expect(body.getByRole('link', {name: 'Статья', exact: true})).toHaveAttribute(
-      'href',
-      'https://example.net/a_(b)?x=1&y=2',
-    );
-    await expect(body.getByRole('link', {name: 'Относительная', exact: true})).toHaveAttribute(
-      'href',
-      'https://example.org/story',
-    );
-    await expect(body.getByRole('link', {name: 'По ссылке', exact: true})).toHaveAttribute(
-      'href',
-      'https://example.net/ref',
-    );
-    await expect(body.locator('strong')).toHaveText('Важно');
-    await expect(body.locator('em')).toHaveText('выделение');
-    await expect(body.locator('li')).toHaveCount(2);
-    await expect(body.locator('blockquote')).toHaveText('Цитата');
-    await expect(body.locator('code')).toHaveText('[Код](https://code.test)');
-    await expect(body.locator('script,img,iframe')).toHaveCount(0);
-    await expect(body.locator('a[href^="javascript:"],a[href^="file:"]')).toHaveCount(0);
-    await expect(body.getByRole('link', {name: 'Почта'})).toHaveAttribute('href', 'mailto:reader@example.net');
-    await expect(body).toContainText('Подпись изображения');
-    await expect(body.locator('a[href="https://example.net/auto"]')).toHaveCount(1);
-    await expect(body.locator('a[href="https://example.net/plain"]')).toHaveCount(1);
-    await expect(body.getByRole('link', {name: 'Статья', exact: true})).toHaveAttribute('rel', 'noopener noreferrer');
-    await expect(body.getByRole('link', {name: 'Статья', exact: true})).toHaveAttribute('target', '_blank');
-    await r.page.screenshot({path: artifactPath('markdown-desktop.png')});
-    assert.deepEqual(r.errors, []);
-  } finally {
-    await r.close();
-  }
-});
 
 test('Markdown publication links travel through the production HTTP reader unchanged', async (t) => {
   const {page, api, origin, token} = await productionReader(t);
@@ -89,17 +48,15 @@ test('filtered publication keeps a collapsed full original, media and restorable
           mime: null,
         },
       ],
-      filter: {
-        state: 'ready',
-        error: null,
-        result: {
-          hidden: false,
-          reason: 'Убрана реклама',
-          removed: ['Реклама'],
-          text: '[Статья](https://example.net/story)\n\n',
-          provenance: {kind: 'unknown', reason: 'not_recorded'},
-        },
+      filtered_content: {
+        hidden: false,
+        reason: 'Убрана реклама',
+        removed: [{publication_id: 'A', block_index: 0, text: 'Реклама'}],
+        blocks: [{type: 'text', role: 'body', text: '[Статья](https://example.net/story)\n\n'}],
       },
+      jobs: [
+        {operation: 'filter', object_id: 'A', status: 'done', reason_code: null, reason_message: null, retry_at: null},
+      ],
     });
     await r.start([item]);
     await r.page.evaluate(() =>
@@ -111,6 +68,7 @@ test('filtered publication keeps a collapsed full original, media and restorable
     await r.page.locator('[data-card="A"]').click();
     await expect(r.page.locator('#filtered-text').getByRole('link', {name: 'Статья'})).toBeVisible();
     await expect(r.page.locator('#filtered-text')).not.toContainText('Реклама');
+    await expect(r.page.locator('#filtered-text')).toHaveText('Статья');
     await expect(r.page.locator('#original-panel')).not.toHaveAttribute('open');
     await expect(r.page.locator('#images img')).toBeVisible();
     await r.page.locator('#original-panel summary').click();

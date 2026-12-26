@@ -2,10 +2,8 @@ import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
 import {addSources} from './connections';
-import {artifactPath} from './artifacts';
-import type {FeedSettingsSnapshot} from '../../frontend/src/api/generated/types.gen';
 
-async function scenario(t: Parameters<typeof productionReader>[0]) {
+async function scenario(t: Parameters<typeof productionReader>[0], open = true) {
   const r = await productionReader(t);
   const catalog = await addSources(r.api, [
     ['https://a.test/feed', 'First feed', 'First folder'],
@@ -21,17 +19,17 @@ async function scenario(t: Parameters<typeof productionReader>[0]) {
           const d = document.documentElement.dataset;
           if (d.copyFailure) return Promise.reject(new Error('Clipboard denied'));
           d.copied = value;
-          return d.copyDelay
-            ? new Promise<void>((resolve) => window.addEventListener('release-copy', () => resolve(), {once: true}))
-            : Promise.resolve();
+          return Promise.resolve();
         },
       },
     });
   });
-  await r.page.goto(r.origin + '/#token=' + r.token);
-  await r.page.locator('#feeds-open').click();
-  await r.page.locator('#feed-tree').getByRole('button', {name: one.title, exact: true}).click();
-  await expect(r.page.locator('.feed-details')).toBeVisible();
+  if (open) {
+    await r.page.goto(r.origin + '/#token=' + r.token);
+    await r.page.locator('#feeds-open').click();
+    await r.page.locator('#feed-tree').getByRole('button', {name: one.title, exact: true}).click();
+    await expect(r.page.locator('.feed-details')).toBeVisible();
+  }
   return {...r, one, two};
 }
 
@@ -94,10 +92,8 @@ test(
     await expect(page.locator('#feed-importance')).toBeVisible();
     await expect(page.locator('#feed-folder')).toBeHidden();
     await page.locator('.settings-back:visible').click();
-    await page.screenshot({path: artifactPath('feed-details-B-desktop.png'), fullPage: true});
     await page.setViewportSize({width: 820, height: 900});
     expect(await page.locator('#feeds-dialog').evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
-    await page.screenshot({path: artifactPath('feed-details-B-compact.png'), fullPage: true});
     await page.reload();
     await page.locator('#feeds-open').click();
     await page.locator('#feed-tree').getByRole('button', {name: 'Updated feed', exact: true}).click();
@@ -106,10 +102,31 @@ test(
 );
 
 test(
-  'late feed save preserves selection and new drafts; duplicate submit stays blocked',
+  'feed drafts survive initial load failure, retry and late save after changing selection',
   {timeout: 30000},
   async (t) => {
-    const {page, api, one, two} = await scenario(t);
+    const {page, api, one, two, origin, token} = await scenario(t, false);
+    let fail = true,
+      reads = 0;
+    await page.route('**/api/v3/settings/feed/' + one.id, (route) => {
+      reads++;
+      return fail ? route.abort() : route.continue();
+    });
+    await page.goto(origin + '/#token=' + token);
+    await page.locator('#feeds-open').click();
+    await page.locator('#feed-tree').getByRole('button', {name: one.title, exact: true}).click();
+    await expect(page.locator('#feed-title')).toHaveValue(one.title);
+    await expect(page.locator('.feed-unread strong')).toHaveText('Unavailable');
+    await page.locator('#feed-title').fill('Survives initial failure');
+    await expect(page.locator('.feed-activity').getByRole('button', {name: 'Retry', exact: true})).toBeVisible();
+    const initialReads = reads;
+    await page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v3/status');
+    expect(reads).toBe(initialReads);
+    fail = false;
+    await page.locator('.feed-activity').getByRole('button', {name: 'Retry', exact: true}).click();
+    await expect(page.getByRole('button', {name: 'Connection and Options', exact: true})).toBeVisible();
+    await expect(page.locator('#feed-title')).toHaveValue('Survives initial failure');
+    await expect(page.locator('.feed-unread strong')).not.toHaveText('Unavailable');
     let release = () => {},
       sent = 0;
     const held = new Promise<void>((resolve) => {
@@ -142,28 +159,3 @@ test(
     expect(sent).toBe(1);
   },
 );
-
-test('initial settings failure keeps catalogue fields available and can be retried', {timeout: 30000}, async (t) => {
-  const {page, one} = await scenario(t);
-  let fail = true,
-    reads = 0;
-  await page.route('**/api/v3/settings/feed/' + one.id, (route) => {
-    reads++;
-    return fail ? route.abort() : route.continue();
-  });
-  await page.reload();
-  await page.locator('#feeds-open').click();
-  await page.locator('#feed-tree').getByRole('button', {name: one.title, exact: true}).click();
-  await expect(page.locator('#feed-title')).toHaveValue(one.title);
-  await expect(page.locator('.feed-unread strong')).toHaveText('Unavailable');
-  await page.locator('#feed-title').fill('Survives initial failure');
-  await expect(page.locator('.feed-activity').getByRole('button', {name: 'Retry', exact: true})).toBeVisible();
-  const initialReads = reads;
-  await page.waitForTimeout(1500);
-  expect(reads).toBe(initialReads);
-  fail = false;
-  await page.locator('.feed-activity').getByRole('button', {name: 'Retry', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Connection and Options', exact: true})).toBeVisible();
-  await expect(page.locator('#feed-title')).toHaveValue('Survives initial failure');
-  await expect(page.locator('.feed-unread strong')).not.toHaveText('Unavailable');
-});

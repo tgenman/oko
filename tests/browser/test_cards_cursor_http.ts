@@ -2,10 +2,8 @@ import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
 import {reader, material, card} from './support';
-import {artifactPath} from './artifacts';
-import {addSources} from './connections';
 
-test('reading shows the first page and loads the next on scroll', {timeout: 180000}, async (t) => {
+test('scroll loads the next page and a late page cannot undo a viewed action', {timeout: 180000}, async (t) => {
   t.diagnostic('Preparing synthetic library and starting reader');
   const r = await productionReader(t, {collection: false, library: {perFeed: 26, active: false}});
   t.diagnostic('Reader started; checking initial page and scrolling');
@@ -29,9 +27,38 @@ test('reading shows the first page and loads the next on scroll', {timeout: 1800
     })
     .toBe(true);
   expect(requests.every((request) => Number(new URLSearchParams(request.search).get('limit')) <= 40)).toBe(true);
+  await r.page.close();
+  const page = await r.context.newPage();
+  let release: (() => void) | undefined;
+  let captured = false;
+  await page.route('**/api/v3/cards?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (!captured && query.has('cursor') && query.get('limit') === '40') {
+      captured = true;
+      const response = await route.fetch();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await route.fulfill({response}).catch(() => {});
+    } else await route.continue().catch(() => {});
+  });
+  await page.goto(r.origin + '/#token=' + r.token);
+  await expect(page.locator('#cards [data-card]')).toHaveCount(40);
+  await page.locator('#card-scroll').evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect.poll(() => !!release, {timeout: 15000}).toBe(true);
+  await page.locator('#cards [data-card]').last().click();
+  await expect(page.locator('#viewed')).toBeEnabled();
+  await page.locator('#viewed').click();
+  await expect(page.locator('#count')).toHaveText('103');
+  release?.();
+  await page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v3/status');
+  await page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v3/status');
+  await expect(page.locator('#count')).toHaveText('103');
 });
 
-test('Above and Below send only cards the user has seen, excluding the anchor', async () => {
+test('Mark Below excludes unseen rows while ArrowDown can reach the next page', async () => {
   const r = await reader();
   try {
     const items = Array.from({length: 60}, (_, i) =>
@@ -54,50 +81,7 @@ test('Above and Below send only cards the user has seen, excluding the anchor', 
       readerTransport.requests.filter((q) => q.url === '/api/v3/cards/read').map((q) => q.body),
     );
     expect(sent).toEqual([{ids: names}]);
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
-test('new arrivals show a notice while the user is scrolled down', async () => {
-  const r = await reader();
-  try {
-    const items = Array.from({length: 30}, (_, i) =>
-      material('item-' + String(i).padStart(2, '0'), {published_at: new Date((1000 - i) * 1000).toISOString()}),
-    );
-    await r.start(items);
-    await r.page.evaluate((rows) => window.readerFixtures.cardWindows(rows), items.map(card));
-    await r.page.locator('[data-card="item-20"]').focus();
-    const before = await r.page.locator('[data-card="item-20"]').evaluate((node) => node.getBoundingClientRect().top);
-    await r.page.evaluate(() => {
-      const page = readerTransport.replies.get('/api/v3/cards')!.body!;
-      page.items.unshift({...page.items[0], id: 'fresh', title: 'Fresh'});
-      page.total = page.items.length;
-      window.readerFixtures.cardWindows(page.items);
-    });
-    await expect(r.page.locator('#cards-new')).toBeVisible();
-    await expect(r.page.locator('#cards-new')).toBeInViewport();
-    await r.page.screenshot({path: artifactPath('new-cards-notice.png')});
-    expect(await r.page.locator('[data-card="item-20"]').evaluate((node) => node.getBoundingClientRect().top)).toBe(
-      before,
-    );
-    await expect(r.page.locator('[data-card="fresh"]')).toHaveCount(0);
-    await r.page.locator('#cards-new').click();
-    await expect(r.page.locator('[data-card="fresh"]')).toBeVisible();
-    expect(r.errors).toEqual([]);
-  } finally {
-    await r.close();
-  }
-});
-
-test('ArrowDown at the end of a page loads and focuses the next card', async () => {
-  const r = await reader();
-  try {
-    const items = Array.from({length: 60}, (_, i) =>
-      material('item-' + String(i).padStart(2, '0'), {published_at: new Date((1000 - i) * 1000).toISOString()}),
-    );
-    await r.start(items);
+    await expect(r.page.locator('#news-read-dialog')).toHaveCount(0);
     await r.page.evaluate((rows) => {
       window.readerFixtures.cardWindows(rows);
       readerTransport.replies.set('/api/v3/cards?sort=newest&cursor=item-40&limit=40', {
@@ -107,6 +91,7 @@ test('ArrowDown at the end of a page loads and focuses the next card', async () 
     await r.page.locator('[data-card="item-39"]').focus();
     await r.page.keyboard.press('ArrowDown');
     await expect(r.page.locator('[data-card="item-40"]')).toBeFocused();
+
     expect(r.errors).toEqual([]);
   } finally {
     await r.close();
@@ -194,36 +179,4 @@ test('a missing visible cursor restarts the current list', async () => {
   } finally {
     await r.close();
   }
-});
-
-test('a captured late page cannot undo a viewed action over real HTTP', {timeout: 180000}, async (t) => {
-  t.diagnostic('Preparing synthetic library and starting reader');
-  const r = await productionReader(t, {collection: false, library: {perFeed: 26, active: false}});
-  t.diagnostic('Reader started; checking late page and viewed action');
-  let release: (() => void) | undefined;
-  let captured = false;
-  await r.page.route('**/api/v3/cards?*', async (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    if (!captured && query.has('cursor') && query.get('limit') === '40') {
-      captured = true;
-      const response = await route.fetch();
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await route.fulfill({response}).catch(() => {});
-    } else await route.continue().catch(() => {});
-  });
-  await r.page.goto(r.origin + '/#token=' + r.token);
-  await expect(r.page.locator('#cards [data-card]')).toHaveCount(40);
-  await r.page.locator('#card-scroll').evaluate((node) => {
-    node.scrollTop = node.scrollHeight;
-  });
-  await expect.poll(() => !!release, {timeout: 15000}).toBe(true);
-  await r.page.locator('#cards [data-card]').last().click();
-  await expect(r.page.locator('#viewed')).toBeEnabled();
-  await r.page.locator('#viewed').click();
-  await expect(r.page.locator('#count')).toHaveText('103');
-  release?.();
-  await r.page.waitForTimeout(1800);
-  await expect(r.page.locator('#count')).toHaveText('103');
 });

@@ -15,6 +15,22 @@ async function isClosed(origin: string) {
 
 test('HTTP scenarios isolate storage, settings, authentication and journals while overlapping', async (t) => {
   const [a, b] = await Promise.all([productionReader(t), productionReader(t)]);
+  const first = a.context,
+    second = b.context;
+  assert.equal(first.browser(), second.browser());
+  for (const context of [first, second]) {
+    await context.route('http://isolation.test/**', (route) =>
+      route.fulfill({contentType: 'text/html', body: '<title>Fixture</title>'}),
+    );
+  }
+  await a.page.goto('http://isolation.test/');
+  await a.page.evaluate(() => {
+    localStorage.setItem('draft', 'old');
+    document.cookie = 'session=old';
+  });
+  await b.page.goto('http://isolation.test/');
+  assert.deepEqual(await b.page.evaluate(() => [localStorage.getItem('draft'), document.cookie]), [null, '']);
+  const popup = await first.newPage();
   assert.notEqual(a.origin, b.origin);
   assert.notEqual(a.token, b.token);
   assert.equal((await fetch(b.origin + '/api/v3/cards', {headers: {Authorization: 'Bearer ' + a.token}})).status, 403);
@@ -30,22 +46,21 @@ test('HTTP scenarios isolate storage, settings, authentication and journals whil
   assert.ok((await a.api('diagnostics')).groups.some((group) => group.message === 'only A'));
   await a.close();
   await a.close();
+  assert.ok(a.page.isClosed() && popup.isClosed());
+  assert.equal(await b.page.title(), 'Fixture');
   await expect.poll(() => isClosed(a.origin)).toBe(true);
   await b.api('diagnostics', 'POST', {source: 'browser', message: 'B still works'});
   assert.equal((await b.api('diagnostics')).groups[0].message, 'B still works');
-  const c = await productionReader(t);
+  const controller = new AbortController();
+  const c = await productionReader({signal: controller.signal, after: (callback) => t.after(callback)});
+  assert.equal(c.context.browser(), second.browser());
+  assert.deepEqual(await c.context.cookies(), []);
   assert.deepEqual((await c.api('diagnostics')).groups, []);
   assert.deepEqual((await c.api('reading-composition')).feeds, []);
   assert.deepEqual(await c.api('settings/oko/global'), originalSettings);
-});
-
-test('aborting one HTTP scenario closes its server and pages without stopping its neighbour', async (t) => {
-  const controller = new AbortController();
-  const a = await productionReader({signal: controller.signal, after: (callback) => t.after(callback)});
-  const b = await productionReader(t);
   controller.abort();
-  await expect.poll(() => a.page.isClosed()).toBe(true);
-  await expect.poll(() => isClosed(a.origin)).toBe(true);
+  await expect.poll(() => c.page.isClosed()).toBe(true);
+  await expect.poll(() => isClosed(c.origin)).toBe(true);
   assert.deepEqual((await b.api('cards')).items, []);
-  await a.close();
+  await c.close();
 });
