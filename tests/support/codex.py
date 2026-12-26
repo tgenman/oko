@@ -1,5 +1,6 @@
 import inspect
 import json
+from collections.abc import Awaitable, Callable
 from tests.support.presence import presence
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,11 @@ from oko.processing.execution import CodexChoice
 
 class CodexService(CodexClient):
     def __init__(
-        self, handler=None, *, check=None, models=('synthetic', 'synthetic-second', 'synthetic-third')
+        self,
+        handler: Callable[[Any], Any] | None = None,
+        *,
+        check: Callable[[], Awaitable[None]] | None = None,
+        models: tuple[str, ...] = ('synthetic', 'synthetic-second', 'synthetic-third'),
     ) -> None:
         self.handler = handler
         self.before_check = check
@@ -55,14 +60,14 @@ class CodexService(CodexClient):
         )
 
 
-def configure_codex(client: TestClient, model='synthetic') -> None:
+def configure_codex(client: TestClient, model: str = 'synthetic') -> None:
     presence(client, 'reader')
     config = {kind: dict(model=model, reasoning_effort='low', fast=False) for kind in ('filter', 'theses')}
     response = client.put('/api/v3/processors/codex', json=config)
     assert response.status_code == 200, response.text
 
 
-def allow_codex(client, feed='fixture', *, model='synthetic'):
+def allow_codex(client: TestClient, feed: str = 'fixture', *, model: str = 'synthetic') -> None:
     configure_codex(client, model)
     response = client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
     assert response.status_code == 200, response.text

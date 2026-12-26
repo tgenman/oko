@@ -6,10 +6,9 @@ from tests.support.synthetic_source import SyntheticSource
 
 
 def test_reader_without_a_socket_reports_disconnected(tmp_path):
-    from oko.reader.app import create_app as reader_app
-    from tests.support.storage import database_url
+    from oko.processing.codex import DisconnectedCodex
 
-    app = reader_app(tmp_path, token='test', api_only=True, database_url=database_url(tmp_path))
+    app = create_app(tmp_path, token='test', api_only=True, codex_client=DisconnectedCodex())
     with TestClient(app, headers=HEADERS) as client:
         assert client.get('/api/v3/processors/codex').json()['availability']['message'] == 'Codex не подключён'
         result = client.post('/api/v3/processors/codex/check')
