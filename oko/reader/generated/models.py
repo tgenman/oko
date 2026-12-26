@@ -3046,30 +3046,6 @@ class FeedVerification(RootModel[NewFeedVerification | ExistingFeedVerification]
     )
 
 
-class FinishedProblem(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    affected: list[AffectedResource]
-    code: ProblemCode
-    command_id: CommandId | None
-    consequence: StrictStr = Field(
-        ...,
-        description="Current domain consequence, preserved independently of diagnostic details. No page or navigation instruction.",
-    )
-    created_at: Timestamp | None = Field(
-        ..., description="Creation time, or null when the original time is unknown."
-    )
-    finished_at: Timestamp
-    id: ProblemId
-    message: StrictStr
-    outcome: Literal["resolved", "irrelevant"]
-    recovery: list[RecoveryIntent]
-    state: Literal["finished"]
-    title: StrictStr = Field(
-        ...,
-        description="Human-readable subject explanation; clients branch on code, not this text.",
-    )
-
-
 class HistoryConflictError(WireModel):
     model_config = ConfigDict(extra="forbid")
     code: Literal["history_conflict"]
@@ -3123,9 +3099,9 @@ class NavigationFeed(WireModel):
     )
 
 
-class Problem(RootModel[CurrentProblem | RetryingProblem | FinishedProblem]):
+class Problem(RootModel[CurrentProblem | RetryingProblem]):
     model_config = ConfigDict(allow_inf_nan=False)
-    root: CurrentProblem | RetryingProblem | FinishedProblem = Field(
+    root: CurrentProblem | RetryingProblem = Field(
         ...,
         examples=[
             {
@@ -3148,7 +3124,6 @@ class ProblemSnapshot(WireModel):
     model_config = ConfigDict(extra="forbid")
     count: StrictInt = Field(..., ge=0, le=9007199254740991)
     current: list[CurrentProblem | RetryingProblem]
-    recent: list[FinishedProblem]
     updated_at: Timestamp
 
 

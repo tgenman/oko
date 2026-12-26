@@ -31,7 +31,7 @@ const status: RuntimeStatus = {
   viewed_ids: [],
   diagnostic_count: 0,
   diagnostic_persistence_error: null,
-  problems: {current: [], recent: [], count: 0, updated_at: '2026-10-22T00:00:00Z'},
+  problems: {current: [], count: 0, updated_at: '2026-10-22T00:00:00Z'},
   youtube: {
     mode: 'direct',
     address: '',

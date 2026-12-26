@@ -9,4 +9,5 @@ _SQL = Path(__file__).parent / 'postgres'
 MIGRATIONS = (
     Migration(131, 'baseline', (_SQL / 'baseline.sql').read_text()),
     Migration(132, 'remove-leftovers', (_SQL / '132-remove-leftovers.sql').read_text()),
+    Migration(133, 'derive-problems', (_SQL / '133-derive-problems.sql').read_text()),
 )

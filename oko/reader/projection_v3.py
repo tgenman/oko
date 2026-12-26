@@ -124,7 +124,7 @@ def problem(
     bindings: dict[str, wire.TelegramAccess] | None = None,
     material_feeds: dict[str, str] | None = None,
     forgotten: set[str] | None = None,
-) -> wire.CurrentProblem | wire.RetryingProblem | wire.FinishedProblem:
+) -> wire.CurrentProblem | wire.RetryingProblem:
     command = wire.CommandId(value.request_id) if isinstance(value.request_id, str) and value.request_id else None
     context = None
     error = None
@@ -279,23 +279,13 @@ def problem(
         else value.reason
         if isinstance(value.reason, str) and value.reason
         else value.next_step,
-        consequence=(
-            'Исходные сведения сохранены; время создания неизвестно, показано время проверки.'
-            if value.consequence == 'Исходные сведения сохранены; время создания неизвестно, показано время проверки.'
-            else 'Исходные сведения сохранены.'
-        )
-        if unreadable_action
-        else value.consequence,
+        consequence='Исходные сведения сохранены.' if unreadable_action else value.consequence,
         affected=resources,
-        recovery=[] if value.state == 'finished' else recovery,
+        recovery=recovery,
         created_at=timestamp(value.created_at) if value.created_at is not None else None,
         state=value.state,
     )
-    if value.state == 'finished':
-        data.update(
-            finished_at=timestamp(value.finished_at) if value.finished_at is not None else None, outcome=value.outcome
-        )
-    elif value.state == 'retrying':
+    if value.state == 'retrying':
         data['retry_at'] = timestamp(value.next_at) if value.next_at else None
     return wire.Problem.model_validate(data).root
 
@@ -306,29 +296,8 @@ def problems(
     material_feeds: dict[str, str] | None = None,
     forgotten: set[str] | None = None,
 ) -> wire.ProblemSnapshot:
-    current: list[wire.CurrentProblem | wire.RetryingProblem] = []
-    recent: list[wire.FinishedProblem] = []
-    for entry in value.current:
-        if entry.code not in ('action-failed', 'action-unknown') and (
-            not isinstance(entry.operation, str) or not entry.operation.startswith(('producer:', '{'))
-        ):
-            continue
-        projected = problem(entry, bindings, material_feeds, forgotten)
-        if isinstance(projected, wire.FinishedProblem):
-            raise ValueError('Current snapshot contains a finished problem')
-        current.append(projected)
-    for entry in value.recent:
-        if entry.code not in ('action-failed', 'action-unknown') and (
-            not isinstance(entry.operation, str) or not entry.operation.startswith(('producer:', '{'))
-        ):
-            continue
-        projected = problem(entry, bindings, material_feeds, forgotten)
-        if not isinstance(projected, wire.FinishedProblem):
-            raise ValueError('Recent snapshot contains an unfinished problem')
-        recent.append(projected)
-    return wire.ProblemSnapshot(
-        current=current, recent=recent, count=len(current), updated_at=timestamp(value.updated_at)
-    )
+    current = [problem(entry, bindings, material_feeds, forgotten) for entry in value.current]
+    return wire.ProblemSnapshot(current=current, count=len(current), updated_at=timestamp(value.updated_at))
 
 
 def work(jobs: list['WorkSummary']) -> list[wire.WorkEntry]:

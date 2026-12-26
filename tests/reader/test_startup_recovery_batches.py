@@ -106,7 +106,7 @@ def build(root):
 
 
 def saved(root):
-    """Everything recovery owns, without occurrence identities and timestamps."""
+    """Everything recovery owns, without timestamps."""
     store = Store(root, lambda _: None, defer_recovery=True)
     try:
         return dict(
@@ -121,10 +121,8 @@ def saved(root):
                 FROM jobs ORDER BY kind,item""").fetchall()
             ],
             problems=sorted(
-                (row['identity'], json.loads(row['body'])['code'], json.dumps(json.loads(row['body'])['objects']))
-                for row in store.db.execute(
-                    'SELECT identity,body FROM reader_problems WHERE finished IS NULL'
-                ).fetchall()
+                (p['code'], p['operation'], json.dumps(p['objects']))
+                for p in store.problems.current(store.wall_clock())
             ),
         )
     finally:
@@ -164,7 +162,6 @@ def drift(root):
             "UPDATE jobs SET reason_code='processor-config',reason_message='Configure' WHERE kind='filter' AND item=%s",
             (item(22),),
         )
-        execute("DELETE FROM reader_problems WHERE identity LIKE 'incomplete:%%'")
     store.db.close()
 
 
@@ -185,7 +182,6 @@ def copy(source, target):
 
 
 def test_batched_recovery_matches_individual_reconciliation(library, tmp_path):
-    settled = saved(library)
     drift(library)
     damaged = saved(library)
     reference = copy(library, tmp_path / 'reference')
@@ -194,15 +190,6 @@ def test_batched_recovery_matches_individual_reconciliation(library, tmp_path):
     result = saved(library)
     assert result == saved(reference)
     assert result != damaged
-    assert 'processor-config' in {problem[1] for problem in result['problems']} - {
-        problem[1] for problem in damaged['problems']
-    }
-    # The incomplete material kept no Job change, yet its problem is restored.
-    incomplete = [
-        [problem for problem in value['problems'] if problem[1] == 'material-incomplete']
-        for value in (settled, damaged, result)
-    ]
-    assert incomplete[0] == incomplete[2] != [] and incomplete[1] == []
 
 
 def test_unchanged_library_is_confirmed_without_individual_transactions(library, monkeypatch):

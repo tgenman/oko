@@ -189,24 +189,20 @@ class Problem(WireModel):
     code: StrictStr = Field(..., title='Code')
     consequence: StrictStr = Field(..., title='Consequence')
     created_at: StrictFloat | None = Field(..., title='Created At')
-    finished_at: StrictFloat | None = Field(..., title='Finished At')
     id: StrictStr = Field(..., title='Id')
     next_at: StrictFloat | None = Field(..., title='Next At')
     next_step: StrictStr = Field(..., title='Next Step')
     objects: list[ProblemObject] = Field(..., title='Objects')
     operation: StrictStr | MISSING = Field(default=MISSING, title='Operation')
-    outcome: Literal['resolved', 'irrelevant'] | None = Field(..., title='Outcome')
     reason: StrictStr | MISSING = Field(default=MISSING, title='Reason')
     request_id: StrictStr | MISSING = Field(default=MISSING, title='Request Id')
-    state: Literal['current', 'retrying', 'finished'] = Field(..., title='State')
+    state: Literal['current', 'retrying'] = Field(..., title='State')
     title: StrictStr = Field(..., title='Title')
 
 
 class ProblemSnapshot(WireModel):
     model_config = ConfigDict(extra='forbid')
-    count: StrictInt = Field(..., title='Count')
     current: list[Problem] = Field(..., title='Current')
-    recent: list[Problem] = Field(..., title='Recent')
     updated_at: StrictFloat = Field(..., title='Updated At')
 
 

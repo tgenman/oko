@@ -96,7 +96,6 @@ class DiscoveryRepository:
             if plan is None:
                 continue
             item = plan.item
-            self._effects.discovery(item, plan, effects)
             initial = (
                 {'extra': {'telegram': {'members': list(members)}}} if ref.key.platform.value == 'telegram' else {}
             )

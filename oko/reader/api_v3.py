@@ -238,18 +238,13 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             identity: wire.TelegramAccess.model_validate(binding) for identity, binding in snapshot.bindings.items()
         }
         identities = (
-            {
-                obj.id
-                for p in [*old.problems.current, *old.problems.recent]
-                for obj in p.objects
-                if obj.kind == 'material'
-            }
+            {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'material'}
             if isinstance(old.problems, facts.ProblemSnapshot)
             else set()
         )
         material_feeds = current.material_feeds(identities) if current else {}
         feed_ids = (
-            {obj.id for p in [*old.problems.current, *old.problems.recent] for obj in p.objects if obj.kind == 'feed'}
+            {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'feed'}
             if isinstance(old.problems, facts.ProblemSnapshot)
             else set()
         )
@@ -277,9 +272,7 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
                     result.append(entry.model_copy(update={'objects': objects}))
                 return result
 
-            problems = problems.model_copy(
-                update={'current': visible(problems.current), 'recent': visible(problems.recent)}
-            )
+            problems = problems.model_copy(update={'current': visible(problems.current)})
         return wire.RuntimeStatus(
             api_version='3.0.0',
             runtime_state='stopped'
@@ -320,7 +313,7 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             else [],
             problems=project.problems(problems, bindings, material_feeds, hidden_materials)
             if isinstance(problems, facts.ProblemSnapshot)
-            else wire.ProblemSnapshot(current=[], recent=[], count=0, updated_at=timestamp(wall_clock())),
+            else wire.ProblemSnapshot(current=[], count=0, updated_at=timestamp(wall_clock())),
             diagnostic_count=len(journal.records),
             diagnostic_persistence_error=journal.persistence_error or None,
             viewed_ids=[wire.MaterialId(value) for value in old.viewed_ids] if isinstance(old.viewed_ids, list) else [],

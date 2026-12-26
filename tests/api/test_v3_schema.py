@@ -102,7 +102,7 @@ def test_persisted_not_started_history_has_explicit_progress():
 
 def test_problem_keeps_title_and_consequence_separate_from_diagnostic_message():
     spec = contract()
-    for name in ['CurrentProblem', 'RetryingProblem', 'FinishedProblem']:
+    for name in ['CurrentProblem', 'RetryingProblem']:
         example = spec['components']['schemas'][name]['examples'][0]
         assert accepts(name, example)
         for field in ['title', 'consequence', 'message']:
@@ -147,17 +147,6 @@ def test_command_context_covers_checks_and_empty_patches():
         'CommandContext', {'operation': 'settings_patch', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': []}
     )
     assert accepts('CommandContext', {'operation': 'feed_patch', 'feed_id': 'fixture', 'fields': []})
-
-
-def test_current_problem_snapshot_does_not_accept_finished_problems():
-    spec = contract()
-    snapshot = {
-        'current': [spec['components']['schemas']['FinishedProblem']['examples'][0]],
-        'recent': [],
-        'count': 1,
-        'updated_at': '2026-10-15T10:00:00Z',
-    }
-    assert not accepts('ProblemSnapshot', snapshot)
 
 
 def test_command_problem_correlation_is_explicit():

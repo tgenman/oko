@@ -36,9 +36,6 @@ def add(db: Database, feed: str, item: str, *, newly_created: bool = False) -> b
             discovered_feed=feed,
         )
     db.execute('UPDATE publications SET feed_id=%s WHERE id=%s', (feed, item))
-    mark = getattr(db, 'incomplete_group_mark', None)
-    if mark is not None:
-        mark([item])
     return True
 
 
@@ -56,8 +53,4 @@ def remove(db: Database, *, items: list[str] | None = None, feed: str | None = N
         ).fetchall()
     else:
         rows = db.execute('UPDATE publications SET feed_id=NULL WHERE feed_id=%s RETURNING id', (feed,)).fetchall()
-    ids_removed = [row['id'] for row in rows]
-    mark = getattr(db, 'incomplete_group_mark', None)
-    if mark is not None and ids_removed:
-        mark(ids_removed)
-    return ids_removed
+    return [row['id'] for row in rows]

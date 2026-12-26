@@ -21,16 +21,6 @@ def reconcile_settings(store: 'Store', identities: list[str], *, preserve_cancel
 
     memberships.lock_graph(store.db)
     ordered = sorted(set(identities))
-    affected: list[int] = []
-    for start in range(0, len(ordered), 400):
-        affected.extend(
-            row['id']
-            for row in store.db.execute(
-                "SELECT id FROM jobs WHERE kind IN ('filter','theses') AND item=ANY(%s) AND (processor_visible OR reason_code='processor-config')",
-                (ordered[start : start + 400],),
-            )
-        )
-    processor_previous = store.problems.prepare_processor_change(affected, store.wall_clock())
     for start in range(0, len(ordered), 400):
         batch = ordered[start : start + 400]
         for kind in ('filter', 'theses'):
@@ -45,23 +35,16 @@ def reconcile_settings(store: 'Store', identities: list[str], *, preserve_cancel
                 WHERE i.id=v.id AND i.status IS DISTINCT FROM v.status""",
                 ([r[0] for r in changes], [r[1] for r in changes]),
             )
-    if affected:
-        store.problems.finish_processor_change(affected, processor_previous, store.wall_clock())
 
 
 def confirm_settled(store: 'Store', identities: list[str]) -> list[str]:
-    """Return the publications that need their own reconciliation.
-
-    The rest already match their current inputs: only their shared problem
-    records are refreshed, once per batch instead of once per publication.
-    """
+    """Return the publications that need their own reconciliation."""
     if not store.db.in_transaction:
         raise RuntimeError('Recovery check requires an owned transaction')
     from oko.storage import memberships, publication_links
 
     memberships.lock_graph(store.db)
     changed: list[str] = []
-    settled: list[str] = []
     with material_read.material_inputs(store.db, set(identities)), reading_snapshot():
         for item in identities:
             row = material_read.item(store.db, item)
@@ -83,20 +66,6 @@ def confirm_settled(store: 'Store', identities: list[str]) -> list[str]:
                 and not all(_job_settled(store, item, kind) for kind in ('filter', 'theses'))
             ):
                 changed.append(item)
-            elif admitted:
-                settled.append(item)
-    if settled:
-        affected = [
-            row['id']
-            for row in store.db.execute(
-                "SELECT id FROM jobs WHERE kind IN ('filter','theses') AND item=ANY(%s) AND (processor_visible OR reason_code='processor-config')",
-                (settled,),
-            )
-        ]
-        previous = store.problems.prepare_processor_change(affected, store.wall_clock())
-        if affected:
-            store.problems.finish_processor_change(affected, previous, store.wall_clock())
-        store.incomplete_draft.mark_materials(settled)
     return changed
 
 
@@ -202,15 +171,6 @@ def _stage(store: 'Store', batch: list[str], kind: Kind, *, preserve_cancelled: 
                 upsert.append(
                     (item, status, json.dumps(dict(input_revision=revision)), json.dumps(dict(input_hash=input_hash)))
                 )
-    changed = set(unblock) | set(block) | set(cancel) | {row[0] for row in upsert}
-    from oko.storage.collection_diagnostics import CollectionDiagnostics
-    from oko.storage.publication_links import capture_processing_problems, capture_source_groups
-
-    effects = CollectionDiagnostics()
-    if changed:
-        capture_processing_problems(store, effects, changed, kinds=(kind,))
-    if changed:
-        capture_source_groups(store, effects, changed, kinds=(kind,))
     if unblock:
         job_write(
             store.db,
@@ -247,10 +207,3 @@ def _stage(store: 'Store', batch: list[str], kind: Kind, *, preserve_cancelled: 
                 reason_message=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END""",
             (kind, *([row[index] for row in upsert] for index in range(4)), wall, wall, wall),
         )
-
-    if changed:
-        store.incomplete_draft.mark_materials(sorted(changed))
-    if effects.processing_problems_before:
-        store.problems.sync_processing_problems(effects.processing_problems_before, store.wall_clock())
-    if effects.source_groups_before:
-        store.jobs.sync_captured_source_groups(effects)

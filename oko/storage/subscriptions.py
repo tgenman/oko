@@ -220,9 +220,6 @@ class SubscriptionRepository:
             'INSERT INTO feeds ( id , identity , title , kind , folder_id , original_urls , connection , transport , public_ai ) VALUES ( %s , %s , %s , %s , %s , %s , %s , %s , %s )',
             (identity_id, identity, title, kind, folder, [body.url], connection, kind, kind == 'youtube'),
         )
-        marker = getattr(self.db, 'youtube_admission_feed_mark', None)
-        if marker is not None and kind == 'youtube':
-            marker(identity_id)
         source_changed(self.db)
         self.details.created(identity_id)
         self.history.configure(identity_id, body.initial_history)

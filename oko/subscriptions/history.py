@@ -499,8 +499,7 @@ class History:
                 """SELECT target.feed FROM unnest(%s::text[]) AS target(feed)
             WHERE EXISTS (SELECT 1 FROM feeds f WHERE f.id=target.feed AND f.initial_history_expected)
                OR EXISTS (SELECT 1 FROM history_members m WHERE m.feed=target.feed)
-               OR EXISTS (SELECT 1 FROM history_deferred_events e WHERE e.feed=target.feed)
-               OR EXISTS (SELECT 1 FROM reader_problems p WHERE p.identity='history-invalid:'||target.feed AND p.finished IS NULL)""",
+               OR EXISTS (SELECT 1 FROM history_deferred_events e WHERE e.feed=target.feed)""",
                 (feeds,),
             )
         }

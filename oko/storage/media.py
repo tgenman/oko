@@ -164,19 +164,12 @@ class MediaFiles:
             final,
         )
 
-    def current(self, identity: str, download: MediaDownload, problem_jobs: list[int] | None = None) -> bool:
-        problem_column = (
-            ''
-            if problem_jobs is None
-            else ", (SELECT j.id FROM jobs j WHERE j.kind='download_media' AND j.item=m.id AND j.status='running' AND (j.reason_message IS NOT NULL OR j.reason_code IS NOT NULL)) AS problem_job"
-        )
+    def current(self, identity: str, download: MediaDownload) -> bool:
         row = self.store.db.execute(
-            'SELECT m . * , i . platform , i . external_id'
-            + problem_column
-            + ' FROM media_files m JOIN publications i ON i . id = m . publication_id WHERE m . id = %s',
+            'SELECT m.*,i.platform,i.external_id FROM media_files m JOIN publications i ON i.id=m.publication_id WHERE m.id=%s',
             (identity,),
         ).fetchone()
-        valid = bool(
+        return bool(
             row
             and row['publication_id'] == download.publication_id
             and row['platform'] == download.publication.key.platform.value
@@ -198,9 +191,6 @@ class MediaFiles:
                 download.media.resource_identity,
             )
         )
-        if valid and row and problem_jobs is not None and row['problem_job'] is not None:
-            problem_jobs.append(row['problem_job'])
-        return valid
 
     def stage(self, identity: str, download: MediaDownload, actual: MediaReference) -> tuple[str, Path, int]:
         store = self.store
@@ -277,28 +267,8 @@ class MediaFiles:
                 if block.get('media_id') == media_id:
                     block['media_id'] = identity
         memberships.lock_graph(store.db)
-        problem_jobs: list[int] = []
-        if not self.current(media_id, download, problem_jobs):
+        if not self.current(media_id, download):
             raise ValueError('Media owner changed')
-        # Capture the real owner and affected roots before the file ID changes.
-        from oko.storage.media_job_problems import previous_candidates as managed_candidates
-
-        problem_job = problem_jobs[0] if problem_jobs else None
-        previous_problem = managed_candidates(store, problem_job, store.wall_clock()) if problem_job is not None else []
-        source_before: set[str] = set()
-        source_evidence: dict[str, set[tuple[str, str]]] = {}
-        if problem_job is not None and identity != media_id:
-            from oko.storage import source_groups
-
-            source_before = source_groups.job_keys(store, problem_job)
-            if source_before:
-                source_evidence = source_groups.job_evidence_many(store, [(problem_job, None)])
-        if identity != media_id:
-            job = store.db.execute(
-                "SELECT id FROM jobs WHERE kind='download_media' AND item=%s AND processor_visible", (media_id,)
-            ).fetchone()
-            if job:
-                store.problems.capture_processor_history(job['id'], store.wall_clock())
         store.db.execute(
             "UPDATE media_files SET id = %s , status = 'ready' , storage_key = %s , size_bytes = %s , source_locator = %s , source_url = %s , mime_type = %s , name = %s WHERE id = %s",
             (
@@ -320,9 +290,6 @@ class MediaFiles:
                 download.publication_id,
             ),
         )
-        from oko.storage.incomplete_index import save_class
-
-        save_class(store.db, download.publication_id, content)
         from oko.storage.history_publication import loaded as history_loaded
 
         store.subscriptions.history.saved(
@@ -331,17 +298,6 @@ class MediaFiles:
         if subtitles:
             store.processing.reconcile_accepted_item(download.publication_id)
         publication_links.notify_parents(store, download.publication_id)
-        if problem_job is not None and previous_problem:
-            store.problems.sync_media_problem(problem_job, previous_problem, store.wall_clock(), successful=True)
-        if problem_job is not None and source_before:
-            source_groups.sync(
-                store,
-                'download_media',
-                source_before,
-                store.wall_clock(),
-                exclude={problem_job},
-                evidence=source_evidence,
-            )
         store.fault('before_media_commit')
         return True
 
@@ -407,19 +363,6 @@ class MediaFiles:
                 if block.get('media_id') == media_id:
                     block['media_id'] = identity
         memberships.lock_graph(store.db)
-        job = store.db.execute(
-            "SELECT id,processor_visible,reason_code FROM jobs WHERE kind='download_media' AND item=%s", (media_id,)
-        ).fetchone()
-        source_before: set[str] = set()
-        source_evidence: dict[str, set[tuple[str, str]]] = {}
-        if job and job['processor_visible']:
-            store.problems.capture_processor_history(job['id'], store.wall_clock())
-        if job and identity != media_id and (job['reason_code'] or '').startswith('source-'):
-            from oko.storage import source_groups
-
-            source_before = source_groups.job_keys(store, job['id'])
-            if source_before:
-                source_evidence = source_groups.job_evidence_many(store, [(job['id'], None)])
         store.db.execute(
             "UPDATE media_files SET id = %s , status = 'unavailable' , storage_key = NULL , size_bytes = NULL WHERE id = %s",
             (identity, media_id),
@@ -432,20 +375,8 @@ class MediaFiles:
                 owner,
             ),
         )
-        from oko.storage.incomplete_index import save_class
-
-        save_class(store.db, owner, content)
         store.processing.reconcile_accepted_item(owner)
         publication_links.notify_parents(store, owner)
-        if job and source_before:
-            source_groups.sync(
-                store,
-                'download_media',
-                source_before,
-                store.wall_clock(),
-                exclude={job['id']},
-                evidence=source_evidence,
-            )
         store.processing.sync()
         return identity
 
@@ -506,9 +437,6 @@ class MediaFiles:
                 'UPDATE publications SET content = %s WHERE id = %s',
                 (json.dumps(stored_content(content), ensure_ascii=False), owner),
             )
-            from oko.storage.incomplete_index import save_class
-
-            save_class(store.db, owner, content)
             store.subscriptions.history.saved(owner, False)
             if subtitles:
                 store.processing.reconcile_accepted_item(owner)

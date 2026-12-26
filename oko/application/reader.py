@@ -19,6 +19,7 @@ from oko.processing.execution import CodexSettings
 from oko.processing.codex import Codex, CodexClient, status as codex_status
 from oko.collection.telegram.http import TelegramHTTP
 from oko.storage.store import Store
+from oko.storage.youtube import readable_timestamp
 from oko.subscriptions.subscriptions import AddFeed, FeedURL, Overrides, FeedPatch, FolderConflict, identify
 from oko.subscriptions.history import InitialHistory
 from oko.subscriptions.telegram import TelegramConflict
@@ -91,7 +92,6 @@ class ReaderApplication:
         self.stop, self.set_power = stop, set_power
         self._cancel = jobs.cancel
         self._feed_checks: dict[str, str] = {}
-        self._last_problems: dict[str, Any] = dict(current=[], recent=[], count=0, updated_at=wall_clock())
         self._codex_status = codex_status()
         self._collection_instance = secrets.token_hex(16)
         self._collection_revision = 0
@@ -183,63 +183,39 @@ class ReaderApplication:
         )
 
     def status_snapshot(self) -> StatusSnapshot:
-        candidates = None
         database_snapshot = read_snapshot(self._store.db) if self._store else nullcontext()
         with database_snapshot, reading_snapshot():
-            if self._store and not self.stopped:
-                candidates = self._store.problems.candidates(self._wall_clock())
-            feeds = {f['id']: f for f in self._store.subscriptions.feeds()} if self._store else {}
             bindings = (
-                self._store.subscriptions.telegram.bindings(list(feeds)) if self._store and not self.stopped else {}
+                self._store.subscriptions.telegram.bindings([f['id'] for f in self._store.subscriptions.feeds()])
+                if self._store and not self.stopped
+                else {}
             )
             state = self._status()
-        if candidates is not None and self._store:
-            self._last_problems = self._store.problems.reconcile(candidates, self._wall_clock(), feeds)
-            damaged = {
-                entry['feed_id'] for entry in state.get('initial_histories', []) if entry.get('state') == 'damaged'
-            }
-            still_damaged = {
-                obj['id']
-                for problem in self._last_problems['current']
-                if problem['code'] == 'history-invalid'
-                for obj in problem['objects']
-                if obj['kind'] == 'feed'
-            }
-            if damaged - still_damaged:
-                with read_snapshot(self._store.db), reading_snapshot():
-                    state = self._status()
-            if not self._error:
-                state['problems'] = self._last_problems
         return StatusSnapshot(state, bindings)
 
     def _status(self) -> dict[str, Any]:
         state: dict[str, Any] = {}
         state['youtube'] = self.youtube_status() if self._store and not self.stopped else None
-        state['problems'] = self._last_problems
+        now = self._wall_clock()
+        current: list[dict[str, Any]] = []
         if self._error:
-            state['problems'] = dict(
-                current=[
-                    dict(
-                        id='runtime:storage',
-                        code='storage-unavailable',
-                        operation='producer:storage',
-                        section='action',
-                        title='Хранилище недоступно',
-                        consequence='Сбор и обработка остановлены.',
-                        next_step='Проверьте доступность хранилища; состояние не сбрасывается.',
-                        objects=[],
-                        action=None,
-                        created_at=self._wall_clock(),
-                        next_at=None,
-                        state='current',
-                        finished_at=None,
-                        outcome=None,
-                    )
-                ],
-                recent=[],
-                count=1,
-                updated_at=self._wall_clock(),
-            )
+            current = [
+                dict(
+                    id='runtime:storage',
+                    code='storage-unavailable',
+                    operation='producer:storage',
+                    title='Хранилище недоступно',
+                    consequence='Сбор и обработка остановлены.',
+                    next_step='Проверьте доступность хранилища; состояние не сбрасывается.',
+                    objects=[],
+                    created_at=now,
+                    next_at=None,
+                    state='current',
+                )
+            ]
+        elif self._store:
+            current = self._store.problems.current(now)
+        state['problems'] = dict(current=current, updated_at=now)
         state['viewed_ids'] = []
         source_states = self._store.source_statuses() if self._store else []
         names = {f['id']: f['title'] for f in self._store.subscriptions.feeds()} if self._store else {}
@@ -341,9 +317,7 @@ class ReaderApplication:
 
     def youtube_status(self) -> dict[str, Any]:
         result = self.connections.youtube_status(self._wall_clock())
-        from oko.storage.problems import _readable_timestamp
-
-        if not _readable_timestamp(result['next_at']):
+        if not readable_timestamp(result['next_at']):
             result = dict(result, next_at=None, time_unknown=True)
         return result
 

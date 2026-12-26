@@ -44,7 +44,7 @@ def test_compact_status_and_details_revalidate_independently(tmp_path):
         assert repeated.status_code == 304 and not repeated.content
         details = client.get('/api/v3/status/details')
         assert details.status_code == 200
-        assert {'current', 'recent', 'count', 'updated_at'} <= details.json()['problems'].keys()
+        assert {'current', 'count', 'updated_at'} <= details.json()['problems'].keys()
         assert (
             client.get('/api/v3/status/details', headers={'If-None-Match': details.headers['etag']}).status_code == 304
         )

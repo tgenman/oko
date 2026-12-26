@@ -113,10 +113,6 @@ def test_navigation_can_read_feed_when_its_history_is_damaged(tmp_path, broken):
         restored = client.get('/api/v3/status/details')
         assert restored.status_code == 200, restored.text
         assert not any(problem['code'] == 'history_invalid' for problem in restored.json()['problems']['current'])
-        assert any(
-            problem['code'] == 'history_invalid' and problem['outcome'] == 'resolved'
-            for problem in restored.json()['problems']['recent']
-        )
 
 
 def test_restore_unread_is_preserved_and_not_shown_as_damage(tmp_path):
@@ -206,26 +202,3 @@ def test_missing_previously_damaged_history_is_not_silently_resolved(tmp_path):
                     )
 
             client.portal.call(restore)
-
-
-def test_history_repair_between_problem_snapshot_and_reconcile_does_not_create_stale_problem(tmp_path):
-    from oko.storage.reading import reading_snapshot
-    from tests.support.storage import Store
-
-    feeds, _ = library(tmp_path, [1])
-    store = Store(tmp_path, lambda _: None)
-    try:
-        with store.db:
-            original = store.db.execute('SELECT selection FROM initial_history WHERE feed=%s', (feeds[0],)).fetchone()[
-                0
-            ]
-            store.db.execute('UPDATE initial_history SET selection=%s WHERE feed=%s', ('{}', feeds[0]))
-        with reading_snapshot():
-            candidates = store.problems.candidates(store.wall_clock())
-        assert any(candidate['code'] == 'history-invalid' for candidate in candidates)
-        with store.db:
-            store.db.execute('UPDATE initial_history SET selection=%s WHERE feed=%s', (original, feeds[0]))
-        snapshot = store.problems.reconcile(candidates, store.wall_clock())
-        assert not any(problem['code'] == 'history-invalid' for problem in snapshot['current'])
-    finally:
-        store.db.close()

@@ -63,22 +63,6 @@ def test_caught_inner_failure_aborts_every_write_and_drops_callbacks(database):
         assert db.execute("SELECT value FROM state WHERE key='test'").fetchone()[0] == 'retry'
 
 
-def test_projection_failure_rolls_back_data_and_jobs(database):
-    with database() as db:
-
-        def fail():
-            raise RuntimeError('projection failure')
-
-        db.before_commit = fail
-        with pytest.raises(RuntimeError, match='projection failure'), transaction(db):
-            db.execute("INSERT INTO state VALUES ('test','uncommitted')")
-            db.execute("INSERT INTO jobs(kind,item) VALUES ('fetch','article')")
-        assert not db.in_transaction
-        assert db.execute("SELECT 1 FROM state WHERE key='test'").fetchone() is None
-        assert db.execute('SELECT count(*) FROM jobs').fetchone()[0] == 0
-        db.before_commit = None
-
-
 def test_reader_http_collection_media_settings_viewed_and_restart(postgres_url, tmp_path):
     import time
     import httpx

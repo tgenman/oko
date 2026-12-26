@@ -43,7 +43,7 @@ def test_live_model_producer_has_domain_code_and_recovery_without_server_navigat
             {'kind': 'change_setting', 'target': {'scope': 'oko', 'owner': 'global'}, 'keys': ['prompt_theses']}
         ]
     with database(tmp_path) as db:
-        for (body,) in db.execute('SELECT body FROM reader_action_results UNION ALL SELECT body FROM reader_problems'):
+        for (body,) in db.execute('SELECT body FROM reader_action_results'):
             assert '"page"' not in body and '"reconnect"' not in body
 
 
