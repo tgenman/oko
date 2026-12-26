@@ -1,5 +1,5 @@
 import {useEffect, useRef} from 'react';
-import type {MouseEvent, PointerEvent} from 'react';
+import type {MouseEvent, PointerEvent, TouchEvent} from 'react';
 
 type Open = (x: number, y: number, trigger: HTMLElement) => void;
 type Press = {
@@ -77,6 +77,12 @@ export function useLongPress() {
       const p = press.current;
       if (p && p.id === event.pointerId && !p.opened && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10)
         clear();
+    },
+    onTouchEnd: (event: TouchEvent<HTMLElement>) => {
+      // The menu may already lie under the finger: the mouse events derived from
+      // this touch would take its focus or activate one of its items.
+      if (press.current?.opened && press.current.target === event.currentTarget && event.cancelable)
+        event.preventDefault();
     },
     onClickCapture: (event: MouseEvent<HTMLElement>) => {
       const p = press.current;
