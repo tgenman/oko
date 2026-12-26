@@ -1,13 +1,13 @@
 """Read owner facts once without weakening linked-publication permissions."""
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
-from oko.storage import material_read, processing_input
-from oko.storage.reading import reading_snapshot
+from oko.storage.library import material_read
+from oko.storage.snapshot import reading_snapshot
 from oko.storage.transaction import read_snapshot, transaction
-from tests.support.reading_cost import library, traced_app, tracing, wait_for_recovery
 from tests.support.reader import HEADERS
+from tests.support.reading_cost import library, traced_app, tracing, wait_for_recovery
 from tests.support.storage import Store
 
 
@@ -69,7 +69,7 @@ def test_owner_inputs_keep_direct_public_ai_and_link_order_without_duplicate_sql
                 assert value.owners[item] == set(feeds[:2])
                 assert value.owners['missing'] == set()
                 assert [child['id'] for child in value.children[item]] == ['same-owner', 'no-owner', 'first']
-                assert processing_input.live_settings(store, item)['public_ai'] is False
+                assert store.inputs.live_settings(item)['public_ai'] is False
         finally:
             store.db.set_trace_callback(None)
         assert not any('SELECT id AS publication_id,feed_id FROM publications' in q for q in sql)
@@ -77,7 +77,7 @@ def test_owner_inputs_keep_direct_public_ai_and_link_order_without_duplicate_sql
         with transaction(store.db):
             store.db.execute('UPDATE feeds SET public_ai=1 WHERE id=%s', (feeds[1],))
         with read_snapshot(store.db), reading_snapshot(), material_read.material_inputs(store.db, {item}):
-            assert processing_input.live_settings(store, item)['public_ai'] is True
+            assert store.inputs.live_settings(item)['public_ai'] is True
     finally:
         store.db.close()
 
@@ -150,6 +150,6 @@ def test_linked_owner_remains_in_public_ai_check_when_viewed_or_deleted(tmp_path
                 )
             }
             assert value.owners[item] == previous == set(feeds[:2])
-            assert processing_input.live_settings(store, item)['public_ai'] is False
+            assert store.inputs.live_settings(item)['public_ai'] is False
     finally:
         store.db.close()

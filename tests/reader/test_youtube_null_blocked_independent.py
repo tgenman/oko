@@ -40,7 +40,7 @@ def test_nan_blocked_until_never_launches_caption_network(tmp_path, postgres_url
                 _youtube_captions=Client(),
             )
             with pytest.raises(CaptionsDeferred):
-                await CaptionAttempt(worker, store, Job(jid, 'download_media', 'm', 1)).fetch('video')
+                await CaptionAttempt(worker, store.queue, Job(jid, 'download_media', 'm', 1)).fetch('video')
 
         asyncio.run(run())
         assert not calls

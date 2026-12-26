@@ -38,3 +38,21 @@ class Record:
 
     def keys(self) -> tuple[str, ...]:
         return self._columns
+
+
+FEED_FIELDS = (
+    'id',
+    'identity',
+    'title',
+    'kind',
+    'folder_id',
+    'original_urls',
+    'connection',
+    'transport',
+    'importance',
+    'public_ai',
+    'telegram_peer',
+    'telegram_username',
+)
+
+READER_FEED_COLUMNS = (*FEED_FIELDS, 'avatar_digest')

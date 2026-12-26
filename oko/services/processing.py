@@ -3,10 +3,11 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
-from oko.processing.execution import CodexSettings
+
 from oko.domain.processing import Kind, ProcessingInput, ProcessingPreparation
-from oko.services.access import repository_access
 from oko.processing.contracts import FilterResult, Theses
+from oko.processing.execution import CodexSettings
+from oko.services.access import repository_access
 
 
 class StaleInput(Exception):
@@ -25,7 +26,7 @@ class ProcessingOperations(Protocol):
     def codex_config(self) -> CodexSettings | None: ...
     def refresh(self, item: str) -> None: ...
     def regenerate(self, item: str, kind: Kind) -> bool: ...
-    def reconcile(self) -> None: ...
+
     def feed(self, item: str) -> str: ...
     def public_allowed(self, item: str) -> bool: ...
 
@@ -79,10 +80,6 @@ class ProcessingService:
     @repository_access
     def regenerate(self, item: str, kind: Kind) -> bool:
         return self._repository().regenerate(item, kind)
-
-    @repository_access
-    def reconcile(self) -> None:
-        self._repository().reconcile()
 
     @repository_access
     def public_allowed(self, item: str) -> bool:

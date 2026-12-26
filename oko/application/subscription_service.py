@@ -1,15 +1,13 @@
 """Bind subscription operations to the current reader storage."""
 
-from collections.abc import Callable
-
+from oko.execution import Execution
 from oko.services.subscriptions import SubscriptionService
-from oko.storage.store import Store
-from oko.storage.subscription_effects import SubscriptionEffects
 
 
-def subscription_service(storage: Callable[[], Store]) -> SubscriptionService:
+def subscription_service(execution: Execution) -> SubscriptionService:
+    storage = execution.require_store
     return SubscriptionService(
         access=lambda: storage().db.access_lock,
         repository=lambda: storage().subscriptions,
-        effects=lambda: SubscriptionEffects(storage()),
+        effects=lambda: storage().effects,
     )

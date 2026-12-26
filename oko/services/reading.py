@@ -6,7 +6,7 @@ from contextlib import AbstractContextManager
 import secrets
 from typing import Any, Literal, Protocol
 from oko.domain.errors import ActionError
-from oko.storage.composition import FolderContents
+from oko.storage.reading.composition import FolderContents
 
 
 class ReadingContents(Protocol):

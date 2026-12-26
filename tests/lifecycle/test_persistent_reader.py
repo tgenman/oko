@@ -1,14 +1,14 @@
 """Persistent web execution and remembered authentication at reader HTTP."""
 
-from tests.support.storage_action import storage_action
-from pathlib import Path
 import time
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from oko.reader.password_auth import PasswordAccess
 from tests.support.app import create_app
 from tests.support.reader import Clock
-from oko.reader.password_auth import PasswordAccess
+from tests.support.storage_action import storage_action
 
 
 def test_remembered_login_survives_restart_and_can_be_revoked(tmp_path: Path):
@@ -79,16 +79,16 @@ def test_persistent_web_stays_available_without_tabs_and_without_enabling_work(t
 
 def test_persistent_process_starts_disabled_and_reuses_external_address(tmp_path: Path):
     import json
-    import os
     import subprocess
     import sys
-    import httpx
-    from tests.support.processes import ServerProcess, cleanup, connect
 
+    import httpx
+
+    from tests.support.processes import ServerProcess, cleanup
     from tests.support.storage import Store
 
     seed = Store(tmp_path, lambda _: None)
-    storage_action(seed, 'set_work_enabled', False)
+    storage_action(seed.subscriptions, 'set_work_enabled', False)
     seed.db.close()
     command = [
         sys.executable,

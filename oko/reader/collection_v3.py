@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from oko.application.reader import ReaderApplication
 from oko.reader.generated import models as wire
 from oko.reader.http_schemas import SchemaRoute
-from oko.storage.collection_status import timestamp
+from oko.storage.feeds.collection_status import timestamp
 
 
 def source(value: dict[str, Any]) -> dict[str, Any]:

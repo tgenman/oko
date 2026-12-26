@@ -39,7 +39,7 @@ def test_viewing_history_member_updates_progress_without_writing_history(tmp_pat
         def undo():
             store = app.state.host.require_store()
             with transaction(store.db):
-                store.unviewed_set(items)
+                store.mutations.unviewed_set(items)
 
         client.portal.call(undo)
         undone = client.get(status_path, headers={'If-None-Match': fresh.headers['ETag']})

@@ -3,12 +3,13 @@
 import json
 from typing import Any
 
-from oko.collection.adapters import AdapterException, ExternalKey, ExternalReference, Platform, PublicationContent
 from oko.collection.adapter_errors import source_error
-from oko.collection.contracts import DiscoveryResult, SourceObservation
+from oko.collection.adapters import AdapterException, ExternalKey, ExternalReference, Platform, PublicationContent
+from oko.collection.contracts import DiscoveryResult, SourceError, SourceObservation
 from oko.collection.rss_adapter import RSSAdapter
-from oko.collection.telegram.adapter import TelegramWebAdapter
-from oko.collection.youtube.adapter import YouTubeAdapter
+from oko.collection.telegram.adapter import TelegramWebAdapter, finish_window, reference
+from oko.collection.telegram.contracts import HistoryEnvelope, HistorySelection
+from oko.collection.youtube.adapter import YouTubeAdapter, feed_reference
 
 
 async def discover_rss(adapter: RSSAdapter, url: str, selection: dict[str, Any], cursor: str | None) -> DiscoveryResult:
@@ -80,7 +81,6 @@ async def discover_rss(adapter: RSSAdapter, url: str, selection: dict[str, Any],
 async def discover_youtube(
     adapter: YouTubeAdapter, url: str, selection: dict[str, Any], cursor: str | None
 ) -> DiscoveryResult:
-    from oko.collection.youtube.adapter import feed_reference
 
     state: dict[str, Any] = json.loads(cursor) if cursor else {}
     run = selection.get('run', 'initial')
@@ -144,9 +144,6 @@ async def discover_youtube(
 async def discover_telegram(
     adapter: TelegramWebAdapter, username: str, selection: dict[str, Any], cursor: str | None
 ) -> DiscoveryResult:
-    from oko.collection.telegram.adapter import reference, finish_window
-    from oko.collection.telegram.contracts import HistoryEnvelope, HistorySelection
-    from oko.collection.contracts import SourceError
 
     previous = HistoryEnvelope.decode(cursor, adapter='web') if cursor else None
     feed = reference('https://t.me/s/' + username)

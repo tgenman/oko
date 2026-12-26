@@ -138,7 +138,7 @@ class Host:
         async with self.execution._actions:
             current = self.require_store()
             with transaction(current.db):
-                current.set_work_enabled(enabled)
+                current.subscriptions.set_work_enabled(enabled)
             self.execution.enabled = enabled
             if not enabled:
                 self.clear_feed_checks()
@@ -155,7 +155,7 @@ class Host:
                 database_url=self._database_url,
                 defer_recovery=True,
             )
-            self.execution.enabled = self.execution._store.work_enabled()
+            self.execution.enabled = self.execution._store.subscriptions.work_enabled()
             self.collection.initialize()
         except (*DATABASE_ERRORS, OSError, ValueError) as error:
             record_caught('runtime.run')
@@ -177,7 +177,7 @@ class Host:
                             assert self.execution._store is not None
                             if recovering or self.execution._store.processing.pending():
                                 with transaction(self.execution._store.db):
-                                    recovering = self.execution._store.recover_step()
+                                    recovering = self.execution._store.recovery.recover_step()
                             next_recovery_check = time.monotonic() + 0.25
                             if initial_recovery and not recovering:
                                 crons = [
@@ -212,7 +212,7 @@ class Host:
                         current = self.execution._store
                         try:
                             if current is not None:
-                                current.close_recovery()
+                                current.recovery.close_recovery()
                                 if self.execution.reader_finish and self.execution._error is None:
                                     await self.execution.reader_finish()
                         except (*DATABASE_ERRORS, OSError, ValueError):
@@ -220,7 +220,7 @@ class Host:
                         finally:
                             try:
                                 if current is not None:
-                                    current.db.close()
+                                    current.close()
                             finally:
                                 self.execution._store = None
                                 self._closed = True

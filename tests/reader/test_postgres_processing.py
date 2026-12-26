@@ -1,24 +1,24 @@
+from tests.support.publications import filter_result, filter_state, summary
 from tests.support.storage_action import storage_action
 from tests.support.subscription_action import subscription_action
-from tests.support.publications import summary, filter_result, filter_state
 
 """Worker invariants on PostgreSQL: accepted output, restart and late completion."""
-from tests.support.cards import read_all_cards
 import asyncio
 import json
-import pytest
 
+from tests.support.cards import read_all_cards
 from tests.support.storage import Store
-from tests.support.worker_library import worker_library, workers, pass_worker, saved
+from tests.support.worker_library import pass_worker, saved, worker_library, workers
 
 
 def test_codex_choice_changes_only_future_work_on_postgres(postgres_url, tmp_path):
     from fastapi.testclient import TestClient
-    from tests.support.synthetic_source import SyntheticSource
+
     from tests.support.app import create_app
     from tests.support.codex import CodexService
     from tests.support.reader import HEADERS, wait_for
     from tests.support.rss import wait_cards
+    from tests.support.synthetic_source import SyntheticSource
 
     class Models(CodexService):
         async def catalog(self):
@@ -95,6 +95,7 @@ def test_codex_choice_changes_only_future_work_on_postgres(postgres_url, tmp_pat
 
 def test_disabling_filter_keeps_ready_result_and_hiddenness_over_http(postgres_url, tmp_path):
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
 
@@ -104,7 +105,7 @@ def test_disabling_filter_keeps_ready_result_and_hiddenness_over_http(postgres_u
     try:
         asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
         assert saved(store, item)['filtered_content']['hidden'] is True
-        storage_action(store, 'set_work_enabled', False)
+        storage_action(store.subscriptions, 'set_work_enabled', False)
     finally:
         store.db.close()
     with TestClient(
@@ -121,14 +122,16 @@ def test_disabling_filter_keeps_ready_result_and_hiddenness_over_http(postgres_u
 
 def test_http_disabling_filter_does_not_cancel_started_model_call(postgres_url, tmp_path):
     import threading
+
     import httpx
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.filters import transport
     from tests.support.reader import HEADERS, wait_for
 
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
-    storage_action(store, 'set_work_enabled', False)
+    storage_action(store.subscriptions, 'set_work_enabled', False)
     store.db.close()
     started, release = threading.Event(), threading.Event()
     calls = []
@@ -166,6 +169,7 @@ def test_http_disabling_filter_does_not_cancel_started_model_call(postgres_url, 
 
 def test_disabled_filter_without_a_result_is_reported_disabled_over_http(postgres_url, tmp_path):
     from fastapi.testclient import TestClient
+
     from oko.subscriptions.subscriptions import Overrides
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
@@ -173,8 +177,8 @@ def test_disabled_filter_without_a_result_is_reported_disabled_over_http(postgre
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
     try:
         subscription_action(store, 'update_settings', 'oko', 'global', Overrides(filter_enabled=False))
-        storage_action(store, 'settings_changed')
-        storage_action(store, 'set_work_enabled', False)
+        storage_action(store.effects, 'settings_changed')
+        storage_action(store.subscriptions, 'set_work_enabled', False)
     finally:
         store.db.close()
     with TestClient(
@@ -190,6 +194,7 @@ def test_disabled_filter_without_a_result_is_reported_disabled_over_http(postgre
 
 def test_disabling_theses_keeps_ready_result_over_http(postgres_url, tmp_path):
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
 
@@ -198,7 +203,7 @@ def test_disabling_theses_keeps_ready_result_over_http(postgres_url, tmp_path):
         asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
         asyncio.run(pass_worker(workers(execution, tasks)[1], tasks))
         assert saved(store, item)['summarized_content']['points']
-        storage_action(store, 'set_work_enabled', False)
+        storage_action(store.subscriptions, 'set_work_enabled', False)
     finally:
         store.db.close()
     with TestClient(
@@ -215,6 +220,7 @@ def test_disabling_theses_keeps_ready_result_over_http(postgres_url, tmp_path):
 
 def test_disabled_theses_without_result_are_reported_disabled_over_http(postgres_url, tmp_path):
     from fastapi.testclient import TestClient
+
     from oko.subscriptions.subscriptions import Overrides
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
@@ -222,8 +228,8 @@ def test_disabled_theses_without_result_are_reported_disabled_over_http(postgres
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
     try:
         subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=False, filter_enabled=False))
-        storage_action(store, 'settings_changed')
-        storage_action(store, 'set_work_enabled', False)
+        storage_action(store.effects, 'settings_changed')
+        storage_action(store.subscriptions, 'set_work_enabled', False)
     finally:
         store.db.close()
     with TestClient(
@@ -239,15 +245,17 @@ def test_disabled_theses_without_result_are_reported_disabled_over_http(postgres
 
 def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
     import threading
-    import psycopg
+
     import httpx
+    import psycopg
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.filters import transport
     from tests.support.reader import HEADERS, wait_for
 
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
-    storage_action(store, 'set_work_enabled', False)
+    storage_action(store.subscriptions, 'set_work_enabled', False)
     store.db.close()
     started, release = threading.Event(), threading.Event()
     requests = []
@@ -296,14 +304,16 @@ def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
 
 def test_http_processor_model_change_keeps_started_filter(postgres_url, tmp_path):
     import threading
+
     import httpx
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.filters import transport
     from tests.support.reader import HEADERS, wait_for
 
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
-    storage_action(store, 'set_work_enabled', False)
+    storage_action(store.subscriptions, 'set_work_enabled', False)
     store.db.close()
     started, release = threading.Event(), threading.Event()
     attempts = []
@@ -348,6 +358,7 @@ def test_http_processor_model_change_keeps_started_filter(postgres_url, tmp_path
 
 def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_path):
     import json
+
     from oko.execution import Execution
     from oko.processing.execution import CodexSettings
     from oko.subscriptions.subscriptions import FeedPatch, Overrides
@@ -364,21 +375,23 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
     try:
         subscription_action(store, 'update_feed', 'fixture', FeedPatch(public_ai=True))
         subscription_action(store, 'update_settings', 'oko', 'global', Overrides(processor='codex'))
-        storage_action(store, 'settings_changed')
-        storage_action(store, 'configure_codex', CodexSettings.model_validate(configuration()))
+        storage_action(store.effects, 'settings_changed')
+        storage_action(store.effects, 'configure_codex', CodexSettings.model_validate(configuration()))
         worker = workers(execution, tasks)[0]
-        with store.jobs.transaction(lambda: True):
-            worker.service.reconcile()
+        with store.queue.transaction(lambda: True):
+            store.processing.sync()
             job = store.jobs.claim_processing('filter', store.clock())
             assert job is not None
             prepared = worker.service.prepare(item, 'filter')
             assert prepared.input is not None
-            store.jobs.save_execution(
+            store.queue.save_execution(
                 job,
                 prepared.input.input_hash,
                 {'processor': 'codex', 'model': 'test-small', 'reasoning_effort': 'low', 'fast': False},
             )
-        storage_action(store, 'configure_codex', CodexSettings.model_validate(configuration('test-large', 'high')))
+        storage_action(
+            store.effects, 'configure_codex', CodexSettings.model_validate(configuration('test-large', 'high'))
+        )
     finally:
         store.db.close()
     restarted = Store(tmp_path, lambda _: None, database_url=postgres_url)

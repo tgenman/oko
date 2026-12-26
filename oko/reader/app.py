@@ -141,9 +141,9 @@ def create_app(
         def sample() -> Snapshot:
             current = runtime.execution.require_store()
             with current.db.access_lock:
-                jobs = current.work_summary(include_problems=True)
+                jobs = current.facts.work_summary(include_problems=True)
                 return Snapshot(
-                    current.work_enabled(),
+                    current.subscriptions.work_enabled(),
                     [
                         (j.kind, j.status, j.count, j.error_code not in (None, 'youtube-admission', TELEGRAM_ONLY))
                         for j in jobs

@@ -81,10 +81,10 @@ class _ExternalCheck:
     preserve each scenario's synchronous preparation point.
     """
 
-    def __init__(self, runtime: 'Execution', store: Store, epoch: int | None = None) -> None:
+    def __init__(self, runtime: 'Execution') -> None:
         self._runtime = runtime
-        self._store = store
-        self._epoch = runtime._epoch if epoch is None else epoch
+        self._store = runtime.require_store()
+        self._epoch = runtime._epoch
 
     def start(self, call: Awaitable[T]) -> Awaitable[T]:
         task = asyncio.ensure_future(call)

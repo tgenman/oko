@@ -1,16 +1,14 @@
 """Bind reader queries to their focused repository dependencies."""
 
-from collections.abc import Callable
-
+from oko.execution import Execution
 from oko.services.queries import ReadingQueries
-from oko.storage.reader_facts import ReaderFacts
-from oko.storage.store import Store
 
 
-def reader_queries(storage: Callable[[], Store]) -> ReadingQueries:
+def reader_queries(execution: Execution, *, retained: bool = False) -> ReadingQueries:
+    storage = execution.retained_store if retained else execution.require_store
     return ReadingQueries(
         access=lambda: storage().db.access_lock,
-        facts=ReaderFacts(storage),
+        facts=lambda: storage().facts,
         subscriptions=lambda: storage().subscriptions,
         reading=lambda: storage().reading,
         media=lambda: storage().media,

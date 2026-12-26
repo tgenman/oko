@@ -1,13 +1,13 @@
 """Synchronous acceptance boundary for synthetic storage fixtures."""
 
-from oko.application.collection_effects import CollectionApplication
-from tests.support.job_claim import retry_job
 from typing import Any
-from tests.support.storage import Store
+
+from oko.application.collection_effects import CollectionApplication
+from oko.collection.adapters import AdapterErrorKind, AdapterIssue, PublicationContent
 from oko.domain.job import Job
 from oko.storage.transaction import transaction
-from oko.storage.job_repository import JobRepository
-from oko.collection.adapters import AdapterIssue, AdapterErrorKind, PublicationContent
+from tests.support.job_claim import retry_job
+from tests.support.storage import Store
 
 
 def discovered(
@@ -20,23 +20,23 @@ def discovered(
     **options: Any,
 ) -> None:
     with transaction(store.db):
-        jobs = JobRepository(store)
-        if not jobs.valid(job):
+        jobs = store.jobs
+        if not jobs.queue.valid(job):
             return
-        jobs.begin_collection(job)
+        jobs.queue.begin_collection(job)
         effects = store.discovery.accept(publications, cursor, feed, namespace, **options)
-        CollectionApplication(jobs, store.publications, store.processing).apply(effects, job=job)
+        CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
         jobs.finish(job)
 
 
 def save(store: Store, job: Job, material: PublicationContent) -> None:
     with transaction(store.db):
-        jobs = JobRepository(store)
-        if not jobs.valid(job):
+        jobs = store.jobs
+        if not jobs.queue.valid(job):
             return
-        jobs.begin_collection(job)
+        jobs.queue.begin_collection(job)
         error, effects = store.collected_publication.accept_content(job.item, material)
-        CollectionApplication(jobs, store.publications, store.processing).apply(effects, job=job)
+        CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
         if error:
             retry_job(
                 store,
@@ -65,10 +65,10 @@ def running_collection_job(store: Store, kind: str, target: str, *, bind: bool =
     assert row is not None
     job = Job(row['id'], kind, target, row['generation'])
     if bind:
-        store.jobs.begin_collection(job)
+        store.queue.begin_collection(job)
     return job
 
 
 def apply_simulated_collection(store: Store, effects: Any, *, job: Job) -> None:
-    CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+    CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
     store.jobs.finish(job)

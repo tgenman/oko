@@ -17,7 +17,7 @@ from oko.diagnostics import Journal
 from oko.reader import projection_v3 as project
 from oko.reader import snapshots as facts
 from oko.reader.generated import models as wire
-from oko.storage.reading import stable_reader_time
+from oko.storage.snapshot import stable_reader_time
 
 
 class ApiError(Exception):

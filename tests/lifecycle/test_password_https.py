@@ -1,11 +1,7 @@
 """Real HTTPS proxy, verified test certificate, HTTP reader, and temporary credentials."""
 
-from tests.support.storage_action import storage_action
-import contextlib
 import http.server
 import json
-from pathlib import Path
-import socket
 import ssl
 import subprocess
 import sys
@@ -13,11 +9,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import httpx
 
 from oko.reader.password_auth import PasswordAccess
 from tests.support.processes import ServerProcess, cleanup
+from tests.support.storage_action import storage_action
 
 
 def test_password_reader_behind_https_proxy(tmp_path: Path):
@@ -99,7 +97,7 @@ def test_password_reader_behind_https_proxy(tmp_path: Path):
     from tests.support.storage import Store
 
     seed = Store(tmp_path, lambda _: None)
-    storage_action(seed, 'set_work_enabled', False)
+    storage_action(seed.subscriptions, 'set_work_enabled', False)
     seed.db.close()
     log_path = tmp_path / 'server.log'
     with log_path.open('w') as log:

@@ -11,7 +11,7 @@ from oko.reader import projection_v3 as project
 from oko.reader.api_v3 import no_query
 from oko.reader.generated import models as wire
 from oko.reader.reading_v3 import identity, missing
-from oko.storage.reading import reading_snapshot
+from oko.storage.snapshot import reading_snapshot
 from oko.storage.transaction import read_snapshot
 
 

@@ -24,7 +24,7 @@ def test_event_owned_subtitle_etag_changes_exactly_at_deadline(tmp_path, postgre
                     "INSERT INTO jobs(kind,item,status,generation) VALUES ('download_media','m','running',1) RETURNING id"
                 ).fetchone()[0]
                 youtube_action(store, 'start', 100)
-                store.jobs.defer_captions(Job(job, 'download_media', 'm', 1), 100, 10, 'waiting')
+                store.queue.defer_captions(Job(job, 'download_media', 'm', 1), 100, 10, 'waiting')
             app.state.host.execution.check_storage = None
 
         client.portal.call(setup)

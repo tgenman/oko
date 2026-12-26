@@ -1,15 +1,14 @@
+from oko.storage.transaction import transaction
+from oko.workers.processing_service import processing_service
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.worker_library import worker_library
-from oko.workers.processing_service import processing_service
-from oko.storage import publication_links
-from oko.storage.transaction import transaction
 
 
 def test_linked_title_change_rollback_restores_running_parent(tmp_path):
     import pytest
-    from oko.workers.collection import collection_service
-    from tests.support.synthetic_material import material as Material
+
     from tests.support.source import StructuredSource
+    from tests.support.synthetic_material import material as Material
 
     store, item, execution, tasks = worker_library(tmp_path)
     try:
@@ -25,7 +24,7 @@ def test_linked_title_change_rollback_restores_running_parent(tmp_path):
             )
             store.processing.reconcile_accepted_item(item)
             job = store.jobs.claim_processing('filter', store.clock())
-            prepared = processing_service(execution.require_store).prepare(item, 'filter')
+            prepared = processing_service(execution).prepare(item, 'filter')
             assert job and prepared.input
             store.jobs.save_input(job, prepared.input)
         with pytest.raises(RuntimeError, match='rollback'):
@@ -34,23 +33,25 @@ def test_linked_title_change_rollback_restores_running_parent(tmp_path):
                     store.publication('linked'), Material('New title', 'Useful text')
                 )
                 job_for_collection = running_collection_job(store, 'fetch', 'linked')
-                _, effects = collection_service(execution.require_store).collected_content('linked', material)
+                _, effects = execution.require_store().collection.collected_content('linked', material)
                 apply_simulated_collection(store, effects, job=job_for_collection)
-                assert not store.jobs.valid(job)
+                assert not store.queue.valid(job)
                 raise RuntimeError('rollback')
-        assert store.jobs.valid(job)
+        assert store.queue.valid(job)
         assert store.db.execute("SELECT title FROM publications WHERE id='linked'").fetchone()[0] == 'Old title'
     finally:
         store.db.close()
 
 
 def test_linked_title_roundtrip_rejects_real_late_model_reply(tmp_path):
-    import asyncio, httpx
-    from oko.workers.collection import collection_service
-    from tests.support.synthetic_material import material as Material
+    import asyncio
+
+    import httpx
+
     from tests.support.filters import transport
     from tests.support.source import StructuredSource
-    from tests.support.worker_library import workers, saved
+    from tests.support.synthetic_material import material as Material
+    from tests.support.worker_library import saved, workers
 
     async def scenario():
         entered, release = asyncio.Event(), asyncio.Event()
@@ -85,9 +86,9 @@ def test_linked_title_roundtrip_rejects_real_late_model_reply(tmp_path):
                         store.publication('linked'), Material(title, 'Useful text')
                     )
                     job_for_collection = running_collection_job(store, 'fetch', 'linked')
-                    _, effects = collection_service(execution.require_store).collected_content('linked', material)
+                    _, effects = execution.require_store().collection.collected_content('linked', material)
                     apply_simulated_collection(store, effects, job=job_for_collection)
-            assert old_job and not store.jobs.valid(old_job)
+            assert old_job and not store.queue.valid(old_job)
             release.set()
             await tasks._ai
             assert saved(store, item)['filtered_content'] == {}

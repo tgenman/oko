@@ -1,15 +1,15 @@
 """Independent fetch/media completion must not lose a newer resource description."""
 
-from tests.support.job_claim import claim_job
-from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 import asyncio
 from dataclasses import replace
-import json
+
 import pytest
-from oko.collection.adapters import AdapterException, AdapterIssue, AdapterErrorKind
-from oko.workers.collection import collection_service
-from tests.support.source import StructuredSource, SyntheticMaterial, Image
-from tests.support.worker_library import worker_library, collection_worker
+
+from oko.collection.adapters import AdapterErrorKind, AdapterException, AdapterIssue
+from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
+from tests.support.job_claim import claim_job
+from tests.support.source import Image, StructuredSource, SyntheticMaterial
+from tests.support.worker_library import collection_worker, worker_library
 
 
 def image_material(source, store, item, text='Useful text'):
@@ -19,7 +19,7 @@ def image_material(source, store, item, text='Useful text'):
 
 
 def accept_material(store, service, item, material):
-    with store.jobs.transaction(lambda: True):
+    with store.queue.transaction(lambda: True):
         job_for_collection = running_collection_job(store, 'fetch', item)
         error, effects = service.collected_content(item, material)
         assert error is None
@@ -55,7 +55,7 @@ def test_old_download_success_or_error_cannot_replace_a_refreshed_locator(tmp_pa
         old = material.media[0]
         changed = replace(material, media=(replace(old, locator='new-locator', name='new-file.png'),))
         accept_material(store, service, item, changed)
-        assert store.jobs.valid(job)
+        assert store.queue.valid(job)
         release.set()
         await task
         row = store.db.execute('SELECT * FROM media_files WHERE id = %s', (job.item,)).fetchone()
@@ -79,7 +79,7 @@ def test_old_download_success_or_error_cannot_replace_a_refreshed_locator(tmp_pa
 def test_media_key_cannot_read_outside_library(tmp_path, kind):
     store, item, execution, tasks = worker_library(tmp_path / 'library')
     try:
-        service = collection_service(execution.require_store)
+        service = execution.require_store().collection
         source = StructuredSource(None)
         accept_material(store, service, item, image_material(source, store, item))
         job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
@@ -96,7 +96,7 @@ def test_media_key_cannot_read_outside_library(tmp_path, kind):
             external = store.root / 'private.txt'
             external.write_text('private')
             key = 'private.txt'
-        with store.jobs.transaction(lambda: True):
+        with store.queue.transaction(lambda: True):
             store.db.execute("UPDATE media_files SET status='ready',storage_key=%s WHERE id=%s", (key, job.item))
         assert store.media.file(item, job.item) is None
         assert external.read_text() == 'private'
@@ -112,13 +112,13 @@ def test_reader_http_does_not_serve_a_media_key_outside_the_library(tmp_path):
     root = tmp_path / 'library'
     store, item, execution, tasks = worker_library(root)
     try:
-        service = collection_service(execution.require_store)
+        service = execution.require_store().collection
         source = StructuredSource(None)
         accept_material(store, service, item, image_material(source, store, item))
         job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
         secret = tmp_path / 'outside.txt'
         secret.write_text('private')
-        with store.jobs.transaction(lambda: True):
+        with store.queue.transaction(lambda: True):
             store.db.execute(
                 "UPDATE media_files SET status='ready',storage_key=%s WHERE id=%s", (str(secret), job.item)
             )
@@ -220,16 +220,16 @@ def test_cancelled_caption_attempt_cannot_block_or_release_new_owner(tmp_path):
                 return Job(row['id'], row['kind'], row['item'], row['generation'])
 
             old_job = job('caption-one')
-            old = CaptionAttempt(worker, store, old_job)
+            old = CaptionAttempt(worker, store.queue, old_job)
             assert await old.fetch('old') == 'Synthetic captions'
-            with store.jobs.transaction(lambda: True):
+            with store.queue.transaction(lambda: True):
                 store.jobs.cancel(old_job)
             clock[0] += 11
-            new = CaptionAttempt(worker, store, job('caption-two'))
+            new = CaptionAttempt(worker, store.queue, job('caption-two'))
             assert await new.fetch('new') == 'Synthetic captions'
             old.release()
             clock[0] += 11
-            third = CaptionAttempt(worker, store, job('caption-three'))
+            third = CaptionAttempt(worker, store.queue, job('caption-three'))
             with pytest.raises(CaptionsDeferred):
                 await third.fetch('third')
             assert calls == ['old', 'new']

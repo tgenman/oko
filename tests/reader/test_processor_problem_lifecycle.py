@@ -74,7 +74,7 @@ def test_configure_codex_closes_last_preclaim_problem_before_status_get(tmp_path
             ).fetchone()[0]
         retry_job(store, Job(job_id, 'discover', 'feed', 1), 1, 'missing', code='processor-config')
         choice = CodexChoice(model='synthetic', reasoning_effort='low', fast=False)
-        storage_action(store, 'configure_codex', CodexSettings(filter=choice, theses=choice))
+        storage_action(store.effects, 'configure_codex', CodexSettings(filter=choice, theses=choice))
         assert not any(p['code'] == 'processor-config' for p in store.problems.current(1))
     finally:
         store.db.close()
@@ -96,7 +96,7 @@ def test_mark_viewed_through_store_keeps_processor_without_status_get(tmp_path, 
         before = store.problems.current(1)
         assert [p['code'] for p in before] == ['processor-config']
         with transaction(store.db):
-            assert store.viewed_set(['item'])
+            assert store.mutations.viewed_set(['item'])
         assert store.problems.current(1) == before
     finally:
         store.db.close()

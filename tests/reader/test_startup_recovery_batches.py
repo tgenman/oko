@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from oko.processing.config import ProcessorConfig
-from oko.storage import processing_batch, processing_coordination
-from oko.storage.processing_batch import reconcile_settings
+from oko.storage.processing import processing_batch, processing_coordination
+from oko.storage.processing.processing_batch import reconcile_settings
 from oko.storage.transaction import transaction
 from oko.subscriptions.subscriptions import AddFeed, Overrides
 from oko.workers.collection import CollectionWorker
@@ -49,7 +49,7 @@ def build(root):
         for n in range(2)
     ]
     storage_action(
-        store,
+        store.effects,
         'configure_processor',
         ProcessorConfig(endpoint='http://localhost:9931', model='local:latest', local_execution=True),
     )
@@ -91,11 +91,11 @@ def build(root):
         )
         store.db.execute("INSERT INTO jobs(kind,item,status) VALUES ('download_media','media','failed')")
     with transaction(store.db):
-        reconcile_settings(store, [item(n) for n in range(COUNT)])
+        reconcile_settings(store.results, [item(n) for n in range(COUNT)])
     for number in (4, 6, 8, 10):
         with transaction(store.db):
-            source = store.filters.input_hash(item(number))
-            store.publications.accept_result(
+            source = store.inputs.input_hash(item(number), 'filter')
+            store.results.accept_result(
                 item(number), 'filter', source, dict(hidden=False, removed=[], reason='Useful'), None
             )
             store.db.execute("UPDATE jobs SET status='done' WHERE kind='filter' AND item=%s", (item(number),))
@@ -169,7 +169,7 @@ def recover_individually(root):
     """The reference: every publication owns one unconditional transaction."""
     store = Store(root, lambda _: None, defer_recovery=True)
     with transaction(store.db):
-        list(store.jobs.backfill_processing_steps())
+        list(store.processing.backfill_processing_steps())
     for number in range(COUNT):
         with transaction(store.db):
             store.processing.reconcile_item(item(number))
@@ -205,7 +205,7 @@ def test_unchanged_library_is_confirmed_without_individual_transactions(library,
     steps = 0
     while True:
         with transaction(store.db):
-            if not store.recover_step():
+            if not store.recovery.recover_step():
                 break
         steps += 1
     store.db.close()
@@ -222,12 +222,12 @@ def test_interrupted_recovery_finishes_after_restart(library, tmp_path, steps):
     store = Store(library, lambda _: None, defer_recovery=True)
     for _ in range(steps):
         with transaction(store.db):
-            assert store.recover_step()
+            assert store.recovery.recover_step()
     # A failure inside the next step keeps only the committed steps.
     with pytest.raises(RuntimeError, match='synthetic'), transaction(store.db):
-        store.recover_step()
+        store.recovery.recover_step()
         raise RuntimeError('synthetic interruption')
-    store.close_recovery()
+    store.recovery.close_recovery()
     store.db.close()
     Store(library, lambda _: None).db.close()
     assert saved(library) == saved(reference)
@@ -243,12 +243,12 @@ def test_settings_changed_between_batch_check_and_its_changes_win(library, monke
     store = Store(library, lambda _: None, defer_recovery=True)
     while not waiting:
         with transaction(store.db):
-            assert store.recover_step()
+            assert store.recovery.recover_step()
     subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=False, prompt_filters=''))
-    storage_action(store, 'settings_changed')
+    storage_action(store.effects, 'settings_changed')
     while True:
         with transaction(store.db):
-            if not store.recover_step():
+            if not store.recovery.recover_step():
                 break
     active = [
         tuple(dict(row).values())

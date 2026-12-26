@@ -1,13 +1,14 @@
 """Subscription changes and their domain consequences; no task ownership."""
 
-from oko.services.access import repository_access
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
-from contextlib import AbstractContextManager
-from oko.storage.subscriptions import SubscriptionRepository
+
+from oko.services.access import repository_access
+from oko.storage.feeds.subscriptions import SubscriptionRepository
 from oko.subscriptions.history import InitialHistory
-from oko.subscriptions.subscriptions import Overrides, GLOBAL_SERVICE_SETTINGS, AddFeed, FeedPatch
+from oko.subscriptions.subscriptions import GLOBAL_SERVICE_SETTINGS, AddFeed, FeedPatch, Overrides
 
 
 @dataclass(frozen=True)
@@ -21,8 +22,6 @@ class SubscriptionEffects(Protocol):
     def require_transaction(self) -> None: ...
     def lock_feed_graph(self) -> None: ...
     def settings_changed(self, scope: str, owner: str) -> None: ...
-    def remove_feed(self, identity: str) -> None: ...
-    def change_history(self, identity: str, selection: InitialHistory | None) -> dict[str, Any]: ...
     def checkpoint(self, name: str) -> None: ...
 
 
@@ -100,11 +99,11 @@ class SubscriptionService:
 
     @repository_access
     def remove_feed(self, identity: str) -> None:
-        self._effects().remove_feed(identity)
+        self._repository().remove_feed(identity)
 
     @repository_access
     def change_history(self, identity: str, selection: 'InitialHistory | None') -> dict[str, Any]:
-        return self._effects().change_history(identity, selection)
+        return self._repository().change_history(identity, selection)
 
     @repository_access
     def existing_feed(self, url: str) -> dict[str, Any] | None:

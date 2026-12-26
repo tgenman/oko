@@ -1,15 +1,16 @@
-from tests.support.storage import stored_publication
-from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 import asyncio
+
 from fastapi.testclient import TestClient
-from tests.support.synthetic_material import material as Material
-from tests.support.synthetic_source import SyntheticSource
-from oko.workers.collection import collection_service
+
 from oko.storage.transaction import transaction
+from tests.processing.test_url_input_http_independent import GatedModel
 from tests.support.app import create_app
+from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.reader import HEADERS, setup_reader
 from tests.support.source import StructuredSource
-from tests.processing.test_url_input_http_independent import GatedModel
+from tests.support.storage import stored_publication
+from tests.support.synthetic_material import material as Material
+from tests.support.synthetic_source import SyntheticSource
 
 
 def test_http_does_not_publish_late_summary_after_linked_title_roundtrip(tmp_path):
@@ -45,7 +46,7 @@ def test_http_does_not_publish_late_summary_after_linked_title_roundtrip(tmp_pat
 
             def change():
                 store = app.state.host.require_store()
-                service = collection_service(lambda: store)
+                service = store.collection
                 old = stored_publication(store, 'linked')
                 assert old is not None
                 content = store.db.execute("SELECT content FROM publications WHERE id='linked'").fetchone()[0]

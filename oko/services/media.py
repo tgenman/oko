@@ -4,19 +4,16 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
-from oko.storage.media import MediaDownload, StagedMedia
+from oko.collection.adapters import AdapterIssue, MediaReference
 from oko.services.access import repository_access
-from oko.collection.adapters import MediaReference, AdapterIssue
+from oko.storage.library.media import MediaDownload, StagedMedia
+from oko.storage.processing.media_acceptance import MediaAcceptance
 
 
 class MediaRepository(Protocol):
     def owner(self, identity: str, /) -> str | None: ...
     def begin(self, identity: str, attempt: str, revalidate: bool) -> MediaDownload | None: ...
     def stage(self, identity: str, download: MediaDownload, actual: MediaReference) -> StagedMedia: ...
-    def accept(
-        self, identity: str, download: MediaDownload, actual: MediaReference, staged: StagedMedia, /
-    ) -> bool: ...
-    def failed(self, identity: str, issue: AdapterIssue, /) -> tuple[str, str] | None: ...
     def release(self, download: MediaDownload) -> None: ...
     def cleanup(self) -> None: ...
     def retired_file_cleaned(self, key: str | None) -> bool: ...
@@ -25,9 +22,14 @@ class MediaRepository(Protocol):
 
 class MediaService:
     def __init__(
-        self, *, access: Callable[[], AbstractContextManager[Any]], repository: Callable[[], MediaRepository]
+        self,
+        *,
+        access: Callable[[], AbstractContextManager[Any]],
+        repository: Callable[[], MediaRepository],
+        acceptance: Callable[[], MediaAcceptance],
     ) -> None:
         self._access, self._repository = access, repository
+        self._acceptance = acceptance
 
     @repository_access
     def owner(self, identity: str) -> str | None:
@@ -42,11 +44,11 @@ class MediaService:
 
     @repository_access
     def accept(self, identity: str, download: MediaDownload, actual: MediaReference, staged: StagedMedia) -> None:
-        self._repository().accept(identity, download, actual, staged)
+        self._acceptance().accept(identity, download, actual, staged)
 
     @repository_access
     def failed(self, identity: str, issue: AdapterIssue) -> tuple[str, str] | None:
-        return self._repository().failed(identity, issue)
+        return self._acceptance().failed(identity, issue)
 
     def release(self, download: MediaDownload) -> None:
         self._repository().release(download)

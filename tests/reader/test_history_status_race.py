@@ -1,12 +1,13 @@
 """A status ETag must not hide a concurrent history change."""
 
 import pytest
-from oko.subscriptions.history import History, InitialHistory
-from oko.storage.postgres_connection import PostgresConnection
 from fastapi.testclient import TestClient
 
-from tests.support.reading_cost import library, traced_app, wait_for_recovery
+from oko.storage.feeds.history import History
+from oko.storage.postgres_connection import PostgresConnection
+from oko.subscriptions.history import InitialHistory
 from tests.support.reader import HEADERS
+from tests.support.reading_cost import library, traced_app, wait_for_recovery
 
 
 def test_status_revalidates_after_history_changes_during_projection(tmp_path):

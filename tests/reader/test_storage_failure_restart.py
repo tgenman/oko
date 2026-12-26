@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from oko import host
-from oko.storage.store import Store
+from oko.storage.processing.recovery import Recovery
 from tests.support.app import create_app
 
 
@@ -23,7 +23,7 @@ def failing_recovery(monkeypatch, error):
     def fail(self):
         raise error
 
-    monkeypatch.setattr(Store, 'recover_step', fail)
+    monkeypatch.setattr(Recovery, 'recover_step', fail)
 
 
 @pytest.mark.parametrize(

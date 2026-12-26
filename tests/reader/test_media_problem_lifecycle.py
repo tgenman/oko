@@ -1,16 +1,18 @@
-from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 import json
-from oko.collection.adapters import AdapterIssue, AdapterErrorKind
+
+from oko.collection.adapters import AdapterErrorKind, AdapterIssue
 from oko.domain.job import Job
 from oko.storage.transaction import transaction
+from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.storage import Store, ensure_fixture
 
 
 def test_real_material_replacement_rolls_back_file_job_and_problem(tmp_path, postgres_url):
     import pytest
+
+    from tests.support.source import StructuredSource, publication_packet
     from tests.support.source import publication as make_publication
     from tests.support.synthetic_material import material as Material
-    from tests.support.source import StructuredSource, publication_packet
 
     store = Store(tmp_path, lambda _: None, database_url=postgres_url)
     try:
@@ -62,7 +64,7 @@ def test_media_job_reason_tracks_failure_and_success(tmp_path, postgres_url):
             job = store.db.execute(
                 "INSERT INTO jobs(kind,item,status,generation) VALUES ('download_media','file','running',1) RETURNING id"
             ).fetchone()[0]
-            store.jobs.fail_media(
+            store.collection_jobs.fail_media(
                 Job(job, 'download_media', 'file', 1),
                 AdapterIssue('media-too-large', 'Too large', AdapterErrorKind.permanent),
             )
@@ -114,7 +116,7 @@ def test_caption_defer_records_current_reason_on_job(tmp_path, postgres_url):
             job = store.db.execute(
                 "INSERT INTO jobs(kind,item,status,generation) VALUES ('download_media','sub','running',1) RETURNING id"
             ).fetchone()[0]
-            store.jobs.defer_captions(Job(job, 'download_media', 'sub', 1), store.clock(), 60, 'Source asks to wait')
+            store.queue.defer_captions(Job(job, 'download_media', 'sub', 1), store.clock(), 60, 'Source asks to wait')
             row = store.db.execute('SELECT status,reason_code,reason_message FROM jobs WHERE id=%s', (job,)).fetchone()
             assert tuple(row) == ('pending', None, 'Source asks to wait')
     finally:
@@ -137,13 +139,13 @@ def test_source_change_records_media_reason_in_job_and_revokes_old_attempt(tmp_p
             job = store.db.execute(
                 "INSERT INTO jobs(kind,item,status,generation) VALUES ('download_media','file','running',4) RETURNING id"
             ).fetchone()[0]
-            store.publications.changed_adapter('feed')
+            store.subscriptions.changed_adapter('feed')
             row = store.db.execute('SELECT status,generation,reason_message FROM jobs WHERE id=%s', (job,)).fetchone()
             assert tuple(row) == ('unavailable', 5, 'Обновляется описание вложения после смены доступа')
             file = store.db.execute("SELECT status FROM media_files WHERE id='file'").fetchone()
             assert tuple(file) == ('unavailable',)
             store.db.execute("UPDATE media_files SET status='pending_download' WHERE id='file'")
-            store.jobs.schedule_media('article')
+            store.collection_jobs.schedule_media('article')
             row = store.db.execute(
                 'SELECT status,generation,reason_code,reason_message FROM jobs WHERE id=%s', (job,)
             ).fetchone()
@@ -166,13 +168,19 @@ def test_retired_job_cleanup_rejects_new_generation_or_restored_target(tmp_path,
                 "INSERT INTO jobs(kind,item,status,generation,payload) VALUES ('download_media','file','cancelled',2,%s::jsonb) RETURNING id",
                 (json.dumps({'retired_media_key': 'media/article/file'}),),
             ).fetchone()[0]
-            store.jobs.finish_retired_media_cleanup(Job(job, 'download_media', 'file', 2), 'media/article/file')
+            store.collection_jobs.finish_retired_media_cleanup(
+                Job(job, 'download_media', 'file', 2), 'media/article/file'
+            )
             assert store.db.execute('SELECT id FROM jobs WHERE id=%s', (job,)).fetchone()
             store.db.execute("DELETE FROM media_files WHERE id='file'")
             store.db.execute('UPDATE jobs SET generation=3 WHERE id=%s', (job,))
-            store.jobs.finish_retired_media_cleanup(Job(job, 'download_media', 'file', 2), 'media/article/file')
+            store.collection_jobs.finish_retired_media_cleanup(
+                Job(job, 'download_media', 'file', 2), 'media/article/file'
+            )
             assert store.db.execute('SELECT id FROM jobs WHERE id=%s', (job,)).fetchone()
-            store.jobs.finish_retired_media_cleanup(Job(job, 'download_media', 'file', 3), 'media/article/file')
+            store.collection_jobs.finish_retired_media_cleanup(
+                Job(job, 'download_media', 'file', 3), 'media/article/file'
+            )
             assert store.db.execute('SELECT id FROM jobs WHERE id=%s', (job,)).fetchone() is None
     finally:
         store.db.close()

@@ -1,65 +1,40 @@
-from oko.storage.database import expect_row, Connection, INTEGRITY_ERRORS
-from oko.storage.collection_status import CollectionStatus
-from oko.storage import material_read, collection_jobs
-from oko.storage import memberships as membership_graph
-from oko.storage.reading import reading_value, retry_time
-import json
-from pathlib import Path
-import shutil
 import time
-from collections.abc import Callable, Generator
-from typing import Any, Literal
+from collections.abc import Callable
+from pathlib import Path
 
-from oko.storage.publications import Publications
-from oko.storage.media import MediaFiles
-from oko.storage.publication_files import PublicationFiles
-from oko.storage.reader_versions import ReaderVersions
-from oko.storage.source_configuration import changed as source_changed
-from oko.storage.reader_status import changed as status_changed
+from oko.storage.database import Connection
+from oko.storage.feeds.collection_jobs import CollectionJobs
+from oko.storage.feeds.collection_status import CollectionStatus
+from oko.storage.feeds.subscriptions import SubscriptionRepository
+from oko.storage.library.media import MediaFiles
+from oko.storage.library.preparation import Preparation
+from oko.storage.library.publication_files import PublicationFiles
+from oko.storage.library.reader_versions import ReaderVersions
 from oko.storage.postgres_connection import PostgresConnection
-from oko.storage.problems import Problems
-from oko.storage.youtube import YouTubeAccess
-from oko.storage.composition import FolderContents, ReadingComposition
-from oko.storage.filter_results import FilterResults
-from oko.storage.processing_coordination import ProcessingState
-from oko.storage.subscriptions import SubscriptionRepository
-from oko.storage.job_writes import IS_PROBLEM, execute as job_write
-from oko.storage.transaction import begin_write, transaction
-from oko.storage.job_repository import JobRepository
-from oko.storage.source_waits import SourceWaits
-from oko.subscriptions.history import InitialHistory
-from oko.processing.config import ProcessorConfig
-from oko.processing.execution import CodexSettings
-
-
-from oko.domain.reader import WorkSummary
+from oko.storage.processing.collected_publication import CollectedPublicationRepository
+from oko.storage.processing.collection_repository import CollectionRepository
+from oko.storage.processing.discovery import DiscoveryRepository
+from oko.storage.processing.media_acceptance import MediaAcceptance
+from oko.storage.processing.processing_coordination import ProcessingState
+from oko.storage.processing.processing_input import ProcessingInputs
+from oko.storage.processing.processing_state import ProcessingRepository
+from oko.storage.processing.publications import Publications
+from oko.storage.processing.reading_mutations import ReadingMutations
+from oko.storage.processing.recovery import Recovery
+from oko.storage.processing.scheduling import Scheduling
+from oko.storage.processing.subscription_effects import SubscriptionEffects
+from oko.storage.processing.summary_results import SummaryResults
+from oko.storage.reading.composition import ReadingComposition
+from oko.storage.reading.problems import Problems
+from oko.storage.reading.reader_facts import ReaderFacts
+from oko.storage.transaction import transaction
+from oko.storage.work.job_repository import JobRepository
+from oko.storage.work.source_waits import SourceWaits
+from oko.storage.work.youtube import YouTubeAccess
 
 
 class Store:
-    """The database owns durable work and publications; files hold local media."""
-
-    @staticmethod
-    def is_integrity_failure(error: BaseException) -> bool:
-        return isinstance(error, INTEGRITY_ERRORS)
-
-    def connect_telegram(
-        self, binding: dict[str, Any], info: dict[str, Any], source: str, folder: str, history: InitialHistory | None
-    ) -> dict[str, Any]:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Storage action requires an owning transaction')
-        membership_graph.lock_graph(self.db)
-        result = self.subscriptions.telegram.connect(binding, info, source, folder, history, self.subscriptions)
-        return result
-
-    def change_telegram_access(self, feed: str, binding: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Storage action requires an owning transaction')
-        begin_write(self.db)
-        membership_graph.lock_graph(self.db)
-        result = self.subscriptions.telegram.change_access(feed, binding, info, self.subscriptions)
-        self.publications.configure_feed(feed)
-        self.publications.changed_adapter(feed)
-        return result
+    """One open connection and its repositories for the reader lifetime."""
 
     def __init__(
         self,
@@ -81,59 +56,55 @@ class Store:
                 raise ValueError('PostgreSQL connection is required')
             self.db = PostgresConnection(database_url, clock=clock, wall_clock=wall_clock)
             self.db.claim_store()
-            self.jobs = JobRepository(self)
+            self.queue = JobRepository(self.db, wall_clock, clock, fault)
+            self.subscriptions = SubscriptionRepository(self.db, self.queue, wall_clock=wall_clock)
             self.source_waits = SourceWaits(self.db)
-            self.subscriptions = SubscriptionRepository(
-                self.db, self.fault, wall_clock=self.wall_clock, restore_discovery=self.jobs.restore_feed_discovery
+            self.collection_status = CollectionStatus(self.db, wall_clock)
+            self.youtube = YouTubeAccess(self.db, self.root)
+            self.media = MediaFiles(self.db, self.root, self.clock, self.fault)
+            self.reading = ReadingComposition(self.db, self.subscriptions)
+            self.problems = Problems(self.db, self.subscriptions, self.youtube)
+            self.inputs = ProcessingInputs(self.db, self.media, self.subscriptions)
+            self.theses = SummaryResults(self.db)
+            self.results = ProcessingRepository(self.db, self.inputs, self.theses, self.wall_clock)
+            self.collection_jobs = CollectionJobs(self.db, self.queue, self.subscriptions, self.media)
+            self.processing = ProcessingState(self.db, self.results, self.collection_jobs, self.media)
+            self.publications = Publications(
+                self.db, self.inputs, Preparation(self.db, self.media), self.processing, self.wall_clock
             )
-            self.publications = Publications(self)
-            self.media = MediaFiles(self)
-            self.publication_files = PublicationFiles(self.root, self.media.active_paths, self.fault)
-            self.collection_status = CollectionStatus(self.db, self.clock, self.wall_clock)
-            self.filters = FilterResults(self)
-            self.processing = ProcessingState(self)
-            self.reading = ReadingComposition(self)
-            self.youtube = YouTubeAccess(self)
-            self.problems = Problems(self)
+            self.jobs = Scheduling(self.db, self.inputs, self.queue, self.processing, self.collection_jobs)
+            self.effects = SubscriptionEffects(self.db, self.subscriptions, self.processing, self.fault)
+            self.publication_files = PublicationFiles(root, self.media.active_paths, fault)
             for name in ('content', 'staging'):
                 (root / name).mkdir(exist_ok=True)
-            with self.db:
-                collection_jobs.interrupt(self)
-                job_write(self.db, "UPDATE jobs SET status='pending', generation=generation+1 WHERE status='running'")
-                job_write(self.db, "UPDATE jobs SET next = 0 WHERE status = 'pending' AND next IS DISTINCT FROM 0")
-            with transaction(self.db):
-                collection_jobs.recover(self)
-            self.recover_files()
-            self.read_versions = ReaderVersions(self)
-            from oko.storage.collection_effects import CollectionEffectCapture
-            from oko.storage.discovery import DiscoveryRepository
-            from oko.storage.collected_publication import CollectedPublicationRepository
-
-            effects = CollectionEffectCapture(self)
+            self.collection_jobs.restart()
+            self.media.recover_files()
+            self.read_versions = ReaderVersions(self.db, clock, wall_clock)
+            self.mutations = ReadingMutations(
+                self.db, self.inputs, self.subscriptions, self.processing, self.read_versions
+            )
+            self.acceptance = MediaAcceptance(self.db, self.media, self.processing, self.mutations)
             self.discovery = DiscoveryRepository(
-                db=self.db,
-                publications=self.publications,
-                subscriptions=self.subscriptions,
-                versions=self.read_versions,
-                effects=effects,
-                unviewed=self.unviewed_set,
-                clock=self.wall_clock,
-                fault=self.fault,
+                self.db,
+                self.publications,
+                self.subscriptions,
+                self.read_versions,
+                self.queue,
+                self.mutations,
+                wall_clock,
+                fault,
             )
-            self.collected_publication = CollectedPublicationRepository(
-                db=self.db,
-                publications=self.publications,
-                media=self.media,
-                capture=effects,
-                fault=self.fault,
+            self.collected_publication = CollectedPublicationRepository(self.db, self.publications, self.queue, fault)
+            self.collection = CollectionRepository(
+                self.db, self.subscriptions, self.collected_publication, self.media, self.mutations, self.youtube
             )
+            self.facts = ReaderFacts(self.db, self.media, self.subscriptions, self.inputs, self.clock, self.wall_clock)
             self.processing.background = defer_recovery
-            self.processing.recovering = True
-            self._recovery: Generator[None, None, None] | None = self._recover_steps()
+            self.recovery = Recovery(self.processing)
             if not defer_recovery:
                 while True:
                     with transaction(self.db):
-                        recovering = self.recover_step()
+                        recovering = self.recovery.recover_step()
                     if not recovering:
                         break
         except BaseException:
@@ -141,300 +112,6 @@ class Store:
                 self.db.close()
             raise
 
-    def _recover_steps(self) -> Generator[None, None, None]:
-        initial = True
-        while True:
-            # Legacy attempts need their revision before direct reconciliation,
-            # otherwise a saved terminal outcome could be mistaken for new input.
-            yield from self.jobs.backfill_processing_steps()
-            yield from self.processing.recovery_steps(seed=initial)
-            initial = False
-            # User commands may have changed settings or membership between steps.
-            if not self.processing.pending():
-                break
-        self.processing.recovering = False
-
-    def _reconcile_steps(self) -> Generator[None, None, None]:
-        """Runtime changes use the same bounded owner without repeating startup scans."""
-        while True:
-            yield from self.processing.recovery_steps(seed=False)
-            if not self.processing.pending():
-                break
-        self.processing.recovering = False
-
-    def recover_step(self) -> bool:
-        """Advance owned recovery without leaving an SQL transaction open."""
-        if self._recovery is None:
-            if not self.processing.background or not self.processing.pending():
-                return False
-            self._recovery = self._reconcile_steps()
-        try:
-            next(self._recovery)
-            return True
-        except StopIteration:
-            self._recovery = None
-            return False
-
-    def close_recovery(self) -> None:
-        """Stop iteration without consuming or discarding durable dirty markers."""
-        if self._recovery is not None:
-            self._recovery.close()
-            self._recovery = None
-
-    def recover_files(self) -> None:
-        # No uncommitted publication/file output is promoted on restart.
-        staging = self.root / 'staging'
-        for path in staging.iterdir():
-            if path.name != '_media':
-                if path.is_symlink():
-                    path.unlink()
-                elif path.is_dir():
-                    shutil.rmtree(path)
-                else:
-                    path.unlink()
-
-    def change_history(self, feed: str, selection: InitialHistory | None) -> dict[str, Any]:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Storage action requires an owning transaction')
-        self.subscriptions.check_owner('feed', feed)
-        configured = next(f for f in self.subscriptions.feeds() if f['id'] == feed)
-        if configured['transport'] not in ('rss', 'youtube') and not self.publications.feed(feed):
-            raise ValueError('Догрузка доступна подключённому RSS/Atom или YouTube-фиду')
-        if self.publications.feed(feed) and selection and selection.mode != 'count':
-            raise ValueError('Догрузка YouTube поддерживает последние N видео')
-        result = (
-            self.subscriptions.history.start(feed, selection) if selection else self.subscriptions.history.cancel(feed)
-        )
-        return result
-
-    def cursor(self, feed: str) -> str | None:
-        row = self.db.execute('SELECT cursor FROM feeds WHERE id = %s', (feed,)).fetchone()
-        return str(row[0]) or None if row else None
-
-    def _has_unviewed(self, item: str) -> bool:
-        return self.db.execute('SELECT 1 FROM publications WHERE id = %s', (item,)).fetchone() is not None
-
-    @reading_value
-    def item_feed(self, item: str) -> str:
-        row = material_read.item(self.db, item)
-        if row is None:
-            owner = self.media.owner(item)
-            row = material_read.item(self.db, owner) if owner else None
-        if row is None:
-            raise LookupError('Publication not found')
-        if row['reader_feed_id'] is None:
-            root = self.db.execute(
-                'SELECT i.feed_id AS feed_id FROM publication_links l JOIN publications i ON i.id=l.source_publication_id WHERE l.target_publication_id = %s AND i.feed_id IS NOT NULL ORDER BY i.id LIMIT 1',
-                (item,),
-            ).fetchone()
-            if root:
-                return str(root[0])
-            return ''
-        return str(row['reader_feed_id'])
-
-    def feed_status(self, feed: str, **state: Any) -> None:
-        if not self.db.in_transaction:
-            raise RuntimeError('Feed status requires an owning transaction')
-        self.db.execute(
-            'INSERT INTO state VALUES ( %s , %s ) ON CONFLICT ( key ) DO UPDATE SET value = excluded . value',
-            ('feed-status:' + feed, json.dumps(state)),
-        )
-
-    def source_statuses(self) -> list[dict[str, Any]]:
-        return [
-            dict(feed_id=row['key'].split(':', 1)[1], **json.loads(row['value']))
-            for row in self.db.execute('SELECT * FROM state WHERE key LIKE %s', ('feed-status:%',))
-        ]
-
-    def ready_sources(self, feeds: list[str]) -> int:
-        if not feeds:
-            return 0
-        return int(
-            expect_row(
-                self.db.execute(
-                    """SELECT count(*) FROM unnest(%s::text[]) f(id)
-            WHERE NOT EXISTS (SELECT 1 FROM jobs j
-                WHERE j.item=f.id
-                    AND j.status IN ('pending','running') AND j.kind='discover' OFFSET 0)
-            AND NOT EXISTS (SELECT 1 FROM publications owner WHERE owner.feed_id=f.id AND EXISTS (
-                SELECT 1 FROM jobs j WHERE j.item=owner.id AND j.status IN ('pending','running')
-                    AND j.kind IN ('fetch','filter','theses') OFFSET 0) OFFSET 0)""",
-                    (feeds,),
-                ).fetchone()
-            )[0]
-        )
-
-    def folder_contents(self, folder: str) -> FolderContents:
-        return self.reading.folder_contents(folder)
-
-    def viewed(self, item: str) -> bool:
-        return self.viewed_set(self.reading.members(item))
-
-    def viewed_set(self, members: list[str]) -> bool:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Marking publications viewed requires an owning transaction')
-        members = sorted(set(members))
-        membership_graph.lock_graph(self.db)
-        rows = self.db.execute(
-            'SELECT p.id,p.feed_id,p.viewed FROM publications p JOIN feeds f ON f.id=p.feed_id WHERE NOT f.deleted AND p.id=ANY(%s)',
-            (members,),
-        ).fetchall()
-        if len(rows) != len(members):
-            return False
-        changed = [row['id'] for row in rows if not row['viewed']]
-        if changed:
-            self.db.execute('UPDATE publications SET viewed=true WHERE id=ANY(%s)', (changed,))
-            for feed in {row['feed_id'] for row in rows if not row['viewed'] and row['feed_id'] is not None}:
-                self.subscriptions.details.record(feed, 'marked_read')
-            self.read_versions.memberships_changed(changed)
-        return True
-
-    def unviewed_set(self, identities: list[str]) -> None:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Restoring reading state requires an owning transaction')
-        from oko.storage import processing_input
-
-        membership_graph.lock_graph(self.db)
-        selected = self.db.execute(
-            'SELECT p.id,p.feed_id,p.processing_metadata FROM publications p JOIN feeds f ON f.id=p.feed_id WHERE NOT f.deleted AND p.viewed AND p.id=ANY(%s)',
-            (sorted(set(identities)),),
-        ).fetchall()
-        stale: dict[str, list[Literal['filter', 'theses']]] = {}
-        for row in selected:
-            metadata = json.loads(row['processing_metadata'])
-            projected = json.loads(row['processing_metadata'])
-            processing_input.mark_stale(self, row['id'], row['feed_id'], projected)
-            processing_input.repair_missing_subtitles(self, row['id'])
-            stages: tuple[tuple[str, Literal['filter', 'theses']], ...] = (('filter', 'filter'), ('summary', 'theses'))
-            for section, kind in stages:
-                if projected.get(section, {}).get('stale'):
-                    metadata[section]['preserve_stale'] = True
-                    stale.setdefault(row['id'], []).append(kind)
-            self.db.execute(
-                'UPDATE publications SET viewed=false,processing_metadata=%s WHERE id=%s',
-                (json.dumps(metadata, ensure_ascii=False), row['id']),
-            )
-        self.read_versions.memberships_changed([row['id'] for row in selected])
-        for row in selected:
-            item = row['id']
-            self.processing.reconcile_accepted_item(item)
-            for kind in stale.get(item, []):
-                if processing_input.stage_enabled(self, item, kind):
-                    self.jobs.retry_processing(item, kind)
-
-    def remove_feed(self, feed: str) -> None:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Storage action requires an owning transaction')
-        self.subscriptions.check_owner('feed', feed)
-        membership_graph.lock_graph(self.db)
-        if self.db.execute('UPDATE feeds SET deleted=true WHERE id=%s AND NOT deleted', (feed,)).rowcount:
-            self.jobs.suspend_removed_feed_discovery(feed)
-            source_changed(self.db)
-
-    def work_summary(self, *, include_problems: bool = False) -> list[WorkSummary]:
-        condition = "jobs.status IN ('pending','running')"
-        if include_problems:
-            # Match each existing partial index separately; a combined OR scans
-            # the completed archive even when it has no problems.
-            condition = f"""jobs.id IN (SELECT id FROM jobs WHERE status IN ('pending','running')
-                UNION SELECT id FROM jobs WHERE {IS_PROBLEM} AND status<>'done')"""
-        now, wall = self.clock(), self.wall_clock()
-        rows = self.db.execute(
-            f"SELECT jobs . kind , jobs . status , jobs . reason_code AS reason_code , (jobs.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at > %s) AS source_wait , count ( * ) AS count , CASE WHEN jobs . kind = 'discover' THEN NULLIF ( jobs . item , '' ) WHEN jobs . kind = 'download_media' THEN ( SELECT i.feed_id FROM media_files m JOIN publications i ON i . id = m . publication_id WHERE m . id = jobs . item ) ELSE items.feed_id END AS feed , min ( jobs . next ) AS next , sum ( CASE WHEN jobs . status IN ('failed','unavailable') OR jobs . reason_message IS NOT NULL OR jobs . reason_code IS NOT NULL THEN 1 ELSE 0 END ) AS errors FROM jobs LEFT JOIN publications items ON items . id = jobs . item WHERE {condition} GROUP BY jobs . kind , jobs . status , jobs . reason_code , source_wait , feed ORDER BY min ( jobs . id )",
-            (wall,),
-        ).fetchall()
-        feed_ids = sorted({row['feed'] for row in rows if row['feed']})
-        deleted = (
-            {row['id'] for row in self.db.execute('SELECT id FROM feeds WHERE deleted AND id=ANY(%s)', (feed_ids,))}
-            if feed_ids
-            else set()
-        )
-        return [
-            WorkSummary(
-                row['kind'],
-                row['status'],
-                row['feed'],
-                row['count'],
-                row['reason_code']
-                or ('source-wait' if row['source_wait'] else row['kind'] + '-failed' if row['errors'] else None),
-                retry_time(row['next'], now, wall)
-                if row['status'] == 'pending' and (row['errors'] or row['source_wait']) and row['next']
-                else None,
-            )
-            for row in rows
-            if row['feed'] not in deleted
-        ]
-
-    def work_enabled(self) -> bool:
-        row = self.db.execute("SELECT value FROM state WHERE key = 'work-enabled'").fetchone()
-        return row is None or row['value'] != 'false'
-
-    def set_work_enabled(self, enabled: bool) -> None:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Configuration changes require an owning transaction')
-        self.db.execute(
-            "INSERT INTO state VALUES ( 'work-enabled' , %s ) ON CONFLICT ( key ) DO UPDATE SET value = excluded . value",
-            ('true' if enabled else 'false',),
-        )
-
-    def codex_config(self) -> CodexSettings | None:
-        value = self.subscriptions.settings.state_value('processor:codex')
-        return CodexSettings.model_validate_json(value) if value else None
-
-    def configure_codex(self, config: CodexSettings) -> None:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Configuration changes require an owning transaction')
-        # Future execution choice does not invalidate inputs or cancel work.
-        membership_graph.lock_graph(self.db)
-        self.subscriptions.settings.set_state('processor:codex', config.model_dump_json())
-        job_write(
-            self.db,
-            """UPDATE jobs SET status='pending',next=0,reason_message=NULL,reason_code=NULL, problem_since=NULL,
-            payload=(payload-'preclaim_blocked')
-            WHERE status='pending' AND reason_code='processor-config' AND payload::jsonb->>'preclaim_blocked'='true'""",
-        )
-        status_changed(self.db)
-
-    @reading_value
-    def processor_config(self) -> ProcessorConfig | None:
-        value = self.subscriptions.settings.state_value('processor:llamacpp')
-        return ProcessorConfig.model_validate_json(value) if value else None
-
-    def configure_processor(self, config: ProcessorConfig) -> bool:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Configuration changes require an owning transaction')
-        membership_graph.lock_graph(self.db)
-        if self.processor_config() == config:
-            return False
-        self.subscriptions.settings.set_state('processor:llamacpp', config.model_dump_json())
-        self.settings_changed()
-        return True
-
-    @reading_value
-    def settings_version(self, feed: str | None = None) -> int:
-        keys = ['settings-version'] + (['settings-version:' + feed] if feed else [])
-        return max((int(value) for key in keys if (value := material_read.state(self.db, key)) is not None), default=0)
-
-    def settings_changed(self, scope: str = 'oko', owner: str = 'global') -> None:
-        if not self.db.transaction_depth:
-            raise RuntimeError('Configuration changes require an owning transaction')
-        membership_graph.lock_graph(self.db)
-        row = self.db.execute("SELECT value FROM state WHERE key = 'settings-sequence'").fetchone()
-        sequence = max(int(row[0]) if row else 0, self.settings_version()) + 1
-        self.db.execute(
-            "INSERT INTO state VALUES ( 'settings-sequence' , %s ) ON CONFLICT ( key ) DO UPDATE SET value = excluded . value",
-            (str(sequence),),
-        )
-        if scope == 'oko':
-            keys = ['settings-version']
-        else:
-            query = 'SELECT id FROM feeds WHERE ' + ('id = %s' if scope == 'feed' else 'folder_id = %s')
-            keys = ['settings-version:' + row[0] for row in self.db.execute(query, (owner,))]
-        self.db.executemany(
-            'INSERT INTO state VALUES ( %s , %s ) ON CONFLICT ( key ) DO UPDATE SET value = excluded . value',
-            [(key, str(sequence)) for key in keys],
-        )
-        self.jobs.revoke_changed_running_inputs()
-        self.processing.invalidate(scope, owner)
-        status_changed(self.db)
-        self.processing.sync()
+    def close(self) -> None:
+        self.recovery.close_recovery()
+        self.db.close()

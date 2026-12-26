@@ -17,7 +17,7 @@ from oko.reader.api_v3 import ApiError, invalid, no_query, scalar_boolean
 from oko.reader.generated import models as wire
 from oko.reader.http_schemas import SchemaRoute
 from oko.reader.media_response import OpenMediaResponse
-from oko.storage.reading import reading_snapshot, stable_reader_time
+from oko.storage.snapshot import reading_snapshot, stable_reader_time
 from oko.storage.transaction import read_snapshot
 
 

@@ -1,7 +1,6 @@
-from tests.support.publications import subtitle_text, reasons
+from tests.support.publications import reasons, subtitle_text
 
 """YouTube media and processing through the target reader HTTP pipeline."""
-from tests.support.cards import read_all_cards
 import asyncio
 import json
 import threading
@@ -9,13 +8,14 @@ import threading
 import httpx
 import pytest
 
-from tests.support.publication_pipeline import publication_root
 from tests.support.app import create_app
-from tests.support.reader import HEADERS, wait_for
-from tests.support.presence import presence
+from tests.support.cards import read_all_cards
 from tests.support.models import model_transport
-from tests.support.youtube import VIDEO, PNG, feed_xml, subscribe, History
+from tests.support.presence import presence
+from tests.support.publication_pipeline import publication_root
+from tests.support.reader import HEADERS, wait_for
 from tests.support.v3 import TestClient
+from tests.support.youtube import PNG, VIDEO, History, feed_xml, subscribe
 
 
 @pytest.mark.parametrize('high_importance', [False, True])
@@ -102,8 +102,8 @@ def test_youtube_captions_and_theses_are_ready_while_cover_is_held(tmp_path, hig
 
 
 def test_confirmed_missing_captions_complete_without_model_but_error_does_not(tmp_path):
-    from tests.support.storage import database
     from oko.collection.contracts import SourceError
+    from tests.support.storage import database
 
     for name, missing in [('missing', True), ('error', False)]:
         root = publication_root(tmp_path / name)
@@ -254,8 +254,8 @@ def test_youtube_summary_uses_filtered_captions(tmp_path):
         assert any(call['operation'] == 'filter' for call in calls)
         summary = next(call for call in calls if call['operation'] == 'theses')
         assert summary['sources'][0]['text'] == 'Useful words. '
+        from oko.storage.processing.processing_input import digest
         from tests.support.storage import database
-        from oko.storage.processing_input import digest
 
         with database(root) as db:
             saved = db.execute(

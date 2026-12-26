@@ -1,16 +1,14 @@
 """Bind processing service capabilities to the current storage instance."""
 
-from collections.abc import Callable
-
+from oko.execution import Execution
 from oko.services.processing import ProcessingService
-from oko.storage.processing_state import ProcessingRepository
-from oko.storage.store import Store
-from oko.storage.reading import reading_snapshot
+from oko.storage.snapshot import reading_snapshot
 
 
-def processing_service(storage: Callable[[], Store]) -> ProcessingService:
+def processing_service(execution: Execution) -> ProcessingService:
+    storage = execution.require_store
     return ProcessingService(
         access=lambda: storage().db.access_lock,
-        repository=lambda: ProcessingRepository(storage()),
+        repository=lambda: storage().results,
         snapshot=reading_snapshot,
     )

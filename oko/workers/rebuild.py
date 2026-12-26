@@ -1,24 +1,21 @@
 """Collect a replacement set without publishing partial results."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
-from collections.abc import Awaitable, Callable
 
 from oko.collection.adapters import (
     AdapterErrorKind,
     AdapterException,
     AdapterIssue,
     ExternalReference,
-    MediaReference,
     PublicationAdapter,
     PublicationContent,
 )
-from oko.storage.media import MediaOutput
-
-
 from oko.collection.rebuild_types import StagedFile, StagedPublication
+from oko.storage.library.media import MediaOutput
 
 
 def _check(value: PublicationContent) -> None:

@@ -13,11 +13,11 @@ from typing import Any
 from oko.domain.reader import WorkSummary
 from oko.processing.config import ProcessorConfig
 from oko.services.access import repository_access
-from oko.storage.composition import Navigation, ReadingComposition
-from oko.storage.media import MediaFiles
-from oko.storage.reader_facts import ReaderFacts
-from oko.storage.reader_versions import ReaderVersions
-from oko.storage.subscriptions import SubscriptionRepository
+from oko.storage.feeds.subscriptions import SubscriptionRepository
+from oko.storage.library.media import MediaFiles
+from oko.storage.library.reader_versions import ReaderVersions
+from oko.storage.reading.composition import Navigation, ReadingComposition
+from oko.storage.reading.reader_facts import ReaderFacts
 
 
 class VersionQueries:
@@ -57,7 +57,7 @@ class ReadingQueries:
         self,
         *,
         access: Callable[[], AbstractContextManager[Any]],
-        facts: ReaderFacts,
+        facts: Callable[[], ReaderFacts],
         subscriptions: Callable[[], SubscriptionRepository],
         reading: Callable[[], ReadingComposition],
         media: Callable[[], MediaFiles],
@@ -68,27 +68,27 @@ class ReadingQueries:
 
     @repository_access
     def item(self, identity: str) -> dict[str, Any] | None:
-        return self._facts.item(identity)
+        return self._facts().item(identity)
 
     @repository_access
     def inputs(self, identities: set[str], *, cards_only: bool = False) -> AbstractContextManager[None]:
-        return self._facts.inputs(identities, cards_only=cards_only)
+        return self._facts().inputs(identities, cards_only=cards_only)
 
     @repository_access
     def avatar(self, feed: str, revision: str) -> tuple[bytes, str] | None:
-        return self._facts.avatar(feed, revision)
+        return self._facts().avatar(feed, revision)
 
     @repository_access
     def material_feeds(self, identities: set[str]) -> dict[str, str]:
-        return self._facts.material_feeds(identities)
+        return self._facts().material_feeds(identities)
 
     @repository_access
     def hidden_problem_objects(self, materials: set[str], feeds: set[str]) -> tuple[set[str], set[str]]:
-        return self._facts.hidden_problem_objects(materials, feeds)
+        return self._facts().hidden_problem_objects(materials, feeds)
 
     @repository_access
     def missing_material(self, identity: str) -> bool:
-        return self._facts.missing_material(identity)
+        return self._facts().missing_material(identity)
 
     @repository_access
     def feeds(self, identity: str | None = None, *, folder: str | None = None) -> list[dict[str, Any]]:
@@ -105,7 +105,7 @@ class ReadingQueries:
     def feed_resources(
         self, identities: set[str] | None = None
     ) -> dict[str, tuple[dict[str, Any], dict[str, Any] | None]]:
-        return self._facts.feed_resources(identities)
+        return self._facts().feed_resources(identities)
 
     @repository_access
     def folders(self) -> list[dict[str, Any]]:
@@ -145,15 +145,15 @@ class ReadingQueries:
 
     @repository_access
     def card_validators(self, identities: list[str]) -> dict[str, tuple[Any, ...]]:
-        return self._facts.card_validators(identities)
+        return self._facts().card_validators(identities)
 
     @repository_access
     def card(self, identity: str) -> dict[str, Any] | None:
-        return self._facts.card(identity)
+        return self._facts().card(identity)
 
     @repository_access
     def unified_publication(self, identity: str) -> dict[str, Any]:
-        return self._facts.unified_publication(identity)
+        return self._facts().unified_publication(identity)
 
     @repository_access
     def media_file(self, identity: str, name: str) -> tuple[Path, str] | None:
@@ -161,11 +161,11 @@ class ReadingQueries:
 
     @repository_access
     def processor_config(self) -> ProcessorConfig | None:
-        return self._facts.processor_config()
+        return self._facts().processor_config()
 
     @repository_access
     def work_summary(self) -> list[WorkSummary]:
-        return self._facts.work_summary()
+        return self._facts().work_summary()
 
     @property
     @repository_access

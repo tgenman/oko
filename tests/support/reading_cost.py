@@ -1,22 +1,19 @@
+from tests.support.collection_acceptance import discovered
+from tests.support.job_claim import claim_job
 from tests.support.storage_action import storage_action
 from tests.support.subscription_action import subscription_action
-from tests.support.job_claim import claim_job
-from tests.support.collection_acceptance import discovered
 
 """Bound HTTP reading work independently of machine speed and background work."""
-from contextvars import ContextVar
 import time
+from contextvars import ContextVar
 
-from tests.support.source import publication
-
-from tests.support.synthetic_material import material as Material
 from oko.storage.transaction import transaction
-from tests.support.storage import Store
 from oko.subscriptions.subscriptions import AddFeed
 from tests.support.app import create_app
 from tests.support.library_templates import templates
-from tests.support.source import publication_packet
-
+from tests.support.source import publication, publication_packet
+from tests.support.storage import Store
+from tests.support.synthetic_material import material as Material
 
 request_sql: ContextVar[list[str] | None] = ContextVar('reading_sql', default=None)
 
@@ -50,7 +47,7 @@ def build_library(root, counts):
             )['id']
             feeds.append(feed)
             with transaction(store.db):
-                store.jobs.enqueue_discovery(feed)
+                store.collection_jobs.enqueue_discovery(feed)
             job = claim_job(store, 0, feeds=[feed])
             assert job is not None
             discovered(
@@ -68,7 +65,7 @@ def build_library(root, counts):
             items.append(
                 store.db.execute('SELECT id FROM publications WHERE feed_id=%s ORDER BY id', (feed,)).fetchone()[0]
             )
-        storage_action(store, 'set_work_enabled', False)
+        storage_action(store.subscriptions, 'set_work_enabled', False)
     finally:
         store.db.close()
     return feeds, items
