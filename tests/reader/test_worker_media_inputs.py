@@ -18,10 +18,10 @@ def image_material(source, store, item, text='Useful text'):
     )
 
 
-def accept_material(store, service, item, material):
+def accept_material(store, item, material):
     with store.queue.transaction(lambda: True):
         job_for_collection = running_collection_job(store, 'fetch', item)
-        error, effects = service.collected_content(item, material)
+        error, effects = store.collected_publication.accept_content(item, material)
         assert error is None
         apply_simulated_collection(store, effects, job=job_for_collection)
 
@@ -45,16 +45,15 @@ def test_old_download_success_or_error_cannot_replace_a_refreshed_locator(tmp_pa
         store, item, execution, tasks = worker_library(tmp_path)
         source = Held(None)
         worker = collection_worker(tmp_path, store, source)
-        service = worker.service
         material = image_material(source, store, item)
-        accept_material(store, service, item, material)
+        accept_material(store, item, material)
         job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
         assert job
         task = asyncio.create_task(worker._execute(job))
         await asyncio.wait_for(entered.wait(), 2)
         old = material.media[0]
         changed = replace(material, media=(replace(old, locator='new-locator', name='new-file.png'),))
-        accept_material(store, service, item, changed)
+        accept_material(store, item, changed)
         assert store.queue.valid(job)
         release.set()
         await task
@@ -79,9 +78,8 @@ def test_old_download_success_or_error_cannot_replace_a_refreshed_locator(tmp_pa
 def test_media_key_cannot_read_outside_library(tmp_path, kind):
     store, item, execution, tasks = worker_library(tmp_path / 'library')
     try:
-        service = execution.require_store().collection
         source = StructuredSource(None)
-        accept_material(store, service, item, image_material(source, store, item))
+        accept_material(store, item, image_material(source, store, item))
         job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
         external = tmp_path / 'outside.txt'
         external.write_text('private')
@@ -112,9 +110,8 @@ def test_reader_http_does_not_serve_a_media_key_outside_the_library(tmp_path):
     root = tmp_path / 'library'
     store, item, execution, tasks = worker_library(root)
     try:
-        service = execution.require_store().collection
         source = StructuredSource(None)
-        accept_material(store, service, item, image_material(source, store, item))
+        accept_material(store, item, image_material(source, store, item))
         job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
         secret = tmp_path / 'outside.txt'
         secret.write_text('private')
@@ -140,7 +137,7 @@ def test_failed_media_attempt_and_diagnostic_roll_back_together(tmp_path, monkey
     try:
         source = Failing(None)
         worker = collection_worker(tmp_path, store, source)
-        accept_material(store, worker.service, item, image_material(source, store, item))
+        accept_material(store, item, image_material(source, store, item))
         job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
 
         def fail_diagnostic(*args, **kwargs):
@@ -166,7 +163,7 @@ def test_changed_media_waits_for_new_metadata_with_explanation(tmp_path):
     try:
         source = Changed(None)
         worker = collection_worker(tmp_path, store, source)
-        accept_material(store, worker.service, item, image_material(source, store, item))
+        accept_material(store, item, image_material(source, store, item))
         job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
         asyncio.run(worker._execute(job))
         row = store.db.execute(

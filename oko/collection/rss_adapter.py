@@ -8,6 +8,7 @@ from typing import Any, BinaryIO
 from bs4 import BeautifulSoup
 import httpx
 
+from oko.collection.rss_history import ORDER_WARNING
 from oko.collection.adapter_errors import failure
 from oko.collection.adapters import (
     AdapterException,
@@ -138,8 +139,6 @@ class RSSAdapter:
             values = list(batch.values())
             dates = [entry.published for entry in values]
             if any(not entry.published_known for entry in values) or dates != sorted(dates, reverse=True):
-                from oko.collection.rss_history import ORDER_WARNING
-
                 issues.append(AdapterIssue('rss-order-uncertain', ORDER_WARNING, AdapterErrorKind.notice))
             return first, values, issues
         except (SourceError, ValueError) as error:

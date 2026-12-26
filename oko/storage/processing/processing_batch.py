@@ -76,7 +76,7 @@ def _job_settled(repository: ProcessingRepository, item: str, kind: Kind) -> boo
             job,
             repository.inputs.input_hash(item, kind),
             repository.satisfied(item, kind),
-            repository.revision(item),
+            repository.inputs.revision(item),
         )
         is None
     )
@@ -93,7 +93,7 @@ def _stage(repository: ProcessingRepository, batch: list[str], kind: Kind, *, pr
             if not row or row['platform'] is None or row['feed_id'] is None or 'blocks' not in row['content']:
                 continue
             input_hash = repository.inputs.input_hash(item, kind)
-            revision = repository.revision(item)
+            revision = repository.inputs.revision(item)
             jobs = material_read.jobs(repository.db, item)
             job = jobs.get(kind)
             if job and job['payload'].get('preserved_source_revision') == revision and repository.satisfied(item, kind):

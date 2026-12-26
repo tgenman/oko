@@ -4,7 +4,7 @@
 
 - `oko/reader` содержит HTTP-контракт, DTO и wire-проекции; `oko/application` —
   пользовательские сценарии ReaderApplication.
-- `oko/services` содержит доменные операции и запросы; `oko/domain` — общие ошибки,
+- `oko/domain` содержит общие ошибки,
   подготовленный вход обработки и последствия сбора без Job.
 - `oko/workers` содержит три независимых крона: CollectionWorker, FilterWorker,
   SummaryWorker. JobControl хранит активные попытки, отмену и общую ёмкость модели.
@@ -13,10 +13,12 @@
   воркером пайплайна. Общие типы и ошибки — в collection/contracts.py.
 - `oko/processing` содержит контракт AI, атрибуцию, инструкции, ошибки и адаптеры
   Codex/llama.cpp. Контракт не импортирует адаптеры.
-- `oko/storage` содержит PostgreSQL, файлы, репозитории сущностей, JobRepository и
-  recovery; общая граница БД — `database.py`, нативная схема PostgreSQL — версионируемые SQL-миграции. FilterResults/SummaryResults/ProcessingState заменяют старый reviews.
-- `storage/feed_facts.py` выбирает и нормализует общие читательские поля фида;
-  каталог отдельно дополняет их историей и аватаром, открытый материал — привязкой Telegram.
+- `oko/storage` содержит инфраструктуру PostgreSQL и пять пакетов. Порядок зависимостей
+  от нижнего к верхнему — `work` → `library` → `feeds` → `processing` → `reading`.
+  Пакет может обращаться к нижним. Инфраструктура от пакетов не зависит.
+  `store.py` собирает их на одном соединении.
+- `storage/feeds/feed_facts.py` нормализует поля фида. Каталог дополняет их историей
+  и аватаром, открытый материал — привязкой Telegram.
 - `oko/subscriptions` содержит модели подписок и наследование правил.
 - `oko/host.py` собирает технический lifecycle; `oko/execution.py` — общий допуск.
   `oko/__main__.py` запускает процесс под instance lock. Runtime над этапами удалён.
@@ -24,10 +26,8 @@
 
 [Слои и транзакции](application-layers.md), [действия читателя](reader-work.md)
 и [актуальность обработки](processing-coordination.md) задают границы переноса.
-Единственное хранилище сохраняется; сборщик использует CollectionRepository и
-JobRepository, обработчики — сервисы сущностей и JobRepository. Эти модули не
-владеют попытками Job или адаптерами. Контроль импортов дополняет
-HTTP/PostgreSQL-проверки поведения.
+Направление импортов и владельцев записей проверяет
+`tests/development/test_storage_boundaries.py`. Поведение проверяют через HTTP и PostgreSQL.
 
 Фронтенд в `frontend/` использует React, TypeScript и Vite; точки входа, владение состоянием и поставка описаны в [архитектуре фронтенда](frontend-backend.md). Канонический HTTP-контракт и генерация Python/TypeScript-библиотек описаны в [OpenAPI-контракте](../../api/README.md).
 
@@ -51,7 +51,7 @@ HTTP/PostgreSQL-проверки поведения.
 или workers при настройке. История и формат курсоров остаются прежними.
 
 Воркеры создают ресурсы под action lock, выполняет внешнее ожидание вне lock
-и принимает результат после повторного допуска. CaptionAttempt и владение workers сохраняются; Store отвечает за staging и фиксацию.
+и принимает результат после повторного допуска. CaptionAttempt и владение workers сохраняются; `library` отвечает за файлы, `processing` согласует их приём с заданиями.
 
 ## Переход к PublicationAdapter (#90)
 

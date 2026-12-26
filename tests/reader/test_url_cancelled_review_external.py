@@ -38,7 +38,7 @@ def test_cancelled_stays_cancelled_and_explicit_retry_replaces_stale_summary(tmp
         asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
         assert store.theses.read(item) is None
         with transaction(store.db):
-            assert tasks.retry_theses(item)
+            assert tasks.retry_processing(item, 'theses')
         assert (
             store.db.execute("SELECT status FROM jobs WHERE item=%s AND kind='theses'", (item,)).fetchone()[0]
             == 'pending'

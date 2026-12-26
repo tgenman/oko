@@ -51,14 +51,14 @@ def test_processor_change_invalidates_http_etag_and_rollback_preserves_it(tmp_pa
         assert updated.status_code == 200 and updated.headers['etag'] != etag
         assert any(p['code'] == 'processor_not_configured' for p in updated.json()['problems']['current'])
         statements = []
-        client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(statements.append))
+        client.portal.call(lambda: setattr(app.state.host.require_store().db, 'trace', statements.append))
         try:
             assert (
                 client.get('/api/v3/status/details', headers={'If-None-Match': updated.headers['etag']}).status_code
                 == 304
             )
         finally:
-            client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(None))
+            client.portal.call(lambda: setattr(app.state.host.require_store().db, 'trace', None))
         assert not any('FROM jobs\n' in sql for sql in statements)
 
 

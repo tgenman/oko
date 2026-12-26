@@ -95,9 +95,7 @@ class Store:
                 fault,
             )
             self.collected_publication = CollectedPublicationRepository(self.db, self.publications, self.queue, fault)
-            self.collection = CollectionRepository(
-                self.db, self.subscriptions, self.collected_publication, self.media, self.mutations, self.youtube
-            )
+            self.collection = CollectionRepository(self.db, self.subscriptions)
             self.facts = ReaderFacts(self.db, self.media, self.subscriptions, self.inputs, self.clock, self.wall_clock)
             self.processing.background = defer_recovery
             self.recovery = Recovery(self.processing)

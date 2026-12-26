@@ -11,9 +11,8 @@ from oko.diagnostics import Journal
 from oko.domain.job import Job
 from oko.execution import Execution
 from oko.observability import Metrics, event
-from oko.services.feed_refresh import FeedRefresh
+from oko.storage.processing.scheduling import refresh_feed
 from oko.storage.store import Store
-from oko.workers.processing_service import processing_service
 
 
 @dataclass
@@ -135,37 +134,20 @@ class JobControl:
 
         task.add_done_callback(completed)
 
-    def retry_material(self, identity: str) -> bool:
-        return self.execution.require_store().jobs.retry_material(identity)
-
-    def retry_filter(self, identity: str) -> bool:
-        return self._retry_processing(identity, 'filter')
-
-    def retry_theses(self, identity: str) -> bool:
-        return self._retry_processing(identity, 'theses')
-
     def refresh_feeds(self, identities: list[str]) -> None:
         store = self.execution.require_store()
         with store.queue.transaction(self.execution._live):
-            refresh = FeedRefresh(store.media, store.subscriptions, store.jobs)
             for identity in identities:
-                refresh.refresh(identity)
+                refresh_feed(store.media, store.subscriptions, store.jobs, identity)
 
-    def _retry_processing(self, identity: str, kind: Literal['filter', 'theses']) -> bool:
+    def retry_processing(self, identity: str, kind: Literal['filter', 'theses']) -> bool:
         store = self.execution.require_store()
-        service = processing_service(self.execution)
-        repository = store.processing
+        results = store.results
         store.processing.reconcile_item(identity)
-        repository.reconcile(kind, service.candidates(kind, item=identity))
-        if not service.regenerate(identity, kind):
+        store.processing.reconcile(kind, results.candidates(kind, item=identity))
+        if not results.regenerate(identity, kind):
             return True
-        accepted = repository.retry_processing(identity, kind)
+        accepted = store.processing.retry_processing(identity, kind)
         if accepted:
-            service.refresh(identity)
+            results.status(identity)
         return accepted
-
-    def change_adapter(self, feed: str) -> None:
-        self.execution.require_store().collection_jobs.change_adapter(feed)
-
-    def cancel_history(self, feed: str) -> None:
-        self.execution.require_store().queue.cancel_history(feed)

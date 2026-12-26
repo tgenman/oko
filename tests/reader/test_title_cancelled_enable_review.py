@@ -1,6 +1,5 @@
 import asyncio
 
-from oko.application.subscription_service import subscription_service
 from oko.domain.job import Job
 from oko.storage.transaction import transaction
 from oko.subscriptions.subscriptions import Overrides
@@ -22,7 +21,7 @@ def test_cancelled_theses_stay_cancelled_when_settings_change(tmp_path, postgres
                 (item,),
             ).fetchone()
             store.jobs.cancel(Job(row['id'], 'theses', item, row['generation']))
-        service = subscription_service(execution)
+        service = store.effects
         with transaction(store.db):
             service.update_settings('oko', 'global', Overrides(theses=False, prompt_filters=''))
         with transaction(store.db):

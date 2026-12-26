@@ -296,13 +296,9 @@ def test_ordinary_turn_in_the_youtube_queue_is_not_a_problem(library):
 
 
 def test_missing_codex_model_follows_settings_without_a_saved_copy(library):
-    from oko.application.subscription_service import subscription_service
-    from oko.execution import Execution
     from oko.subscriptions.subscriptions import Overrides
 
-    execution = Execution()
-    execution._store = library.store
-    service = subscription_service(execution)
+    service = library.store.effects
     with pytest.raises(ValueError, match='rollback'):
         with transaction(library.db):
             service.update_settings('oko', 'global', Overrides(processor='codex', theses=True))

@@ -9,7 +9,9 @@ from oko.domain.processing import Kind, ProcessingInput
 from oko.storage.database import Connection
 from oko.storage.feeds.candidates import candidate
 from oko.storage.feeds.collection_jobs import CollectionJobs
+from oko.storage.feeds.subscriptions import SubscriptionRepository
 from oko.storage.library import material_read, memberships, youtube_media
+from oko.storage.library.media import MediaFiles
 from oko.storage.processing.processing_coordination import ProcessingState
 from oko.storage.processing.processing_input import ProcessingInputs
 from oko.storage.snapshot import saved_content
@@ -300,3 +302,35 @@ class Scheduling:
         for row in changed:
             if row['kind'] == 'filter':
                 self.processing.filter_changed(row['item'])
+
+    def apply_collection(self, effects: CollectionEffects, *, job: Job) -> None:
+        try:
+            state = self.queue.begin_collection_effects(effects, job)
+            for identity, (code, message) in effects.unavailable_media.items():
+                self.collection_jobs.mark_media_unavailable(identity, code, message)
+            for item in effects.source_url_changes:
+                self.processing.invalidate_source_metadata_inputs(item)
+            for item, preserve in effects.source_title_changes.items():
+                self.processing.invalidate_source_metadata_inputs(item, title=True, preserve_cancelled=preserve)
+            for item, preserve in effects.parent_notifications.items():
+                self.processing.notify_parents(item, preserve_cancelled=preserve)
+            self.schedule_collection_effects(effects, state)
+            for item in sorted(effects.processing_items):
+                self.processing.reconcile_accepted_item(item)
+            if effects.sync_processing:
+                self.processing.sync()
+            for item in sorted(effects.refresh_status):
+                self.processing.results.status(item)
+            self.queue.complete_collection_effects(effects, state)
+        except BaseException:
+            self.queue.reject_collection_effects()
+            raise
+
+
+def refresh_feed(media: MediaFiles, subscriptions: SubscriptionRepository, jobs: Scheduling, feed: str) -> None:
+    for publication in media.publications_for_feed(feed):
+        jobs.retry_media(publication, revalidate_ready=False)
+    subscriptions.resume_history(feed)
+    jobs.refresh_discovery(feed)
+    jobs.retry_feed_fetches(feed)
+    jobs.retry_feed_processing(feed)

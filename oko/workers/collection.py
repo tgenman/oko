@@ -1,16 +1,3 @@
-from oko.collection.adapter_errors import source_error
-from oko.collection.adapters import ExternalKey, ExternalReference, Platform
-from oko.collection.contracts import DiscoveryResult
-from oko.collection.rebuild_types import PreparedFile, PreparedReplacement
-from oko.observability import event
-from oko.storage.library import files
-from oko.storage.media_paths import existing_file
-from oko.storage.processing.rebuild import RebuildRepository
-from oko.storage.transaction import lock_graph
-from oko.storage.work import transitions
-from oko.workers.feed_discovery import discover_rss, discover_telegram, discover_youtube
-from oko.workers.rebuild import collect
-
 """Collection cron owns source/media attempts and their adapter calls."""
 
 import asyncio
@@ -24,17 +11,20 @@ from typing import Any
 
 import httpx
 
-from oko.application.collection_effects import CollectionApplication
+from oko.collection.adapter_errors import source_error
 from oko.collection.adapters import (
     AdapterErrorKind,
     AdapterException,
     AdapterIssue,
+    ExternalKey,
     ExternalReference,
     FeedAdapter,
+    Platform,
     PublicationContent,
 )
 from oko.collection.contracts import (
     CaptionsClient,
+    DiscoveryResult,
     SourceDeferred,
     SourceError,
     SourceObservation,
@@ -42,6 +32,7 @@ from oko.collection.contracts import (
     SourceUnavailable,
 )
 from oko.collection.http import SourceHTTP
+from oko.collection.rebuild_types import PreparedFile, PreparedReplacement
 from oko.collection.request_observation import Capture
 from oko.collection.rss_adapter import RSSAdapter
 from oko.collection.sources import FeedRuntime, Sources
@@ -62,14 +53,20 @@ from oko.diagnostics import (
 from oko.domain.job import Job
 from oko.domain.publication import PublicationIdentityConflict, PublicationOwnershipConflict
 from oko.execution import ActionError, Execution
-from oko.services.media import MediaService
+from oko.observability import event
 from oko.storage.database import INTEGRITY_ERRORS
+from oko.storage.library import files, publication_links
 from oko.storage.library.media import MediaDownload, MediaOutput
-from oko.storage.processing.collection_repository import CollectionRepository
+from oko.storage.media_paths import existing_file
+from oko.storage.processing.rebuild import RebuildRepository
 from oko.storage.store import Store
+from oko.storage.transaction import lock_graph
+from oko.storage.work import transitions
 from oko.storage.work.job_repository import JobRepository
 from oko.subscriptions.telegram import TelegramConflict
 from oko.workers.control import JobControl, _CollectionAttempt
+from oko.workers.feed_discovery import discover_rss, discover_telegram, discover_youtube
+from oko.workers.rebuild import collect
 
 _HISTORY_UNCAPTURED = object()
 
@@ -92,11 +89,6 @@ class CollectionWorker:
         wall_clock: Callable[[], float],
     ) -> None:
         self.execution = execution
-        self.media = MediaService(
-            access=lambda: execution.retained_store().db.access_lock,
-            repository=lambda: execution.retained_store().media,
-            acceptance=lambda: execution.retained_store().acceptance,
-        )
         self._youtube_captions = youtube_captions or LocalCaptions()
         self._youtube_history = youtube_history
         self._wall_clock = wall_clock
@@ -110,16 +102,16 @@ class CollectionWorker:
             rss_transport,
             clock,
             wall_clock,
-            lambda group: self.require_store().source_waits.telegram_state(group),
+            self._telegram_wait,
             self._save_telegram_http_wait,
             lambda: self._live() and not self.jobs._cancelling,
             lambda: self.execution._epoch,
-            lambda: self.service.telegram_http_delay(),
+            self._telegram_http_delay,
         )
         self._source_http = SourceHTTP(
             rss_transport,
             wall_clock,
-            lambda scope: self.require_store().source_waits.source_until(scope),
+            self._source_wait,
             self._save_source_http_wait,
             lambda: self._live() and not self.jobs._cancelling,
             lambda: self.execution._epoch,
@@ -153,7 +145,7 @@ class CollectionWorker:
         async with self.execution._actions:
             if not self._live() or self.jobs._cancelling or generation != self.execution._epoch:
                 raise asyncio.CancelledError
-            current = self.require_store()
+            current = self.execution.require_store()
             with current.queue.transaction(self._live):
                 delay = max(current.subscriptions.retry_settings()['initial_seconds'], server_delay or 0)
                 until = max(current.source_waits.source_until(scope), current.wall_clock() + delay)
@@ -164,7 +156,7 @@ class CollectionWorker:
         async with self.execution._actions:
             if not self._live() or self.jobs._cancelling or generation != self.execution._epoch:
                 raise SourceDeferred('Запрос Telegram прерван', code='source_unavailable')
-            current = self.require_store()
+            current = self.execution.require_store()
             with current.queue.transaction(self._live):
                 state = current.source_waits.telegram_state(group)
                 strikes = min(int(state.get('strikes', 0)) + 1, 7)
@@ -183,12 +175,13 @@ class CollectionWorker:
     def _sync_sources(self) -> None:
         if not self.execution._store:
             return
-        revision = self.service.source_revision()
+        with self.execution._store.db.access_lock:
+            revision = self.execution._store.subscriptions.source_revision()
         if revision == self._source_revision:
             return
         current = self.execution._store
         with current.queue.transaction(self._live):
-            snapshot = self.service.configuration()
+            snapshot = current.collection.configuration()
         self._dependency_feeds = snapshot.dependencies
         settings = [
             setting for setting in snapshot.settings if not (setting.feed == self._source_feed and self._source)
@@ -211,20 +204,23 @@ class CollectionWorker:
     def stopped(self) -> bool:
         return self.execution._stop_requested.is_set()
 
-    @property
-    def service(self) -> CollectionRepository:
-        return self.require_store().collection
+    def _telegram_wait(self, group: str) -> dict[str, Any]:
+        current = self.execution.require_store()
+        with current.db.access_lock:
+            return current.source_waits.telegram_state(group)
 
-    def require_store(self) -> Store:
-        """Existing read interface; callers do not own its lifetime."""
-        if self.stopped:
-            raise ActionError('conflict', 'Око остановлено')
-        if self.execution._error or self.execution._store is None:
-            raise ActionError('unavailable', self.execution._error or 'Хранилище не готово')
-        return self.execution._store
+    def _source_wait(self, scope: str) -> float:
+        current = self.execution.require_store()
+        with current.db.access_lock:
+            return current.source_waits.source_until(scope)
+
+    def _telegram_http_delay(self) -> float:
+        current = self.execution.require_store()
+        with current.db.access_lock:
+            return float(current.subscriptions.telegram_http_settings()['value'])
 
     def _finish_collection(self, job: Job, error: BaseException | None = None) -> None:
-        current = self.require_store()
+        current = self.execution.require_store()
         attempt = self.jobs._collection_active.get(job.id)
         if not attempt or attempt.job.generation != job.generation:
             return
@@ -260,7 +256,7 @@ class CollectionWorker:
         current.db.after_commit(committed)
 
     def _defer_collection_attempt(self, job: Job) -> None:
-        current = self.require_store()
+        current = self.execution.require_store()
         changed = transitions.defer_attempt(current.db, job.id, job.generation)
         if changed.rowcount:
             attempt = self.jobs._collection_active.get(job.id)
@@ -270,7 +266,7 @@ class CollectionWorker:
                 )
 
     def _defer_paused_fetch(self, job: Job) -> bool:
-        current = self.require_store()
+        current = self.execution.require_store()
 
         lock_graph(current.db)
         if current.db.execute(
@@ -283,7 +279,7 @@ class CollectionWorker:
         return False
 
     def _admit_discovery_result(self, job: Job, feed: str, revision: object) -> bool:
-        current = self.require_store()
+        current = self.execution.require_store()
 
         lock_graph(current.db)
         if revision is _HISTORY_UNCAPTURED or current.subscriptions.history.discovery_token(feed) == revision:
@@ -323,38 +319,44 @@ class CollectionWorker:
                 current = self.execution._store
                 if not current or not current.queue.valid(job) or not self._live():
                     return
-                feed = job.item if job.kind == 'discover' else self.service.feed(job.item)
-                if job.kind in ('discover', 'fetch'):
-                    with current.queue.transaction(self._live):
-                        if job.kind == 'fetch' and self._defer_paused_fetch(job):
-                            return
-                        saved = current.collection_status.start(job, feed)
-                    self.jobs._collection_active[job.id] = _CollectionAttempt(job, feed, self._clock(), capture, saved)
-                    if self.jobs.metrics:
-                        event('job_started', job_id=job.id, kind=job.kind)
-                diagnostic_source.set('Сбор · ' + feed + ' · ' + job.kind)
-                linked = job.kind == 'fetch' and self.service.feedless(job.item)
-                source = self._sources.get(feed)
-                if job.kind == 'discover':
-                    with current.queue.transaction(self._live):
-                        lock_graph(current.db)
-                        discovery_token = current.subscriptions.history.discovery_token(feed)
-                        if source is not None and source.kind != 'injected':
-                            configured = source.settings.initial_history
-                            source_token = {k: v for k, v in configured.items() if k != 'count'} if configured else None
-                            if source_token != discovery_token:
-                                self._source_revision = None
-                                self._defer_collection_attempt(job)
+                with current.db.access_lock:
+                    feed = job.item if job.kind == 'discover' else current.media.item_feed(job.item)
+                    if job.kind in ('discover', 'fetch'):
+                        with current.queue.transaction(self._live):
+                            if job.kind == 'fetch' and self._defer_paused_fetch(job):
                                 return
-                publication = self.service.reference(job.item) if job.kind == 'fetch' else None
-                revision = self.service.revision(job.item) if job.kind == 'fetch' else ''
-                namespace = 'telegram-web' if feed in self._telegram_web_feeds else ''
-                cursor = self.service.cursor(feed) if job.kind == 'discover' else None
-                access = None if linked else self._collection.telegram_access(feed)
+                            saved = current.collection_status.start(job, feed)
+                        self.jobs._collection_active[job.id] = _CollectionAttempt(
+                            job, feed, self._clock(), capture, saved
+                        )
+                        if self.jobs.metrics:
+                            event('job_started', job_id=job.id, kind=job.kind)
+                    diagnostic_source.set('Сбор · ' + feed + ' · ' + job.kind)
+                    linked = job.kind == 'fetch' and publication_links.feedless(current.db, job.item)
+                    source = self._sources.get(feed)
+                    if job.kind == 'discover':
+                        with current.queue.transaction(self._live):
+                            lock_graph(current.db)
+                            discovery_token = current.subscriptions.history.discovery_token(feed)
+                            if source is not None and source.kind != 'injected':
+                                configured = source.settings.initial_history
+                                source_token = (
+                                    {k: v for k, v in configured.items() if k != 'count'} if configured else None
+                                )
+                                if source_token != discovery_token:
+                                    self._source_revision = None
+                                    self._defer_collection_attempt(job)
+                                    return
+                    publication = current.collection.reference(job.item) if job.kind == 'fetch' else None
+                    revision = current.collection.revision(job.item) if job.kind == 'fetch' else ''
+                    namespace = 'telegram-web' if feed in self._telegram_web_feeds else ''
+                    cursor = current.subscriptions.cursor(feed) if job.kind == 'discover' else None
+                    access = None if linked else self._collection.telegram_access(feed)
             if not source and not linked:
                 return
             if access is not None:
-                saved_binding = self.service.binding(feed)
+                with current.db.access_lock:
+                    saved_binding = current.subscriptions.telegram.binding(feed)
                 if not saved_binding or saved_binding['kind'] != 'web':
                     raise SourceError('Недоступная привязка Telegram', code='identity-unconfirmed')
 
@@ -393,7 +395,7 @@ class CollectionWorker:
                             if not self._admit_discovery_result(job, feed, discovery_token):
                                 return
                             if outcome.observation.identity:
-                                self.service.refresh_identity(feed, outcome.observation.identity.as_info())
+                                current.subscriptions.telegram.refresh(feed, outcome.observation.identity.as_info())
                             current.queue.begin_collection(job)
                             publications = list(outcome.publications)
                             for discovered in publications:
@@ -412,7 +414,7 @@ class CollectionWorker:
                                 description=outcome.observation.description,
                                 successful=outcome.retry_error is None,
                             )
-                            CollectionApplication(current.jobs, current.processing).apply(effects, job=job)
+                            current.jobs.apply_collection(effects, job=job)
                             current.fault('collection_after_result')
                             current.jobs.finish(job)
                             if current.queue.consume_restored_discovery(job):
@@ -423,7 +425,7 @@ class CollectionWorker:
                                 delay = outcome.continuation
                                 current.collection_jobs.enqueue_discovery(feed, self._clock() + delay if delay else 0)
                                 current.fault('collection_after_continuation')
-                            self.service.feed_status(
+                            current.subscriptions.feed_status(
                                 feed, error=None, gap=outcome.observation.gap, changes=outcome.observation.changes
                             )
             elif publication:
@@ -443,14 +445,14 @@ class CollectionWorker:
                                 return
                             if self._defer_paused_fetch(job):
                                 return
-                            if not self.service.current(job.item, revision):
+                            if not current.collection.current(job.item, revision):
                                 current.jobs.cancel(job)
                                 return
                             if observation.identity:
-                                self.service.refresh_identity(feed, observation.identity.as_info())
+                                current.subscriptions.telegram.refresh(feed, observation.identity.as_info())
                             current.queue.begin_collection(job)
-                            collection_error, effects = self.service.collected_content(job.item, value)
-                            CollectionApplication(current.jobs, current.processing).apply(effects, job=job)
+                            collection_error, effects = current.collected_publication.accept_content(job.item, value)
+                            current.jobs.apply_collection(effects, job=job)
                             current.fault('collection_after_result')
                             if collection_error:
                                 current.jobs.retry(
@@ -470,7 +472,9 @@ class CollectionWorker:
                                 current.jobs.finish(job)
                             current.fault('collection_after_finish')
                             self._finish_collection(job, collection_error)
-                            self.service.feed_status(feed, error=None, gap=observation.gap, changes=observation.changes)
+                            current.subscriptions.feed_status(
+                                feed, error=None, gap=observation.gap, changes=observation.changes
+                            )
         except CaptionsDeferred:
             async with self.execution._actions:
                 if current and self.execution._store is current and not self.stopped:
@@ -483,16 +487,17 @@ class CollectionWorker:
             record_caught('runtime._execute')
             async with self.execution._actions:
                 if current and self.execution._store is current and self._live() and current.queue.valid(job):
-                    if job.kind == 'fetch' and not self.service.current(job.item, revision):
-                        with current.queue.transaction(self._live):
-                            current.jobs.cancel(job)
-                        return
+                    with current.db.access_lock:
+                        if job.kind == 'fetch' and not current.collection.current(job.item, revision):
+                            with current.queue.transaction(self._live):
+                                current.jobs.cancel(job)
+                            return
                     if isinstance(error, SourceSkipped) and job.kind == 'fetch':
                         collection_error = None
                         with current.queue.transaction(self._live):
                             if self._defer_paused_fetch(job):
                                 return
-                            self.service.viewed(job.item)
+                            current.mutations.viewed(job.item)
                             self._finish_collection(job)
                         return
                     if isinstance(error, SourceUnavailable) and job.kind == 'fetch':
@@ -555,9 +560,16 @@ class CollectionWorker:
                         if job.kind == 'fetch':
                             current.processing.notify_parents(job.item)
                         if job.kind == 'discover':
-                            self.service.discovery_wait(feed, label, current.queue.retry_at(job))
+                            current.subscriptions.history.discovery_state(
+                                feed,
+                                dict(
+                                    history_waiting=True,
+                                    history_error=label,
+                                    history_retry_at=current.queue.retry_at(job),
+                                ),
+                            )
                         if isinstance(error, SourceError):
-                            self.service.feed_status(feed, error=label, gap=None)
+                            current.subscriptions.feed_status(feed, error=label, gap=None)
                         self._finish_collection(job, error)
 
         finally:
@@ -581,15 +593,18 @@ class CollectionWorker:
                 current = self.execution._store
                 if not current or not self._live() or not current.queue.valid(job):
                     return
-                feed = self.service.feed(job.item)
-                reference = self.service.reference(job.item)
-                revision = self.service.revision(job.item)
-                adapter = self._collection.publication_adapter(feed)
-                if reference is None or adapter is None:
-                    raise ValueError('Rebuild adapter unavailable')
-                staging = current.root / 'staging' / job.item / ('rebuild-' + str(job.id) + '-' + str(job.generation))
-                active = current.media.active_paths
-                active.add(staging)
+                with current.db.access_lock:
+                    feed = current.media.item_feed(job.item)
+                    reference = current.collection.reference(job.item)
+                    revision = current.collection.revision(job.item)
+                    adapter = self._collection.publication_adapter(feed)
+                    if reference is None or adapter is None:
+                        raise ValueError('Rebuild adapter unavailable')
+                    staging = (
+                        current.root / 'staging' / job.item / ('rebuild-' + str(job.id) + '-' + str(job.generation))
+                    )
+                    active = current.media.active_paths
+                    active.add(staging)
 
             def admitted() -> bool:
                 return bool(current and self.execution._store is current and self._live() and current.queue.valid(job))
@@ -598,7 +613,8 @@ class CollectionWorker:
                 async with self.execution._actions:
                     if not admitted():
                         return False
-                    return self.service.saved_reference(child)
+                    with current.db.access_lock:
+                        return current.collection.saved_reference(child)
 
             staged = await collect(
                 adapter, self._collection.article_adapter(), reference, staging, admitted, active, reuse_saved
@@ -608,18 +624,19 @@ class CollectionWorker:
             async with self.execution._actions:
                 if not admitted():
                     return
-                snapshots = []
-                for index, value in enumerate(staged):
-                    ref = value.value.metadata.reference
-                    row = current.db.execute(
-                        'SELECT id FROM publications WHERE platform=%s AND external_id=%s',
-                        (ref.key.platform.value, ref.key.external_id),
-                    ).fetchone()
-                    identity = job.item if index == 0 else row['id'] if row else str(uuid4())
-                    if row and row['id'] != identity:
-                        raise ValueError('Rebuild identity changed')
-                    old = current.media.publication_rows(identity) if row else []
-                    snapshots.append((identity, old, self.service.revision(identity) if row else None))
+                with current.db.access_lock:
+                    snapshots = []
+                    for index, value in enumerate(staged):
+                        ref = value.value.metadata.reference
+                        row = current.db.execute(
+                            'SELECT id FROM publications WHERE platform=%s AND external_id=%s',
+                            (ref.key.platform.value, ref.key.external_id),
+                        ).fetchone()
+                        identity = job.item if index == 0 else row['id'] if row else str(uuid4())
+                        if row and row['id'] != identity:
+                            raise ValueError('Rebuild identity changed')
+                        old = current.media.publication_rows(identity) if row else []
+                        snapshots.append((identity, old, current.collection.revision(identity) if row else None))
             replacements = []
             for value, (identity, old, _) in zip(staged, snapshots, strict=True):
                 previous = {row['resource_key']: row for row in old}
@@ -664,21 +681,25 @@ class CollectionWorker:
             async with self.execution._actions:
                 if not admitted():
                     return
-                if self.service.revision(job.item) != revision:
-                    raise AdapterException(
-                        AdapterIssue(
-                            'rebuild-stale', 'Публикация изменилась во время пересборки', AdapterErrorKind.temporary
-                        )
-                    )
-                for replacement, (_, _, old_revision) in zip(replacements[1:], snapshots[1:], strict=True):
-                    if old_revision is not None and self.service.revision(replacement.identity) != old_revision:
+                with current.db.access_lock:
+                    if current.collection.revision(job.item) != revision:
                         raise AdapterException(
                             AdapterIssue(
-                                'rebuild-stale',
-                                'Связанная публикация изменилась во время пересборки',
-                                AdapterErrorKind.temporary,
+                                'rebuild-stale', 'Публикация изменилась во время пересборки', AdapterErrorKind.temporary
                             )
                         )
+                    for replacement, (_, _, old_revision) in zip(replacements[1:], snapshots[1:], strict=True):
+                        if (
+                            old_revision is not None
+                            and current.collection.revision(replacement.identity) != old_revision
+                        ):
+                            raise AdapterException(
+                                AdapterIssue(
+                                    'rebuild-stale',
+                                    'Связанная публикация изменилась во время пересборки',
+                                    AdapterErrorKind.temporary,
+                                )
+                            )
                 repository = RebuildRepository(
                     inputs=current.inputs,
                     db=current.db,
@@ -693,7 +714,7 @@ class CollectionWorker:
                     current.db.after_commit(lambda: committed.__setitem__(0, True))
                     current.queue.begin_collection(job)
                     effects = repository.accept(job.item, tuple(replacements))
-                    CollectionApplication(current.jobs, current.processing).apply(effects, job=job)
+                    current.jobs.apply_collection(effects, job=job)
                     current.jobs.finish(job)
                     for replacement in replacements:
                         current.db.after_commit(partial(current.publications.preparation.prune, replacement.identity))
@@ -751,23 +772,24 @@ class CollectionWorker:
                     path.unlink(missing_ok=True)
 
     def _reject_media_input(self, job: Job, download: MediaDownload) -> bool:
-        current = self.require_store()
-        if self.media.current(job.item, download):
-            return False
+        current = self.execution.require_store()
+        with current.db.access_lock:
+            if current.media.current(job.item, download):
+                return False
         with current.queue.transaction(self._live):
             if current.queue.valid(job):
-                if self.media.owner(job.item) is None:
+                if current.media.owner(job.item) is None:
                     current.jobs.cancel(job)
                 else:
                     current.queue.replace_media_input(job)
         return True
 
     def _media_failure(self, job: Job, issue: AdapterIssue, error: BaseException | None = None) -> None:
-        current = self.require_store()
+        current = self.execution.require_store()
         with current.queue.transaction(self._live):
             if not self._live() or not current.queue.valid(job):
                 return
-            replacement = self.media.failed(job.item, issue)
+            replacement = current.acceptance.failed(job.item, issue)
             if issue.kind == AdapterErrorKind.notice:
                 if current.queue.valid(job):
                     if issue.code == 'subtitles-unavailable':
@@ -781,7 +803,7 @@ class CollectionWorker:
             else:
                 current.collection_jobs.fail_media(job, issue)
                 if issue.kind == AdapterErrorKind.media_changed:
-                    owner = self.media.owner(job.item)
+                    owner = current.media.owner(job.item)
                     if owner:
                         current.queue.enqueue_fetch(owner)
             self._finish_collection(job, error)
@@ -791,38 +813,35 @@ class CollectionWorker:
             current = self.execution._store
             if not current or not self._live() or not current.queue.valid(job):
                 return
-            media = MediaService(
-                access=lambda: current.db.access_lock,
-                repository=lambda: current.media,
-                acceptance=lambda: current.acceptance,
-            )
-            owner = media.owner(job.item)
-            if owner is None:
+            media = current.media
+            with current.db.access_lock:
+                owner = media.owner(job.item)
+                if owner is None:
+                    with current.queue.transaction(self._live):
+                        current.jobs.finish(job)
+                    return
+                feed = current.media.item_feed(owner)
+                download = media.begin(job.item, str(job.id) + '-' + str(job.generation), current.queue.manual(job))
+                if download is None:
+                    with current.queue.transaction(self._live):
+                        current.jobs.finish(job)
+                    return
+                diagnostic_materials.set((owner,))
+                diagnostic_source.set('Сбор · ' + feed + ' · download_media')
+                capture_scope.set(secrets.token_hex(16))
                 with current.queue.transaction(self._live):
-                    current.jobs.finish(job)
-                return
-            feed = self.service.feed(owner)
-            download = media.begin(job.item, str(job.id) + '-' + str(job.generation), current.queue.manual(job))
-            if download is None:
-                with current.queue.transaction(self._live):
-                    current.jobs.finish(job)
-                return
-            diagnostic_materials.set((owner,))
-            diagnostic_source.set('Сбор · ' + feed + ' · download_media')
-            capture_scope.set(secrets.token_hex(16))
-            with current.queue.transaction(self._live):
-                saved = current.collection_status.start(job, feed)
-            self.jobs._collection_active[job.id] = _CollectionAttempt(job, feed, self._clock(), capture, saved)
-            if self.jobs.metrics:
-                event('job_started', job_id=job.id, kind=job.kind)
-            caption_attempt = (
-                CaptionAttempt(self, current.queue, job) if download.media.key == 'youtube:subtitles' else None
-            )
-            adapter = (
-                self._collection.article_adapter()
-                if self.service.feedless(download.publication_id)
-                else self._collection.publication_adapter(feed, captions=caption_attempt)
-            )
+                    saved = current.collection_status.start(job, feed)
+                self.jobs._collection_active[job.id] = _CollectionAttempt(job, feed, self._clock(), capture, saved)
+                if self.jobs.metrics:
+                    event('job_started', job_id=job.id, kind=job.kind)
+                caption_attempt = (
+                    CaptionAttempt(self, current.queue, job) if download.media.key == 'youtube:subtitles' else None
+                )
+                adapter = (
+                    self._collection.article_adapter()
+                    if publication_links.feedless(current.db, download.publication_id)
+                    else self._collection.publication_adapter(feed, captions=caption_attempt)
+                )
         try:
             if adapter is None:
                 raise ValueError('Publication adapter unavailable')
@@ -842,14 +861,14 @@ class CollectionWorker:
                         if not media.current(job.item, download):
                             current.queue.replace_media_input(job)
                             return
-                        media.accept(job.item, download, actual, staged)
+                        current.acceptance.accept(job.item, download, actual, staged)
                         current.jobs.finish(job)
                         if staged[0] != job.item:
                             current.collection_jobs.retarget_completed_media(job, staged[0], download.publication_id)
                         if download.media.key == 'youtube:subtitles':
                             current.processing.reconcile_accepted_item(download.publication_id)
                         if caption_attempt and caption_attempt.attempted:
-                            self.service.caption_completed()
+                            current.youtube.completed()
                         self._finish_collection(job)
                     current.fault('after_media_commit')
         except CaptionsDeferred:
@@ -878,15 +897,16 @@ class CollectionWorker:
                     )
                     source_error = error.__cause__ if isinstance(error.__cause__, SourceError) else None
                     if caption_attempt and caption_attempt.blocked:
-                        issue = AdapterIssue(
-                            issue.code,
-                            issue.message,
-                            AdapterErrorKind.source_wait,
-                            download.publication,
-                            download.media.key,
-                            'youtube:captions',
-                            caption_retry_datetime(self.service.caption_ready()),
-                        )
+                        with current.db.access_lock:
+                            issue = AdapterIssue(
+                                issue.code,
+                                issue.message,
+                                AdapterErrorKind.source_wait,
+                                download.publication,
+                                download.media.key,
+                                'youtube:captions',
+                                caption_retry_datetime(current.youtube.ready_at()),
+                            )
                     if issue.kind != AdapterErrorKind.notice:
                         record_caught('runtime._execute_media')
                     self._media_failure(
@@ -902,7 +922,10 @@ class CollectionWorker:
 
     def initialize(self) -> None:
         if self.execution._store is not None and not self._started:
-            self._collection_interval = self.service.startup(self._source is not None, self._source_feed)
+            with self.execution._store.db.access_lock:
+                self._collection_interval = self.execution._store.collection.startup(
+                    self._source is not None, self._source_feed
+                )
             if self._source:
                 with self.execution._store.queue.transaction(lambda: not self.stopped):
                     self.execution._store.collection_jobs.enqueue_discovery(self._source_feed)
@@ -923,9 +946,12 @@ class CollectionWorker:
             self.initialize()
             now = self._clock()
             if now - self._last_media_cleanup >= 3600:
-                self.media.cleanup()
+                self.execution._store.media.cleanup()
                 for retired, key in self.execution._store.collection_jobs.retired_media_jobs():
-                    if retired.id not in self.jobs._collection_active and self.media.retired_file_cleaned(key):
+                    if (
+                        retired.id not in self.jobs._collection_active
+                        and self.execution._store.media.retired_file_cleaned(key)
+                    ):
                         with self.execution._store.queue.transaction(self._live):
                             self.execution._store.collection_jobs.finish_retired_media_cleanup(retired, key)
                 self._last_media_cleanup = now
@@ -975,14 +1001,17 @@ class CollectionWorker:
                     captions_only=lane == 'captions',
                     dependency_feeds=dependencies,
                 )
-                if not self.execution._store.jobs.has_due_job(now, **options):
-                    continue
-                with self.execution._store.queue.transaction(self._live):
-                    job = self.execution._store.jobs.next_job(now, **options)
-                if job:
-                    self.jobs._lane_jobs[lane] = job
-                    self.jobs._lane_feeds[lane] = job.item if job.kind == 'discover' else self.service.feed(job.item)
-                    self.jobs._lanes[lane] = asyncio.create_task(self._execute(job))
+                with self.execution._store.db.access_lock:
+                    if not self.execution._store.jobs.has_due_job(now, **options):
+                        continue
+                    with self.execution._store.queue.transaction(self._live):
+                        job = self.execution._store.jobs.next_job(now, **options)
+                    if job:
+                        self.jobs._lane_jobs[lane] = job
+                        self.jobs._lane_feeds[lane] = (
+                            job.item if job.kind == 'discover' else self.execution._store.media.item_feed(job.item)
+                        )
+                        self.jobs._lanes[lane] = asyncio.create_task(self._execute(job))
 
 
 def caption_retry_datetime(value: float) -> datetime | None:
@@ -998,7 +1027,10 @@ class CaptionAttempt:
 
     def __init__(self, worker: CollectionWorker, queue: JobRepository, job: Job) -> None:
         self.worker, self.queue, self.job = worker, queue, job
-        publication = worker.media.owner(job.item) if job.kind == 'download_media' else job.item
+        with queue.db.access_lock:
+            publication = (
+                worker.execution.retained_store().media.owner(job.item) if job.kind == 'download_media' else job.item
+            )
         assert publication is not None
         self.publication = publication
         self.attempted = False
@@ -1018,22 +1050,25 @@ class CaptionAttempt:
         async with worker.execution._actions:
             if not self.current():
                 raise asyncio.CancelledError
-            delay = worker.service.caption_ready() - worker._wall_clock()
-            active = worker._captions_active
-            if active is not None and active.network_finished and not active.current():
-                worker._captions_active = None
-            if delay > 0 or worker._captions_active:
-                with queue.transaction(worker._live):
-                    queue.defer_captions(job, worker._clock(), max(delay, 0.1), 'Ожидание допуска получения субтитров')
-                raise CaptionsDeferred
-            config = worker.service.caption_config()
+            with queue.db.access_lock:
+                delay = worker.execution.require_store().youtube.ready_at() - worker._wall_clock()
+                active = worker._captions_active
+                if active is not None and active.network_finished and not active.current():
+                    worker._captions_active = None
+                if delay > 0 or worker._captions_active:
+                    with queue.transaction(worker._live):
+                        queue.defer_captions(
+                            job, worker._clock(), max(delay, 0.1), 'Ожидание допуска получения субтитров'
+                        )
+                    raise CaptionsDeferred
+                config = worker.execution.require_store().youtube.config()
             client = (
                 LocalCaptions(proxy_url(config))
                 if isinstance(worker._youtube_captions, LocalCaptions)
                 else worker._youtube_captions
             )
             with queue.transaction(worker._live):
-                worker.service.caption_started(worker._wall_clock())
+                worker.execution.require_store().youtube.start(worker._wall_clock())
             self.attempted = True
             worker._captions_active = self
         try:
@@ -1046,7 +1081,7 @@ class CaptionAttempt:
                 if not self.current():
                     raise asyncio.CancelledError
                 with queue.transaction(worker._live):
-                    worker.service.caption_blocked(worker._wall_clock(), error.retry_after)
+                    worker.execution.require_store().youtube.blocked(worker._wall_clock(), error.retry_after)
                 self.blocked = True
             raise
         async with worker.execution._actions:

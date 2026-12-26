@@ -29,14 +29,16 @@ from oko.diagnostics import (
     diagnostic_source,
     record_caught,
 )
-from oko.domain.job import TELEGRAM_ONLY
 from oko.execution import ActionError
 from oko.host import Host
+from oko.observability import Metrics, RequestMetrics, event
 from oko.processing.codex import CodexClient
 from oko.reader import api_v3
+from oko.reader.docs import install_docs
 from oko.reader.generated.models import BrowserSessionRevoked, DiagnosticId, ErrorEnvelope
 from oko.reader.http_schemas import SchemaRoute
 from oko.reader.password_auth import PasswordAccess, access_response, install_login
+from oko.reader.static import install_frontend, validate_frontend
 
 
 def create_app(
@@ -66,8 +68,6 @@ def create_app(
     if source is not None and not source_feed:
         raise ValueError('Injected source requires a feed identity')
     if not api_only:
-        from oko.reader.static import validate_frontend
-
         validate_frontend()
     if persistent:
         with PasswordAccess(root, wall_clock).state() as access_state:
@@ -136,23 +136,7 @@ def create_app(
     runtime.diagnostics = journal
     metrics = None
     if metrics_token:
-        from oko.observability import Metrics, RequestMetrics, Snapshot
-
-        def sample() -> Snapshot:
-            current = runtime.execution.require_store()
-            with current.db.access_lock:
-                jobs = current.facts.work_summary(include_problems=True)
-                return Snapshot(
-                    current.subscriptions.work_enabled(),
-                    [
-                        (j.kind, j.status, j.count, j.error_code not in (None, 'youtube-admission', TELEGRAM_ONLY))
-                        for j in jobs
-                    ],
-                    False,
-                    False,
-                )
-
-        metrics = Metrics(sample)
+        metrics = Metrics(application.metrics_snapshot)
         runtime.jobs.metrics = metrics
 
     @asynccontextmanager
@@ -167,8 +151,6 @@ def create_app(
             else:
                 journal.add('asyncio', str(context.get('message', 'Ошибка фоновой задачи')), '')
             if metrics is not None:
-                from oko.observability import event
-
                 event('background_failed', level='error', error=error if isinstance(error, BaseException) else None)
             elif previous_handler:
                 previous_handler(loop, context)
@@ -414,9 +396,6 @@ def create_app(
         return BrowserSessionRevoked(revoked=True)
 
     if not api_only:
-        from oko.reader.docs import install_docs
-        from oko.reader.static import install_frontend
-
         install_docs(app)
         install_frontend(app)
 

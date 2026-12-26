@@ -1,5 +1,5 @@
 import pytest
-from oko.services.feed_refresh import FeedRefresh
+from oko.storage.processing.scheduling import refresh_feed
 from tests.support.storage import Store
 from oko.storage.transaction import transaction
 
@@ -20,12 +20,12 @@ def test_refresh_failed_fetch_clears_its_explicit_problem(tmp_path, postgres_url
         assert before['next_step'] == 'Повторите загрузку вручную.'
         with pytest.raises(ValueError, match='abort refresh'):
             with transaction(store.db):
-                FeedRefresh(store.media, store.subscriptions, store.jobs).refresh('feed')
+                refresh_feed(store.media, store.subscriptions, store.jobs, 'feed')
                 raise ValueError('abort refresh')
         assert store.db.execute('SELECT status FROM jobs WHERE id=%s', (job,)).fetchone()[0] == 'failed'
         assert store.problems.current(1) == [before]
         with transaction(store.db):
-            FeedRefresh(store.media, store.subscriptions, store.jobs).refresh('feed')
+            refresh_feed(store.media, store.subscriptions, store.jobs, 'feed')
         assert store.problems.current(1) == []
         current = store.db.execute(
             'SELECT status,reason_code,reason_message,problem_since FROM jobs WHERE id=%s', (job,)

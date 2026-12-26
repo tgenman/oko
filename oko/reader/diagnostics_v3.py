@@ -1,6 +1,5 @@
-from oko.execution import read_locked
-
 """Masked diagnostics, including explicit acknowledgement of forgotten content."""
+
 from fastapi import APIRouter, Depends, FastAPI
 
 from oko.application.reader import ReaderApplication
@@ -17,12 +16,12 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
     router = APIRouter(route_class=SchemaRoute, dependencies=[Depends(no_query)])
 
     @router.get('/api/v3/diagnostics', response_model=wire.DiagnosticJournal)
-    @read_locked(runtime.execution)
     async def entries() -> wire.DiagnosticJournal:
-        return wire.DiagnosticJournal(
-            groups=[diagnostic(facts.DiagnosticEntry.model_validate(entry)) for entry in journal.entries()],
-            persistence_error=journal.persistence_error or None,
-        )
+        with runtime.execution.read_access():
+            return wire.DiagnosticJournal(
+                groups=[diagnostic(facts.DiagnosticEntry.model_validate(entry)) for entry in journal.entries()],
+                persistence_error=journal.persistence_error or None,
+            )
 
     @router.delete('/api/v3/diagnostics', response_model=wire.DiagnosticClearResult)
     async def clear() -> wire.DiagnosticClearResult:
@@ -35,8 +34,9 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
     @router.post('/api/v3/diagnostics', response_model=wire.DiagnosticReceipt)
     async def report(body: wire.ClientDiagnosticEvent) -> wire.DiagnosticReceipt:
         value = BrowserError.model_validate(body.model_dump(mode='json', exclude_unset=True))
-        if any(runtime.material_missing(identity) for identity in value.material_ids):
-            return wire.DiagnosticReceipt(wire.DiagnosticIgnored(state='ignored', reason='material_missing'))
+        with runtime.execution.read_access():
+            if runtime.has_storage and any(runtime.facts.missing_material(identity) for identity in value.material_ids):
+                return wire.DiagnosticReceipt(wire.DiagnosticIgnored(state='ignored', reason='material_missing'))
         group = journal.add(
             value.source,
             value.message,

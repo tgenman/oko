@@ -95,4 +95,4 @@ def tracing(client, app):
         if queries is not None:
             queries.append(query)
 
-    client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(record))
+    client.portal.call(lambda: setattr(app.state.host.require_store().db, 'trace', record))

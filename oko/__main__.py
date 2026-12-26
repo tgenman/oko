@@ -13,6 +13,11 @@ from urllib.parse import urlsplit
 import webbrowser
 
 import uvicorn
+from oko.reader.control import status as control_status
+from oko.storage.credentials import private_database_url
+from oko.observability import private_metrics_token
+from oko.storage.readiness import wait_database
+from oko.processing.codex_bridge.client import RemoteCodex
 from oko.reader.app import create_app
 from oko.collection.adapters import FeedAdapter
 
@@ -23,7 +28,6 @@ def existing(root: Path, browser: bool, *, api_only: bool = False, persistent: b
     for _ in range(100):
         try:
             data = json.loads((root / 'runtime.json').read_text())
-            from oko.reader.control import status as control_status
 
             status = control_status(data, timeout=0.2)
             if status:
@@ -95,14 +99,10 @@ def run(*, fault: Callable[[str], None] = lambda _: None, source: FeedAdapter | 
         parser.error('--persistent and --api-only are separate profiles')
     if not all(math.isfinite(value) and value > 0 for value in (args.lease, args.grace)):
         parser.error('Таймауты должны быть положительными')
-    from oko.storage.credentials import private_database_url
-    from oko.observability import private_metrics_token
 
     metrics_token = private_metrics_token(args.metrics_token_file) if args.metrics_token_file else None
     database_url = private_database_url(args.database_url_file) if args.database_url_file else None
     if database_url is not None:
-        from oko.storage.readiness import wait_database
-
         wait_database(database_url)
     root = args.data.resolve()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -115,8 +115,6 @@ def run(*, fault: Callable[[str], None] = lambda _: None, source: FeedAdapter | 
             return
         codex_client = None
         if codex_url:
-            from oko.processing.codex_bridge.client import RemoteCodex
-
             codex_client = RemoteCodex(
                 codex_url, args.codex_token_file.read_text().strip(), socket_path=args.codex_socket
             )

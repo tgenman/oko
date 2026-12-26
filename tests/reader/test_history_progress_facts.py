@@ -99,10 +99,10 @@ def test_source_configuration_and_manual_refresh_skip_progress_and_wide_publicat
             store.subscriptions.history.pause(feed, True)
             before = store.subscriptions.history.status(feed)
             sql = []
-            store.db.set_trace_callback(sql.append)
+            store.db.trace = sql.append
             store.subscriptions.resume_history(feed)
             snapshot = service.configuration()
-            store.db.set_trace_callback(None)
+            store.db.trace = None
             settings = next(setting for setting in snapshot.settings if setting.feed == feed).initial_history
             assert settings['run'] == before['run']
             assert settings['count'] == before['count']

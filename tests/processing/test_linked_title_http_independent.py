@@ -46,7 +46,6 @@ def test_http_does_not_publish_late_summary_after_linked_title_roundtrip(tmp_pat
 
             def change():
                 store = app.state.host.require_store()
-                service = store.collection
                 old = stored_publication(store, 'linked')
                 assert old is not None
                 content = store.db.execute("SELECT content FROM publications WHERE id='linked'").fetchone()[0]
@@ -59,7 +58,7 @@ def test_http_does_not_publish_late_summary_after_linked_title_roundtrip(tmp_pat
                             stored_publication(store, 'linked'), Material(title, text)
                         )
                         job_for_collection = running_collection_job(store, 'fetch', 'linked')
-                        _, effects = service.collected_content('linked', material)
+                        _, effects = store.collected_publication.accept_content('linked', material)
                         apply_simulated_collection(store, effects, job=job_for_collection)
 
             client.portal.call(change)

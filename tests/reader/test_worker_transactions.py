@@ -6,7 +6,6 @@ import json
 import httpx
 import pytest
 
-from oko.application.collection_effects import CollectionApplication
 from oko.domain.job import Job
 from oko.storage.transaction import TransactionAborted, transaction
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
@@ -84,7 +83,7 @@ def test_new_input_rejects_old_success_and_old_error_without_harming_replacement
         source = StructuredSource(None)
         with store.queue.transaction(execution._live):
             job_for_collection = running_collection_job(store, 'fetch', item)
-            _, effects = execution.require_store().collection.collected_content(
+            _, effects = execution.require_store().collected_publication.accept_content(
                 item, source.describe(store.publication(item), Material('Title', 'New input'))
             )
             apply_simulated_collection(store, effects, job=job_for_collection)
@@ -574,9 +573,7 @@ def test_collection_diagnostics_are_scoped_to_owning_transaction(tmp_path):
         with pytest.raises(TransactionAborted):
             with transaction(store.db):
                 with pytest.raises(RuntimeError, match='no capture'):
-                    CollectionApplication(store.jobs, store.processing).apply(
-                        effects, job=Job(0, 'discover', 'fixture', 0)
-                    )
+                    store.jobs.apply_collection(effects, job=Job(0, 'discover', 'fixture', 0))
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/new'").fetchone()
             is None
@@ -611,9 +608,7 @@ def test_collection_capture_does_not_outlive_failed_transaction_callback(tmp_pat
         with pytest.raises(TransactionAborted):
             with transaction(store.db):
                 with pytest.raises(RuntimeError, match='no capture'):
-                    CollectionApplication(store.jobs, store.processing).apply(
-                        effects, job=Job(0, 'discover', 'fixture', 0)
-                    )
+                    store.jobs.apply_collection(effects, job=Job(0, 'discover', 'fixture', 0))
     finally:
         store.db.close()
 
@@ -661,7 +656,7 @@ def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path):
                 )
                 fail[0] = True
                 try:
-                    CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+                    store.jobs.apply_collection(effects, job=job)
                 except RuntimeError as error:
                     assert str(error) == 'synthetic effects failure'
         assert (
@@ -693,9 +688,9 @@ def test_retrying_caught_effect_failure_cannot_commit_partial_transaction(tmp_pa
                 )
                 fail[0] = True
                 with pytest.raises(RuntimeError, match='synthetic effects failure'):
-                    CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+                    store.jobs.apply_collection(effects, job=job)
                 fail[0] = False
-                CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+                store.jobs.apply_collection(effects, job=job)
                 store.jobs.finish(job)
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/retried'").fetchone()
@@ -763,7 +758,7 @@ def test_collection_requires_original_job_outcome_before_commit(tmp_path, ending
                 effects = store.discovery.accept(
                     [publication_packet(publication('https://example.test/job-outcome', 100))], 'changed', 'fixture'
                 )
-                CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+                store.jobs.apply_collection(effects, job=job)
                 if ending == 'rejected':
                     with pytest.raises(JobRejected):
                         store.jobs.finish(replace(job, generation=job.generation + 1))
@@ -821,7 +816,7 @@ def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, 
                     [publication_packet(publication('https://example.test/wrong-job', 100))], 'changed', 'fixture'
                 )
                 with pytest.raises(JobRejected, match='does not own this result'):
-                    CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+                    store.jobs.apply_collection(effects, job=job)
                 store.jobs.finish(job)
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/wrong-job'").fetchone()
@@ -848,8 +843,8 @@ def test_retry_after_wrong_collection_job_cannot_commit(tmp_path):
                     'fixture',
                 )
                 with pytest.raises(JobRejected):
-                    CollectionApplication(store.jobs, store.processing).apply(effects, job=wrong)
-                CollectionApplication(store.jobs, store.processing).apply(effects, job=correct)
+                    store.jobs.apply_collection(effects, job=wrong)
+                store.jobs.apply_collection(effects, job=correct)
                 store.jobs.finish(correct)
         assert (
             store.db.execute(
@@ -879,7 +874,7 @@ def test_collection_result_cannot_move_to_new_job_generation(tmp_path):
                 store.db.execute('UPDATE jobs SET generation=generation+1 WHERE id=%s', (job.id,))
                 replacement = replace(job, generation=job.generation + 1)
                 with pytest.raises(JobRejected):
-                    CollectionApplication(store.jobs, store.processing).apply(effects, job=replacement)
+                    store.jobs.apply_collection(effects, job=replacement)
                 store.jobs.finish(replacement)
         assert (
             store.db.execute(
@@ -905,7 +900,7 @@ def test_retry_after_rejected_collection_finish_cannot_commit(tmp_path):
                 effects = store.discovery.accept(
                     [publication_packet(publication('https://example.test/stale-finish', 100))], 'changed', 'fixture'
                 )
-                CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+                store.jobs.apply_collection(effects, job=job)
                 with pytest.raises(JobRejected):
                     store.jobs.finish(replace(job, generation=job.generation + 1))
                 store.jobs.finish(job)
@@ -951,7 +946,7 @@ def test_collection_result_and_retry_outcome_commit_together(tmp_path):
             effects = store.discovery.accept(
                 [publication_packet(publication('https://example.test/retry', 100))], 'retry-cursor', 'fixture'
             )
-            CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+            store.jobs.apply_collection(effects, job=job)
             retry_job(store, job, store.clock(), 'temporary failure', code='source-temporary')
         assert store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/retry'").fetchone()
         assert store.db.execute("SELECT cursor FROM feeds WHERE id='fixture'").fetchone()[0] == 'retry-cursor'

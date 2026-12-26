@@ -2,7 +2,6 @@
 
 from typing import Any
 
-from oko.application.collection_effects import CollectionApplication
 from oko.collection.adapters import AdapterErrorKind, AdapterIssue, PublicationContent
 from oko.domain.job import Job
 from oko.storage.transaction import transaction
@@ -25,7 +24,7 @@ def discovered(
             return
         jobs.queue.begin_collection(job)
         effects = store.discovery.accept(publications, cursor, feed, namespace, **options)
-        CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+        store.jobs.apply_collection(effects, job=job)
         jobs.finish(job)
 
 
@@ -36,7 +35,7 @@ def save(store: Store, job: Job, material: PublicationContent) -> None:
             return
         jobs.queue.begin_collection(job)
         error, effects = store.collected_publication.accept_content(job.item, material)
-        CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+        store.jobs.apply_collection(effects, job=job)
         if error:
             retry_job(
                 store,
@@ -70,5 +69,5 @@ def running_collection_job(store: Store, kind: str, target: str, *, bind: bool =
 
 
 def apply_simulated_collection(store: Store, effects: Any, *, job: Job) -> None:
-    CollectionApplication(store.jobs, store.processing).apply(effects, job=job)
+    store.jobs.apply_collection(effects, job=job)
     store.jobs.finish(job)

@@ -34,7 +34,7 @@
 | Перезапуск и пропуски | Сохранённые версии и `storage_id`; обычный restart их не сбрасывает; restore меняет линию данных |
 | Совместимость | Новые операции добавлены к API v3; прежние ответы сохранены |
 
-Проверенные точки кода: `oko/storage/reader_versions.py`,
+Проверенные точки кода: `oko/storage/library/reader_versions.py`,
 `oko/reader/versions_v3.py`, `frontend/src/reading/resources.ts`,
 `frontend/src/reading/coordination.ts`, `frontend/src/reading/opened.tsx`
 и `frontend/src/reader-session.ts`.

@@ -56,7 +56,7 @@ class PostgresConnection:
             self._db.close()
             raise
         self.access_lock = RLock()
-        self._trace: Callable[[str], None] | None = None
+        self.trace: Callable[[str], None] | None = None
         self.transaction_depth = 0
         self.transaction_context: TransactionContext | None = None
         self._read_only = False
@@ -94,28 +94,24 @@ class PostgresConnection:
 
         if not self.in_transaction or self._read_only or _command(sql) != 'SELECT':
             raise RuntimeError('Row cursor requires a write transaction and SELECT')
-        if self._trace:
-            self._trace(sql)
+        if self.trace:
+            self.trace(sql)
         with self._db.cursor(name='rows_' + uuid4().hex) as cursor:
             cursor.execute(sql, parameters or None)
             while True:
-                if self._trace:
-                    self._trace('FETCH 100 FROM row cursor')
+                if self.trace:
+                    self.trace('FETCH 100 FROM row cursor')
                 batch = cursor.fetchmany(100)
                 if not batch:
                     break
                 yield batch
-            if self._trace:
-                self._trace('CLOSE row cursor')
-
-    def set_trace_callback(self, callback: Callable[[str], None] | None) -> None:
-        """Observe native statement text without expanding bound values."""
-        self._trace = callback
+            if self.trace:
+                self.trace('CLOSE row cursor')
 
     def begin(self) -> None:
         if not self.in_transaction:
-            if self._trace:
-                self._trace('BEGIN')
+            if self.trace:
+                self.trace('BEGIN')
             self._db.execute('BEGIN')
             self._db.execute(
                 "SELECT set_config('oko.clock',%s,false),set_config('oko.wall',%s,false)",
@@ -125,14 +121,14 @@ class PostgresConnection:
     def begin_read(self) -> None:
         if self.in_transaction:
             raise RuntimeError('Unowned transaction at read entry')
-        if self._trace:
-            self._trace('BEGIN READ ONLY')
+        if self.trace:
+            self.trace('BEGIN READ ONLY')
         self._db.execute('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
         self._read_only = True
 
     def finish_read(self, *, success: bool) -> None:
-        if self._trace:
-            self._trace('COMMIT' if success else 'ROLLBACK')
+        if self.trace:
+            self.trace('COMMIT' if success else 'ROLLBACK')
         try:
             if success:
                 self._db.commit()
@@ -152,8 +148,8 @@ class PostgresConnection:
             if isinstance(parameters, Mapping)
             else tuple(int(value) if isinstance(value, bool) else value for value in parameters)
         )
-        if self._trace:
-            self._trace(compiled)
+        if self.trace:
+            self.trace(compiled)
         return self._db.execute(compiled, bound or None)
 
     def executemany(self, query: str, parameters: Sequence[Sequence[Any]]) -> None:
@@ -161,8 +157,8 @@ class PostgresConnection:
         if _command(query) not in ('INSERT', 'UPDATE', 'DELETE'):
             raise ValueError('Batch execution requires a repository write')
         self.begin()
-        if self._trace:
-            self._trace(compiled)
+        if self.trace:
+            self.trace(compiled)
         with self._db.cursor() as cursor:
             cursor.executemany(
                 compiled,
@@ -192,8 +188,8 @@ class PostgresConnection:
         if self.transaction_depth:
             return
         try:
-            if self._trace and self.in_transaction:
-                self._trace('COMMIT')
+            if self.trace and self.in_transaction:
+                self.trace('COMMIT')
             self._db.commit()
         except BaseException:
             self.rollback()
@@ -208,8 +204,8 @@ class PostgresConnection:
             self.transaction_failed = True
             return
         try:
-            if self._trace and not self._db.closed and self.in_transaction:
-                self._trace('ROLLBACK')
+            if self.trace and not self._db.closed and self.in_transaction:
+                self.trace('ROLLBACK')
             self._db.rollback()
         except BaseException as error:
             # Discard an uncertain transaction before restoring cached values.

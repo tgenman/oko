@@ -9,7 +9,6 @@ from typing import Any
 from oko.domain.processing import Kind, ProcessingInput, ProcessingPreparation
 from oko.processing.config import loopback
 from oko.processing.contracts import FilterResult, Theses
-from oko.processing.execution import CodexSettings
 from oko.storage.database import Connection, expect_row
 from oko.storage.library import material_read, records
 from oko.storage.processing import processing_input as publication_input
@@ -19,6 +18,10 @@ from oko.storage.snapshot import reading_snapshot
 from oko.storage.work.job_repository import Transition
 
 
+class StaleInput(Exception):
+    """The attempted input no longer represents the publication."""
+
+
 @dataclass(eq=False)
 class ProcessingRepository:
     db: Connection
@@ -26,12 +29,16 @@ class ProcessingRepository:
     theses: SummaryResults
     wall_clock: Callable[[], float]
 
-    def candidates(self, kind: Kind, *, item: str) -> list[tuple[str, str | None]]:
+    @reading_snapshot()
+    def candidates(self, kind: Kind, *, item: str) -> list[tuple[str, str | None, bool, str]]:
         # Reconciliation is publication-owned; there is no stage queue to scan.
         query = "SELECT i.id FROM publications i WHERE i.id=%s AND i.platform IS NOT NULL AND i.feed_id IS NOT NULL AND i.content ? 'blocks'"
         parameters: tuple[str | int, ...] = (item,)
         rows = self.db.execute(query, parameters).fetchall()
-        return [(row[0], self.inputs.input_hash(row[0], kind)) for row in rows]
+        return [
+            (row[0], self.inputs.input_hash(row[0], kind), self.satisfied(row[0], kind), self.inputs.revision(row[0]))
+            for row in rows
+        ]
 
     def prepare(self, item: str, kind: Kind) -> ProcessingPreparation:
         row = self.db.execute('SELECT i.* FROM publications i WHERE i.id = %s', (item,)).fetchone()
@@ -78,6 +85,7 @@ class ProcessingRepository:
         )
         return ProcessingPreparation('no_input' if value.no_input else 'model', value)
 
+    @reading_snapshot()
     def current(self, value: ProcessingInput) -> bool:
         # The Job owner checks generation before acceptance; input_hash is scoped
         # to this stage so unrelated settings do not invalidate an active call.
@@ -91,9 +99,13 @@ class ProcessingRepository:
         except (LookupError, ValueError):
             return False
 
-    def apply(
+    def accept(
         self, value: ProcessingInput, result: FilterResult | Theses | None, origin: dict[str, Any] | None
     ) -> None:
+        if not self.current(value):
+            raise StaleInput
+        if result is not None:
+            result.validate_sources(value.request)
         if value.no_input:
             self.complete_empty(value.item, value.kind, value.input_hash)
         else:
@@ -109,12 +121,6 @@ class ProcessingRepository:
             else self.theses.read(item) is not None
         )
 
-    def codex_config(self) -> CodexSettings | None:
-        return self.inputs.subscriptions.codex_config()
-
-    def refresh(self, item: str) -> None:
-        self.status(item)
-
     def regenerate(self, item: str, kind: Kind) -> bool:
         row = self.db.execute('SELECT processing_metadata FROM publications WHERE id = %s', (item,)).fetchone()
         if row and json.loads(row[0]).get('filter' if kind == 'filter' else 'summary', {}).get('reason') == 'no_input':
@@ -123,12 +129,6 @@ class ProcessingRepository:
 
     def public_allowed(self, item: str) -> bool:
         return bool(self.inputs.live_settings(item)['public_ai'])
-
-    def feed(self, item: str) -> str:
-        return self.inputs.processing_feed(item)
-
-    def revision(self, item: str) -> str:
-        return self.inputs.revision(item)
 
     def accept_result(
         self,

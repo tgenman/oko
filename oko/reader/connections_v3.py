@@ -1,6 +1,5 @@
-from oko.execution import read_locked
-
 """Single-source connections and archive controls over the reader runtime."""
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -33,30 +32,30 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
     router = APIRouter(route_class=SchemaRoute, dependencies=[Depends(no_query)])
 
     @router.get('/api/v3/subscriptions', response_model=wire.SubscriptionCatalog)
-    @read_locked(runtime.execution)
     async def subscriptions() -> wire.SubscriptionCatalog:
-        saved = runtime.queries
-        return wire.SubscriptionCatalog(
-            folders=[wire.SubscriptionFolder.model_validate(v) for v in saved.folders()],
-            feeds=[
-                project.subscription(facts.SubscriptionFeed.model_validate(feed), binding)
-                for feed, binding in saved.feed_resources().values()
-            ],
-        )
+        with runtime.execution.read_access():
+            saved = runtime.facts
+            return wire.SubscriptionCatalog(
+                folders=[wire.SubscriptionFolder.model_validate(v) for v in saved.subscriptions.folders()],
+                feeds=[
+                    project.subscription(facts.SubscriptionFeed.model_validate(feed), binding)
+                    for feed, binding in saved.feed_resources().values()
+                ],
+            )
 
     @router.get('/api/v3/feeds/{feed}/avatar/{revision}')
-    @read_locked(runtime.execution)
     async def feed_avatar(feed: str, revision: str) -> Response:
-        current = runtime.queries
-        row = current.avatar(feed, revision)
-        if not row:
-            raise ApiError(
-                404,
-                wire.ErrorEnvelope(
-                    code='resource_not_found', message='Аватар недоступен', diagnostic_id=None, details=None
-                ),
-            )
-        return Response(row[0], media_type=row[1])
+        with runtime.execution.read_access():
+            current = runtime.facts
+            row = current.avatar(feed, revision)
+            if not row:
+                raise ApiError(
+                    404,
+                    wire.ErrorEnvelope(
+                        code='resource_not_found', message='Аватар недоступен', diagnostic_id=None, details=None
+                    ),
+                )
+            return Response(row[0], media_type=row[1])
 
     def folder_id(folder: str) -> wire.OpaqueId:
         from oko.reader.api_v3 import invalid
@@ -111,9 +110,9 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         return project.subscription(facts.SubscriptionFeed.model_validate(result))
 
     @router.get('/api/v3/youtube', response_model=wire.YouTubeState)
-    @read_locked(runtime.execution)
     async def youtube() -> wire.YouTubeState:
-        return project.youtube(facts.YouTube.model_validate(runtime.youtube_status()))
+        with runtime.execution.read_access():
+            return project.youtube(facts.YouTube.model_validate(runtime.youtube_status()))
 
     @router.patch('/api/v3/youtube', response_model=wire.YouTubeState)
     async def configure(body: wire.YouTubePatchRequest) -> wire.YouTubeState:
@@ -144,7 +143,8 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         except ActionError as error:
             if runtime.stopped or error.kind == 'unavailable' or error.code == 'runtime_disabled':
                 raise
-            saved = runtime.queries.feeds_with_history(identity)
+            with runtime.execution.read_access():
+                saved = runtime.subscriptions.feeds_with_history(identity)
             if not saved:
                 raise ApiError(
                     404,

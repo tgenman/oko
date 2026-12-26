@@ -1,15 +1,14 @@
 """Batched reader facts over the existing PostgreSQL/file storage."""
 
 import json
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
 from oko.diagnostics import redact
 from oko.domain.job import TELEGRAM_ONLY
 from oko.domain.reader import WorkSummary
-from oko.processing.config import ProcessorConfig
 from oko.storage.database import Connection, Row, expect_row
 from oko.storage.feeds.collection_status import timestamp
 from oko.storage.feeds.subscriptions import SubscriptionRepository
@@ -51,20 +50,12 @@ class ReaderFacts:
                     self.media.repair(owner['id'])
         return value
 
-    def processor_config(self) -> ProcessorConfig | None:
-        return self.subscriptions.processor_config()
-
     def item(self, identity: str) -> dict[str, Any] | None:
         row = material_read.item(self.db, identity)
         return dict(row) if row else None
 
-    @contextmanager
-    def inputs(self, identities: set[str], *, cards_only: bool = False) -> Iterator[None]:
-        with (
-            self.db.access_lock,
-            material_read.material_inputs(self.db, identities, cards_only=cards_only),
-        ):
-            yield
+    def inputs(self, identities: set[str], *, cards_only: bool = False) -> AbstractContextManager[None]:
+        return material_read.material_inputs(self.db, identities, cards_only=cards_only)
 
     def card_validators(self, identities: list[str]) -> dict[str, tuple[Any, ...]]:
         if not identities:

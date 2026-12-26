@@ -89,7 +89,8 @@ class ReadingComposition:
             count=visible,
         )
 
-    def _contents(self, owner: str, scope: str) -> FolderContents:
+    @reading_snapshot()
+    def contents(self, owner: str, scope: str) -> FolderContents:
         self.subscriptions.check_owner(scope, owner)
         condition = 'i.feed_id = %s' if scope == 'feed' else 'f.folder_id = %s'
         rows = list(
@@ -104,17 +105,6 @@ class ReadingComposition:
             tuple((row['id'], row['members']) for row in rows),
             tuple(row['id'] for row in rows if row['feed_id'] is not None),
         )
-
-    @reading_snapshot()
-    def folder_contents(self, folder: str) -> FolderContents:
-        return self._contents(folder, 'folder')
-
-    @reading_snapshot()
-    def feed_contents(self, feed: str) -> FolderContents:
-        return self._contents(feed, 'feed')
-
-    def members(self, identity: str) -> list[str]:
-        return [identity]
 
     def unviewed(self, identities: list[str]) -> set[str]:
         selected = sorted(set(identities))

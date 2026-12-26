@@ -14,7 +14,7 @@ from oko.storage.library.publication_document import stored_content
 from oko.storage.media_paths import existing_file
 from oko.storage.processing import processing_batch
 from oko.storage.processing.processing_state import ProcessingRepository
-from oko.storage.snapshot import reading_snapshot, saved_content
+from oko.storage.snapshot import saved_content
 from oko.storage.transaction import begin_write, lock_graph, require_transaction
 from oko.storage.work import transitions
 
@@ -88,7 +88,7 @@ class ProcessingState:
     def filter_changed(self, item: str) -> None:
         """Update the dependent stage in the same transaction as the filter Job."""
 
-        self._stage(item, 'theses')
+        self.reconcile('theses', self.results.candidates('theses', item=item))
         self.results.status(item)
 
     def pending(self) -> bool:
@@ -150,16 +150,8 @@ class ProcessingState:
         if row and row['viewed']:
             return
         for kind in ('filter', 'theses'):
-            self._stage(item, kind, preserve_cancelled=preserve_cancelled)
+            self.reconcile(kind, self.results.candidates(kind, item=item), preserve_cancelled=preserve_cancelled)
         self.results.status(item)
-
-    def _stage(self, item: str, kind: Kind, *, preserve_cancelled: bool = False) -> None:
-        with reading_snapshot():
-            candidates = [
-                (identity, signature, self.results.satisfied(identity, kind), self.results.revision(identity))
-                for identity, signature in self.results.candidates(kind, item=item)
-            ]
-        self.reconcile(kind, candidates, preserve_cancelled=preserve_cancelled)
 
     def reconcile(
         self, kind: Kind, candidates: list[tuple[str, str | None, bool, str]], *, preserve_cancelled: bool = False

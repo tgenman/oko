@@ -382,7 +382,7 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
             store.processing.sync()
             job = store.jobs.claim_processing('filter', store.clock())
             assert job is not None
-            prepared = worker.service.prepare(item, 'filter')
+            prepared = store.results.prepare(item, 'filter')
             assert prepared.input is not None
             store.queue.save_execution(
                 job,

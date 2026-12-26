@@ -2,35 +2,14 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from functools import wraps
-from typing import Any, ParamSpec, TypeVar
+from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
+from typing import Any, TypeVar
 
 from oko.diagnostics import Journal
 from oko.domain.errors import ActionError as ActionError
 from oko.storage.store import Store
 
 T = TypeVar('T')
-P = ParamSpec('P')
-
-
-def read_locked(execution: 'Execution') -> Callable[[Callable[P, Awaitable[T]]], Callable[P, Awaitable[T]]]:
-    """Protect a non-suspending HTTP projection with the connection's SQL lock."""
-
-    def decorate(call: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
-        @wraps(call)
-        async def read(*args: P.args, **kwargs: P.kwargs) -> T:
-            store = execution._store
-            if store is None:
-                return await call(*args, **kwargs)
-            # The decorated projection has no await. Lifecycle cleanup may be
-            # waiting with the action gate held, but no SQL transaction open.
-            with store.db.access_lock:
-                return await call(*args, **kwargs)
-
-        return read
-
-    return decorate
 
 
 class Execution:
@@ -52,6 +31,11 @@ class Execution:
 
     def _live(self) -> bool:
         return not self.stopped and self._error is None and self.enabled
+
+    def read_access(self) -> AbstractContextManager[Any]:
+        """One synchronous projection. Status can also be read before startup or after shutdown."""
+        store = self._store
+        return store.db.access_lock if store is not None else nullcontext()
 
     def require_store(self) -> Store:
         """Existing read interface; callers do not own its lifetime."""

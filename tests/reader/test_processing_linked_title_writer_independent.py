@@ -1,5 +1,4 @@
 from oko.storage.transaction import transaction
-from oko.workers.processing_service import processing_service
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.worker_library import worker_library
 
@@ -24,7 +23,7 @@ def test_linked_title_change_rollback_restores_running_parent(tmp_path):
             )
             store.processing.reconcile_accepted_item(item)
             job = store.jobs.claim_processing('filter', store.clock())
-            prepared = processing_service(execution).prepare(item, 'filter')
+            prepared = execution.require_store().results.prepare(item, 'filter')
             assert job and prepared.input
             store.jobs.save_input(job, prepared.input)
         with pytest.raises(RuntimeError, match='rollback'):
@@ -33,7 +32,7 @@ def test_linked_title_change_rollback_restores_running_parent(tmp_path):
                     store.publication('linked'), Material('New title', 'Useful text')
                 )
                 job_for_collection = running_collection_job(store, 'fetch', 'linked')
-                _, effects = execution.require_store().collection.collected_content('linked', material)
+                _, effects = execution.require_store().collected_publication.accept_content('linked', material)
                 apply_simulated_collection(store, effects, job=job_for_collection)
                 assert not store.queue.valid(job)
                 raise RuntimeError('rollback')
@@ -86,7 +85,7 @@ def test_linked_title_roundtrip_rejects_real_late_model_reply(tmp_path):
                         store.publication('linked'), Material(title, 'Useful text')
                     )
                     job_for_collection = running_collection_job(store, 'fetch', 'linked')
-                    _, effects = execution.require_store().collection.collected_content('linked', material)
+                    _, effects = execution.require_store().collected_publication.accept_content('linked', material)
                     apply_simulated_collection(store, effects, job=job_for_collection)
             assert old_job and not store.queue.valid(old_job)
             release.set()

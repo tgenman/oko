@@ -1,16 +1,19 @@
-import psycopg
+from oko.execution import Execution
 from tests.support.storage import Store
 
 
-def test_nan_next_at_never_launches_caption_network(tmp_path, postgres_url):
+def test_nan_next_at_never_launches_caption_network(tmp_path, postgres_url, monkeypatch):
     import asyncio
     from types import SimpleNamespace
-    from oko.storage.transaction import transaction
-    from oko.domain.job import Job
-    from oko.workers.collection import CaptionAttempt, CaptionsDeferred
+
     import pytest
 
+    from oko.domain.job import Job
+    from oko.storage.transaction import transaction
+    from oko.workers.collection import CaptionAttempt, CaptionsDeferred
+
     store = Store(tmp_path, lambda _: None, database_url=postgres_url, wall_clock=lambda: 100, clock=lambda: 10)
+    monkeypatch.setattr(store.media, 'owner', lambda _: 'p')
     calls = []
 
     class Client:
@@ -25,13 +28,11 @@ def test_nan_next_at_never_launches_caption_network(tmp_path, postgres_url):
             store.db.execute("UPDATE youtube_access SET next_at='NaN'::float8,blocked_until=0 WHERE id=1")
 
         async def run():
+            execution = Execution()
+            execution._store = store
             worker = SimpleNamespace(
-                media=SimpleNamespace(owner=lambda _: 'p'),
-                execution=SimpleNamespace(_store=store, _actions=asyncio.Lock()),
+                execution=execution,
                 _live=lambda: True,
-                service=SimpleNamespace(
-                    caption_ready=store.youtube.ready_at, caption_config=lambda: {}, caption_started=store.youtube.start
-                ),
                 _clock=lambda: 10,
                 _wall_clock=lambda: 100,
                 _captions_active=None,

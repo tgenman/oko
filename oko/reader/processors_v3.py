@@ -1,6 +1,5 @@
-from oko.execution import read_locked
-
 """Generated processor contracts backed by the existing ReaderApplication owners."""
+
 from fastapi import APIRouter, Depends, FastAPI
 from pydantic import ValidationError
 
@@ -20,9 +19,9 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
     from oko.reader.api_v3 import ApiError, invalid
 
     @router.get('/api/v3/processors/codex', response_model=wire.CodexProcessorState)
-    @read_locked(runtime.execution)
     async def state() -> wire.CodexProcessorState:
-        return project.codex(facts.CodexState.model_validate(runtime.codex_status()))
+        with runtime.execution.read_access():
+            return project.codex(facts.CodexState.model_validate(runtime.codex_status()))
 
     @router.get('/api/v3/processors/codex/models', response_model=wire.CodexModelCatalog)
     async def models() -> wire.CodexModelCatalog:
@@ -33,20 +32,22 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
     async def save(body: wire.CodexConfigurationRequest) -> wire.CodexProcessorState:
         value = CodexSettings.model_validate(body.model_dump())
         await runtime.configure_codex(value)
-        return project.codex(facts.CodexState.model_validate(runtime.codex_status()))
+        with runtime.execution.read_access():
+            return project.codex(facts.CodexState.model_validate(runtime.codex_status()))
 
     @router.post('/api/v3/processors/codex/check', response_model=wire.CodexAvailability)
     async def check() -> wire.CodexAvailability:
         await runtime.check_codex()
-        return project.codex(facts.CodexState.model_validate(runtime.codex_status())).availability
+        with runtime.execution.read_access():
+            return project.codex(facts.CodexState.model_validate(runtime.codex_status())).availability
 
     @router.get('/api/v3/processors/llamacpp', response_model=wire.LocalProcessorState)
-    @read_locked(runtime.execution)
     async def local_state() -> wire.LocalProcessorState:
-        config = runtime.queries.processor_config()
-        return wire.LocalProcessorState(
-            configuration=wire.LocalProcessorConfiguration.model_validate(config.model_dump()) if config else None
-        )
+        with runtime.execution.read_access():
+            config = runtime.subscriptions.processor_config()
+            return wire.LocalProcessorState(
+                configuration=wire.LocalProcessorConfiguration.model_validate(config.model_dump()) if config else None
+            )
 
     @router.put('/api/v3/processors/llamacpp', response_model=wire.LocalProcessorState)
     async def local_save(body: wire.LocalProcessorConfigurationRequest) -> wire.LocalProcessorState:

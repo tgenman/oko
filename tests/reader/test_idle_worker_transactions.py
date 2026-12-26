@@ -15,20 +15,20 @@ def test_idle_collection_and_processing_do_not_open_write_transactions(tmp_path)
             store.db.execute('DELETE FROM jobs')
         collection = collection_worker(tmp_path, store, StructuredSource(SyntheticSource()))
         collection._started = True
-        collection._source_revision = collection.service.source_revision()
+        collection._source_revision = store.subscriptions.source_revision()
         collection._collection_interval = 10**9
         collection._last_collection = collection._clock()
         collection._last_media_cleanup = collection._clock()
         store.processing.background = True
         processing = workers(execution, tasks)[0]
         queries = []
-        store.db.set_trace_callback(queries.append)
+        store.db.trace = queries.append
         asyncio.run(collection.tick())
         collection._sources.clear()
         asyncio.run(collection.tick())
         asyncio.run(processing.tick())
-        store.db.set_trace_callback(None)
+        store.db.trace = None
         assert not [query for query in queries if query.upper().startswith(('BEGIN', 'COMMIT'))], queries
     finally:
-        store.db.set_trace_callback(None)
+        store.db.trace = None
         store.db.close()
