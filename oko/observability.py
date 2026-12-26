@@ -97,7 +97,10 @@ class Metrics:
             'oko_jobs_current', 'Durable jobs by bounded kind/state', ('kind', 'state'), registry=self.registry
         )
         self.errors = Gauge(
-            'oko_work_problem_groups_current', 'Durable work groups with a problem', ('kind',), registry=self.registry
+            'oko_work_problem_groups_current',
+            'Work groups requiring owner attention',
+            ('kind',),
+            registry=self.registry,
         )
         self.codex = Gauge(
             'oko_codex_available', 'Cached processing availability; never probes on scrape', registry=self.registry

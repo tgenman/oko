@@ -9,7 +9,7 @@ from typing import Any, Literal
 from oko.collection.request_observation import Capture
 from oko.diagnostics import Journal
 from oko.domain.job import Job
-from oko.execution import Execution
+from oko.execution import Execution, _ExternalCheck
 from oko.observability import Metrics, event
 from oko.storage.processing.scheduling import refresh_feed
 from oko.storage.store import Store
@@ -134,11 +134,21 @@ class JobControl:
 
         task.add_done_callback(completed)
 
-    def refresh_feeds(self, identities: list[str]) -> None:
-        store = self.execution.require_store()
-        with store.queue.transaction(self.execution._live):
-            for identity in identities:
-                refresh_feed(store.media, store.subscriptions, store.jobs, identity)
+    async def refresh_feeds(self, identities: list[str], *, folder: str | None) -> None:
+        check = _ExternalCheck(self.execution)
+        # Keep folder refresh atomic. Bound the all-feeds command and let reads
+        # and power changes run between commits, even on a library without files.
+        size = max(1, len(identities)) if folder is not None else 4
+        for start in range(0, len(identities), size):
+            batch = identities[start : start + size]
+            async with check.accept(require_work=True) as store:
+                with store.db.access_lock:
+                    files = store.media.ready_files(batch)
+            missing = await asyncio.to_thread(store.media.missing_files, files)
+            async with check.accept(require_work=True) as store:
+                with store.queue.transaction(self.execution._live):
+                    for identity in store.subscriptions.refresh_targets(batch, folder):
+                        refresh_feed(store.subscriptions, store.jobs, identity, missing)
 
     def retry_processing(self, identity: str, kind: Literal['filter', 'theses']) -> bool:
         store = self.execution.require_store()

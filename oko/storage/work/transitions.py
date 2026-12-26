@@ -215,19 +215,38 @@ def enqueue_discovery(db: Database, feed: str, next_at: float, retry_at: float |
     )
 
 
-def refresh_discovery(db: Database, now: float, wall: float, feed: str) -> Cursor:
+def refresh_discovery(db: Database, feed: str, now: float, wall: float) -> Cursor:
     return execute(
         db,
-        "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'discover' AND item = %s AND status != 'running'",
-        (now, wall, feed),
+        """INSERT INTO jobs(kind,item,generation,queued_wall)
+           VALUES ('discover',%s,1,extract(epoch FROM clock_timestamp()))
+           ON CONFLICT(kind,item) DO UPDATE SET
+             queued_wall=CASE WHEN jobs.status='pending' THEN jobs.queued_wall ELSE excluded.queued_wall END,
+             status='pending',reason_code=NULL,reason_message=NULL,problem_since=NULL,
+             next=CASE WHEN jobs.reason_code LIKE '%%FloodWaitError' OR jobs.reason_code='youtube-admission'
+                       OR (jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s) THEN jobs.next ELSE 0 END,
+             retry_at=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.retry_at END,
+             generation=jobs.generation+1
+           WHERE jobs.status!='running'
+             AND NOT (jobs.status='pending' AND jobs.reason_message IS NULL AND jobs.next<=%s)""",
+        (feed, wall, wall, now),
     )
 
 
-def retry_fetch(db: Database, now: float, wall: float, item: str) -> Cursor:
+def retry_feed_fetches(db: Database, feed: str, wall: float) -> Cursor:
     return execute(
         db,
-        "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'fetch' AND item = %s",
-        (now, wall, item),
+        """UPDATE jobs j SET
+             queued_wall=CASE WHEN j.status='pending' THEN j.queued_wall ELSE extract(epoch FROM clock_timestamp()) END,
+             status='pending',reason_code=NULL,reason_message=NULL,problem_since=NULL,
+             next=CASE WHEN j.reason_code LIKE '%%FloodWaitError' OR j.reason_code='youtube-admission'
+                       OR (j.wait_scope IS NOT NULL AND j.retry_at>%s) THEN j.next ELSE 0 END,
+             retry_at=CASE WHEN j.wait_scope IS NOT NULL AND j.retry_at>%s THEN j.retry_at END,
+             generation=j.generation+1
+           FROM publications p WHERE p.feed_id=%s AND p.id=j.item AND j.kind='fetch'
+             AND j.status NOT IN ('running','unavailable')
+             AND (j.status!='done' OR j.reason_message IS NOT NULL OR j.reason_code IS NOT NULL)""",
+        (wall, wall, feed),
     )
 
 
@@ -338,7 +357,8 @@ def retry_download(db: Database, item: str, wall: float) -> Cursor:
                   retry_at=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.retry_at ELSE NULL END,
                   reason_code=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_code ELSE NULL END,
                   problem_since=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.problem_since ELSE NULL END,
-                  reason_message=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END""",
+                  reason_message=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END
+                RETURNING id,next,retry_at,wait_scope""",
         (
             item,
             *([wall] * 5),

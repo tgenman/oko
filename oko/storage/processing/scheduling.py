@@ -11,7 +11,6 @@ from oko.storage.feeds.candidates import candidate
 from oko.storage.feeds.collection_jobs import CollectionJobs
 from oko.storage.feeds.subscriptions import SubscriptionRepository
 from oko.storage.library import material_read, memberships, youtube_media
-from oko.storage.library.media import MediaFiles
 from oko.storage.processing.processing_coordination import ProcessingState
 from oko.storage.processing.processing_input import ProcessingInputs
 from oko.storage.snapshot import saved_content
@@ -85,32 +84,6 @@ class Scheduling:
         if changed and job.kind == 'filter':
             self.processing.filter_changed(job.item)
 
-    def refresh_discovery(self, feed: str) -> None:
-        require_transaction(self.db)
-        discovery = feed
-        active = self.db.execute(
-            "SELECT 1 FROM jobs WHERE kind = 'discover' AND item = %s AND ( status = 'running' OR ( status = 'pending' AND reason_message IS NULL AND next <= %s ) )",
-            (discovery, self.queue.clock()),
-        ).fetchone()
-        if not active:
-            self.collection_jobs.enqueue_discovery(feed)
-            transitions.refresh_discovery(self.db, self.queue.wall_clock(), self.queue.wall_clock(), discovery)
-
-    def retry_feed_fetches(self, feed: str) -> None:
-        require_transaction(self.db)
-        for row in self.db.execute(
-            "SELECT i.id,j.reason_message,j.reason_code,j.status FROM publications i JOIN jobs j ON j . item = i . id AND j . kind = 'fetch' WHERE i.feed_id = %s AND j . status != 'running'",
-            (feed,),
-        ).fetchall():
-            if (
-                row['status'] == 'unavailable'
-                or row['status'] == 'done'
-                and row['reason_message'] is None
-                and row['reason_code'] is None
-            ):
-                continue
-            transitions.retry_fetch(self.db, self.queue.wall_clock(), self.queue.wall_clock(), row['id'])
-
     def retry_feed_processing(self, feed: str) -> None:
         require_transaction(self.db)
         for kind in ('filter', 'theses'):
@@ -125,7 +98,7 @@ class Scheduling:
         if not memberships.exists(self.db, item):
             return False
         self.retry_linked(item)
-        self.retry_media(item, revalidate_ready=False)
+        self.retry_media(item)
         if self.db.execute(
             "SELECT 1 FROM publications WHERE id=%s AND status='pending_collection'", (item,)
         ).fetchone():
@@ -245,8 +218,8 @@ class Scheduling:
         for item in effects.media:
             self.collection_jobs.schedule_media(item)
 
-    def retry_media(self, item: str, *, revalidate_ready: bool = True) -> None:
-        if self.collection_jobs.retry_downloads(item, revalidate_ready=revalidate_ready):
+    def retry_media(self, item: str) -> None:
+        if self.collection_jobs.retry_downloads(item):
             self.processing.reconcile_accepted_item(item)
 
     def retry_linked(self, item: str) -> None:
@@ -256,7 +229,7 @@ class Scheduling:
         ).fetchall():
             if row['status'] == 'pending_collection':
                 self.queue.enqueue_fetch(row['id'])
-            self.retry_media(row['id'], revalidate_ready=False)
+            self.retry_media(row['id'])
 
     def invalidate_processing(self, feeds: set[str] | None = None) -> None:
         """Revoke stale active attempts using current facts and Job generations."""
@@ -318,10 +291,11 @@ class Scheduling:
             raise
 
 
-def refresh_feed(media: MediaFiles, subscriptions: SubscriptionRepository, jobs: Scheduling, feed: str) -> None:
-    for publication in media.publications_for_feed(feed):
-        jobs.retry_media(publication, revalidate_ready=False)
+def refresh_feed(subscriptions: SubscriptionRepository, jobs: Scheduling, feed: str, missing: list[str]) -> None:
+    # resume_history takes the graph lock before any job changes.
     subscriptions.resume_history(feed)
-    jobs.refresh_discovery(feed)
-    jobs.retry_feed_fetches(feed)
+    for item in sorted(jobs.collection_jobs.retry_feed_downloads(feed, missing)):
+        jobs.processing.reconcile_accepted_item(item)
+    transitions.refresh_discovery(jobs.db, feed, jobs.queue.clock(), jobs.queue.wall_clock())
+    transitions.retry_feed_fetches(jobs.db, feed, jobs.queue.wall_clock())
     jobs.retry_feed_processing(feed)

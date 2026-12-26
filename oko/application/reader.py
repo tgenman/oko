@@ -14,7 +14,6 @@ from oko.collection.sources import FeedRuntime
 from oko.collection.telegram.http import TelegramHTTP
 from oko.collection.telegram.web import preview
 from oko.diagnostics import diagnostic_source, record_caught
-from oko.domain.job import TELEGRAM_ONLY
 from oko.execution import ActionError, Execution, _ExternalCheck
 from oko.observability import Snapshot
 from oko.processing.codex import CodexClient, DisconnectedCodex
@@ -215,7 +214,8 @@ class ReaderApplication:
                 if folder is not None and not any(f['id'] == folder for f in self.subscriptions.folders()):
                     raise ActionError('missing', 'Папка недоступна')
                 selected = {f['id'] for f in self.subscriptions.feeds() if folder is None or f['folder_id'] == folder}
-            self.jobs.refresh_feeds([name for name in selected if feed is None or name == feed])
+            identities = [name for name in selected if feed is None or name == feed]
+        await self.jobs.refresh_feeds(identities, folder=folder)
 
     def _require_visible_material(self, item: str) -> None:
         row = self.facts.item(item)
@@ -655,10 +655,7 @@ class ReaderApplication:
             jobs = current.facts.work_summary(include_problems=True)
             return Snapshot(
                 current.subscriptions.work_enabled(),
-                [
-                    (j.kind, j.status, j.count, j.error_code not in (None, 'youtube-admission', TELEGRAM_ONLY))
-                    for j in jobs
-                ],
+                [(j.kind, j.status, j.count, j.requires_attention) for j in jobs],
                 False,
                 False,
             )

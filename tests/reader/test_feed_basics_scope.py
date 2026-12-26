@@ -62,35 +62,20 @@ def test_refresh_resumes_paused_history_and_continues_other_work(tmp_path):
 
         def refresh():
             store = app.state.host.require_store()
-            calls = []
-
-            class Media:
-                def publications_for_feed(self, feed):
-                    return [feed + '-publication']
-
-            class Jobs:
-                def retry_media(self, item, *, revalidate_ready=True):
-                    calls.append(('media', item, revalidate_ready))
-
-                def refresh_discovery(self, feed):
-                    calls.append(('discovery', feed))
-
-                def retry_feed_fetches(self, feed):
-                    calls.append(('fetch', feed))
-
-                def retry_feed_processing(self, feed):
-                    calls.append(('processing', feed))
-
             with transaction(store.db):
                 store.subscriptions.history.pause(feeds[0], True)
+                store.db.execute(
+                    "UPDATE jobs SET status='failed',reason_message='failed' WHERE kind IN ('fetch','discover')"
+                )
+                store.db.execute("""INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status)
+                    SELECT 'm'||id,id,'photo','','photo','unavailable' FROM publications""")
+                store.db.execute("""INSERT INTO jobs(kind,item,status,reason_code)
+                    SELECT 'download_media',id,'unavailable','media_unavailable' FROM media_files""")
                 for feed in feeds:
-                    refresh_feed(Media(), store.subscriptions, Jobs(), feed)
+                    refresh_feed(store.subscriptions, store.jobs, feed, [])
             assert not store.subscriptions.history.status(feeds[0])['paused']
-            return calls
+            for kind in ('discover', 'fetch', 'download_media'):
+                rows = store.db.execute('SELECT status,reason_message FROM jobs WHERE kind=%s', (kind,)).fetchall()
+                assert [tuple(row) for row in rows] == [('pending', None)] * len(feeds)
 
-        calls = client.portal.call(refresh)
-        for feed in feeds:
-            assert ('discovery', feed) in calls
-            assert ('media', feed + '-publication', False) in calls
-            assert ('fetch', feed) in calls
-            assert ('processing', feed) in calls
+        client.portal.call(refresh)
