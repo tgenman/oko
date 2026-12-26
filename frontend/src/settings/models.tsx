@@ -2,7 +2,6 @@ import * as sdk from '../api/generated/sdk.gen';
 import type {
   CodexConfigurationRequest as CodexSettings,
   CodexModelDescriptor as CodexModel,
-  LocalProcessorConfigurationRequest as ProcessorConfig,
 } from '../api/generated/types.gen';
 import {MenusOwner, message} from './owner';
 import {Page, Link, useOwner} from './editor';
@@ -11,14 +10,6 @@ const kinds = {filter: 'Filtering', theses: 'Publication Summary'};
 const entries = Object.entries(kinds) as [keyof CodexSettings, string][];
 class ModelState {
   operations = createOperations();
-  llama: ProcessorConfig = {endpoint: 'http://127.0.0.1:8080', model: '', local_execution: false};
-  savedLlama: ProcessorConfig | null = null;
-  llamaLoaded = false;
-  llamaDirty = false;
-  llamaRevision = 0;
-  llamaMessage = '';
-  llamaCheck = '';
-  llamaModels: string[] = [];
   config: CodexSettings | null = null;
   saved: CodexSettings | null = null;
   loaded = false;
@@ -37,37 +28,16 @@ class ModelState {
       this.catalogLoading = false;
       this.checking = false;
       this.choiceMessage = '';
-      this.llamaMessage = '';
-      this.llamaCheck = '';
       this.codexCheck = '';
       owner.changed();
-      if (['models', 'llamacpp', 'codex'].includes(page) && owner.active === 'settings' && !owner.stopped)
-        void this.open();
+      if (['models', 'codex'].includes(page) && owner.active === 'settings' && !owner.stopped) void this.open();
     });
   }
   changed() {
     this.owner.changed();
   }
   async open() {
-    await Promise.all([this.loadLlama(), this.loadCodex()]);
-  }
-  async loadLlama() {
-    if (this.llamaLoaded) return;
-    const action = this.operations.begin('llama-load', {abortable: true});
-    try {
-      const {data} = await sdk.processorConfig({client: this.owner.api.client, signal: action.signal});
-      action.commit(() => {
-        this.savedLlama = data.configuration;
-        if (data.configuration && !this.llamaDirty) this.llama = {...data.configuration};
-        this.llamaLoaded = true;
-        this.changed();
-      });
-    } catch (error) {
-      action.commit(() => {
-        this.llamaMessage = message(error);
-        this.changed();
-      });
-    }
+    await this.loadCodex();
   }
   async loadCodex() {
     if (!this.loaded) {
@@ -139,40 +109,6 @@ class ModelState {
     }
     return '';
   }
-  editLlama(patch: Partial<ProcessorConfig>) {
-    this.llama = {...this.llama, ...patch};
-    this.llamaDirty = true;
-    this.llamaRevision++;
-    this.changed();
-  }
-  async saveLlama() {
-    const action = this.operations.begin('llama-save'),
-      revision = this.llamaRevision,
-      body = {...this.llama};
-    try {
-      await sdk.processorSave({client: this.owner.api.client, body});
-      this.savedLlama = body;
-      action.commit(() => {
-        this.llamaMessage =
-          revision === this.llamaRevision
-            ? 'Connection saved. Select llama.cpp and enable summaries for Oko, a folder or a feed.'
-            : 'Connection saved. Your new input has not been saved yet.';
-        this.changed();
-      });
-    } catch (error) {
-      action.commit(() => {
-        this.llamaMessage = message(error);
-        this.changed();
-      });
-    }
-  }
-  async discardLlama() {
-    this.llamaRevision++;
-    this.llamaDirty = false;
-    this.llamaMessage = '';
-    this.llama = this.savedLlama ? {...this.savedLlama} : {endpoint: '', model: '', local_execution: false};
-    this.changed();
-  }
   async save() {
     if (!this.owner.workAllowed) return;
     if (this.error() || this.saving || !this.config) return;
@@ -208,25 +144,6 @@ class ModelState {
     this.choiceMessage = '';
     this.changed();
     if (!this.config) await this.catalog();
-  }
-  async checkLlama() {
-    if (!this.owner.workAllowed) return;
-    const action = this.operations.begin('llama-check');
-    this.llamaCheck = 'Checking…';
-    this.changed();
-    try {
-      const {data} = await sdk.processorCheck({client: this.owner.api.client});
-      action.commit(() => {
-        this.llamaCheck = (data.locality === 'local' ? 'Local Model' : 'Remote Processing') + ' · ' + data.model;
-        this.llamaModels = data.models;
-        this.changed();
-      });
-    } catch (error) {
-      action.commit(() => {
-        this.llamaCheck = message(error);
-        this.changed();
-      });
-    }
   }
   async checkCodex() {
     if (!this.owner.workAllowed) return;
@@ -280,74 +197,14 @@ export function Models({owner}: {owner: MenusOwner}) {
     <>
       <Page owner={owner} name="models" title="Models">
         <div className="settings-group">
-          <Link owner={owner} title="llama.cpp" page="llamacpp" value="Custom Model" color="gray" symbol="▣" />
-          <Link owner={owner} title="Codex" page="codex" value="CLI Sign-In" color="gray" symbol="✦" />
-        </div>
-        <p>Configure the model connection and processor selection separately.</p>
-      </Page>
-      <Page owner={owner} name="llamacpp" title="llama.cpp">
-        <div className="settings-group setting-row">
-          <label htmlFor="llamacpp-endpoint">Server Address</label>
-          <input
-            id="llamacpp-endpoint"
-            inputMode="url"
-            value={state.llama.endpoint}
-            onChange={(event) => state.editLlama({endpoint: event.target.value, local_execution: false})}
-          />
-          <label htmlFor="llamacpp-model">Model</label>
-          <input
-            id="llamacpp-model"
-            list="llamacpp-models"
-            placeholder="Model ID or alias"
-            value={state.llama.model}
-            onChange={(event) => state.editLlama({model: event.target.value, local_execution: false})}
-          />
-          <datalist id="llamacpp-models">
-            {state.llamaModels.map((model) => (
-              <option key={model} value={model} />
-            ))}
-          </datalist>
-          <label>
-            On This Computer{' '}
-            <input
-              id="llamacpp-local"
-              type="checkbox"
-              role="switch"
-              checked={!!state.llama.local_execution}
-              onChange={(event) => state.editLlama({local_execution: event.target.checked})}
-            />
-          </label>
-          <p>
-            The server runs the model on this computer without a proxy or remote RPC. Confirm this mode again when
-            changing the address or model.
-          </p>
-          <button className="settings-action" id="llamacpp-save" onClick={() => void state.saveLlama()}>
-            Save Connection
-          </button>
-          <button id="llamacpp-discard" onClick={() => void state.discardLlama()}>
-            Discard Change
-          </button>
-          <p id="llamacpp-status" role="status">
-            {state.llamaMessage}
-          </p>
-        </div>
-        <div className="settings-group setting-row">
-          <button
-            className="settings-action"
-            id="llamacpp-check"
-            disabled={!owner.workAllowed}
-            onClick={() => void state.checkLlama()}
-          >
-            Check Availability and Mode
-          </button>
-          <p>This checks the saved connection. Entered values are not saved by the check.</p>
-          <p id="llamacpp-check-status" role="status">
-            {state.llamaCheck}
-          </p>
+          <Link owner={owner} title="Codex" page="codex" value="Filter and Summaries" color="gray" symbol="✦" />
         </div>
       </Page>
       <Page owner={owner} name="codex" title="Codex">
-        <p>Uses the existing CLI sign-in. Public AI permission is required before processing.</p>
+        <p>
+          Codex uses the owner’s subscription. Enable public AI processing for each feed you want to filter or
+          summarize.
+        </p>
         <div id="codex-choices">
           {entries.map(([kind, title]) => {
             const choice = state.config?.[kind] || {model: '', reasoning_effort: '', fast: false},
@@ -458,9 +315,8 @@ export function Models({owner}: {owner: MenusOwner}) {
           </p>
         </div>
         <p>
-          Each run is isolated by an external sandbox on macOS. Only the verified CLI build is supported; other versions
-          remain unavailable until verified. Text is passed through memory and temporary files are removed after the
-          task.
+          The Linux helper runs Codex in an isolated workspace. It checks the CLI version, sign-in and usage limits
+          before sending text.
         </p>
       </Page>
     </>

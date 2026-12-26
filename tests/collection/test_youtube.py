@@ -1,16 +1,15 @@
+from tests.support.codex import allow_codex, configure_codex
 from tests.support.publications import captions_state, subtitle_text, loading, reasons
 from tests.support.cards import read_all_cards
 from tests.support.presence import presence
-from tests.support.reader import wait_for
 from oko.collection.youtube.source import LocalCaptions
 from tests.support.youtube import VIDEO, PNG, subscribe, feed_xml
-import json
 import time
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from tests.support.app import create_app
-from tests.support.models import model_transport
+from tests.support.models import summary_model
 
 HEADERS = {'Authorization': 'Bearer test'}
 # Valid synthetic thumbnail, not a downloaded video frame.
@@ -170,7 +169,7 @@ def test_normal_feed_waits_for_mode_and_missing_captions_never_reach_ai(tmp_path
             rss_enabled=True,
             rss_transport=transport([]),
             youtube_captions=captions,
-            ai_transport=model_transport(ai),
+            codex_client=summary_model(ai),
             wall_clock=lambda: wall[0],
             clock=lambda: tick[0],
             lease=600,
@@ -194,11 +193,8 @@ def test_normal_feed_waits_for_mode_and_missing_captions_never_reach_ai(tmp_path
                 (material['id'],),
             ).fetchone()
         assert state == ('pending_download', None)
-        client.patch('/api/v3/settings/feed/' + feed, json={'theses': True, 'processor': 'llamacpp'})
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-        )
+        client.patch('/api/v3/settings/feed/' + feed, json={'theses': True})
+        allow_codex(client, feed)
         material = wait(
             client, lambda m: captions_state(m) == 'unavailable' and m['summarized_content'].get('points') is not None
         )
@@ -280,14 +276,11 @@ def test_high_imported_youtube_keeps_captions_theses_and_media_after_viewing(tmp
         rss_enabled=True,
         rss_transport=transport(downloads),
         youtube_captions=captions,
-        ai_transport=model_transport(ai),
+        codex_client=summary_model(ai),
     )
     with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-        )
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'prompt_theses': 'Сохрани границы.'})
+        client.patch('/api/v3/settings/oko/global', json={'prompt_theses': 'Сохрани границы.'})
+        configure_codex(client)
         feed = subscribe(client)
         client.patch('/api/v3/feeds/' + feed, json={'importance': 'high'})
         presence(client, 'reader')
@@ -296,8 +289,8 @@ def test_high_imported_youtube_keeps_captions_theses_and_media_after_viewing(tmp
         assert material['source_url'] == f'https://www.youtube.com/watch?v={VIDEO}'
         assert captions.calls == [VIDEO]
 
-        chat = next(r for r in ai if r.url.path == '/v1/chat/completions')
-        assert 'Сохрани границы.' in json.loads(chat.content)['messages'][0]['content']
+        chat = ai[0]
+        assert 'Сохрани границы.' in chat['prompt']
         image = next(
             media['url']
             for media in [media for media in material['media'] if media['url'] is not None]

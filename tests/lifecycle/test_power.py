@@ -59,7 +59,6 @@ def test_disabled_oko_rejects_every_external_command_but_keeps_local_settings(tm
             ('GET', '/api/v3/processors/codex/models', None),
             ('PUT', '/api/v3/processors/codex', config),
             ('POST', '/api/v3/processors/codex/check', None),
-            ('POST', '/api/v3/processors/llamacpp/check', None),
             (
                 'POST',
                 '/api/v3/telegram/connect',
@@ -72,13 +71,6 @@ def test_disabled_oko_rejects_every_external_command_but_keeps_local_settings(tm
             assert response.status_code == 409, (path, response.text)
             assert response.json()['code'] == 'runtime_disabled', (path, response.text)
         assert client.patch('/api/v3/settings/oko/global', json={'theses': True}).status_code == 200
-        assert (
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://127.0.0.1:8080', 'model': 'fixture', 'local_execution': True},
-            ).status_code
-            == 200
-        )
 
 
 def test_power_rejects_late_download_and_resumes_interrupted_material(tmp_path):

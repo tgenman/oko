@@ -17,14 +17,12 @@ export const fields = {
   filter_enabled: ['Enable Filtering', 'boolean'],
   prompt_theses: ['Summary Prompt', 'text'],
   prompt_filters: ['Filtering Rules', 'text'],
-  processor: ['Processor', 'processor'],
 } as const;
 type FieldName = keyof typeof fields;
 const groups: [string, string, Exclude<FieldName, 'feed_refresh_minutes' | 'telegram_http_rps'>[], string, string][] = [
   ['reading', 'Reading', ['theses'], 'green', '▥'],
   ['filters', 'Filtering', ['filter_enabled', 'prompt_filters'], '', '▽'],
   ['prompts', 'Prompts', ['prompt_theses'], 'purple', '☷'],
-  ['processor', 'Processor', ['processor'], '', '▣'],
 ];
 export function Page({
   owner,
@@ -90,7 +88,6 @@ export function Link({
 }
 function fieldValue(field: FieldName, value: unknown) {
   if (fields[field][1] === 'boolean') return value ? 'Enabled' : 'Disabled';
-  if (field === 'processor') return value === 'codex' ? 'Codex' : value === 'llamacpp' ? 'llama.cpp' : String(value);
   if (fields[field][1] === 'text') return value ? 'Configured' : 'Not Set';
   return String(value);
 }
@@ -138,7 +135,6 @@ function Field({
     else if (field === 'filter_enabled') body = {filter_enabled: raw === 'true'};
     else if (field === 'prompt_filters') body = {prompt_filters: raw};
     else if (field === 'prompt_theses') body = {prompt_theses: raw};
-    else if (raw === 'codex' || raw === 'llamacpp' || /^llamacpp:.+/.test(raw)) body = {processor: raw};
     else return;
     void owner.update(field, body, raw);
   };
@@ -175,14 +171,6 @@ function Field({
         checked={raw === 'true'}
         onChange={(event) => changed(String(event.target.checked))}
       />
-    ) : type === 'processor' ? (
-      <select id={id} value={raw} onChange={(event) => changed(event.target.value)}>
-        <option value="codex">Codex</option>
-        <option value="llamacpp">llama.cpp</option>
-        {!['codex', 'llamacpp'].includes(String(effectiveValue)) && (
-          <option value={String(effectiveValue)}>{String(effectiveValue)}</option>
-        )}
-      </select>
     ) : (
       <textarea id={id} rows={8} value={raw} onChange={(event) => changed(event.target.value)} />
     );
@@ -312,15 +300,7 @@ export function Editor({owner}: {owner: MenusOwner}) {
                     page={name}
                     color={color}
                     symbol={symbol}
-                    value={
-                      name === 'filters'
-                        ? result.effective.filter_enabled.value
-                          ? 'Enabled'
-                          : 'Disabled'
-                        : name === 'processor'
-                          ? fieldValue(keys[0]!, result.effective[keys[0]!].value)
-                          : ''
-                    }
+                    value={name === 'filters' ? (result.effective.filter_enabled.value ? 'Enabled' : 'Disabled') : ''}
                   />
                 ))}
               </div>
@@ -540,7 +520,7 @@ function FeedOptions({owner, feed}: {owner: MenusOwner; feed: SubscriptionFeed |
         </select>
       </label>
       <label>
-        Allow Public AI Processing
+        Allow Codex to Process This Feed
         <input
           id="feed-public-ai"
           type="checkbox"

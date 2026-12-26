@@ -1,3 +1,5 @@
+from tests.support.codex import configure_codex
+from tests.support.codex import CodexService
 from tests.support.publications import reasons, subtitle_text
 
 """YouTube media and processing through the target reader HTTP pipeline."""
@@ -10,7 +12,7 @@ import pytest
 
 from tests.support.app import create_app
 from tests.support.cards import read_all_cards
-from tests.support.models import model_transport
+from tests.support.models import summary_model
 from tests.support.presence import presence
 from tests.support.publication_pipeline import publication_root
 from tests.support.reader import HEADERS, wait_for
@@ -48,18 +50,13 @@ def test_youtube_captions_and_theses_are_ready_while_cover_is_held(tmp_path, hig
             rss_transport=httpx.MockTransport(response),
             youtube_captions=Captions(),
             youtube_history=History([VIDEO]),
-            ai_transport=model_transport(models),
+            codex_client=summary_model(models),
         ),
         headers=HEADERS,
     ) as client:
         try:
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch(
-                '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-            )
+            configure_codex(client)
+            client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
             feed = subscribe(client)
             if high_importance:
                 assert client.patch('/api/v3/feeds/' + feed, json={'importance': 'high'}).status_code == 200
@@ -79,11 +76,7 @@ def test_youtube_captions_and_theses_are_ready_while_cover_is_held(tmp_path, hig
             material = client.get('/api/v3/publication/' + card['id']).json()
             assert subtitle_text(client, material) == 'Original raw captions.'
             assert captions_calls == [VIDEO] and [media for media in material['media'] if media['url'] is not None]
-            task = json.loads(
-                json.loads(next(request for request in models if request.url.path == '/v1/chat/completions').content)[
-                    'messages'
-                ][1]['content']
-            )
+            task = models[0]
             assert task['sources'][0]['text'] == 'Original raw captions.'
             release.set()
             wait_for(
@@ -131,17 +124,12 @@ def test_confirmed_missing_captions_complete_without_model_but_error_does_not(tm
                 rss_transport=httpx.MockTransport(response),
                 youtube_captions=Captions(),
                 youtube_history=History([VIDEO]),
-                ai_transport=model_transport(models),
+                codex_client=summary_model(models),
             ),
             headers=HEADERS,
         ) as client:
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch(
-                '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-            )
+            configure_codex(client)
+            client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
             subscribe(client)
             presence(client, 'reader')
             card = wait_for(client, lambda: cards[0] if (cards := read_all_cards(client, '/api/v3/cards')) else None)
@@ -168,7 +156,7 @@ def test_confirmed_missing_captions_complete_without_model_but_error_does_not(tm
                 assert (
                     client.get('/api/v3/publication/' + card['id']).json()['summarized_content'].get('points') is None
                 )
-            assert not any(request.url.path == '/v1/chat/completions' for request in models)
+            assert not bool(models)
             with database(root) as db:
                 row = db.execute(
                     'SELECT status , processing_metadata FROM publications WHERE id = %s', (card['id'],)
@@ -194,12 +182,10 @@ def test_youtube_summary_uses_filtered_captions(tmp_path):
             else httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
         )
 
-    native = model_transport([])
+    native = summary_model([])
 
     def model(request):
-        if request.url.path != '/v1/chat/completions':
-            return native.handler(request)
-        task = json.loads(json.loads(request.content)['messages'][1]['content'])
+        task = request
         calls.append(task)
         if task['operation'] == 'filter':
             result = {
@@ -207,14 +193,7 @@ def test_youtube_summary_uses_filtered_captions(tmp_path):
                 'removed': ['Ad text.'] if task['prompt'] == 'Remove advertising' else [],
                 'reason': 'Advertising',
             }
-            return httpx.Response(
-                200,
-                json={
-                    'choices': [
-                        {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}
-                    ]
-                },
-            )
+            return result
         return native.handler(request)
 
     with TestClient(
@@ -226,17 +205,14 @@ def test_youtube_summary_uses_filtered_captions(tmp_path):
             rss_transport=httpx.MockTransport(response),
             youtube_captions=Captions(),
             youtube_history=History([VIDEO]),
-            ai_transport=httpx.MockTransport(model),
+            codex_client=CodexService(model),
         ),
         headers=HEADERS,
     ) as client:
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
+        configure_codex(client)
         client.patch(
             '/api/v3/settings/oko/global',
-            json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': 'Remove advertising'},
+            json={'theses': True, 'prompt_filters': 'Remove advertising'},
         )
         subscribe(client)
         presence(client, 'reader')
@@ -327,17 +303,12 @@ def test_youtube_rediscovery_keeps_saved_title_media_and_processing(tmp_path):
             rss_transport=httpx.MockTransport(response),
             youtube_captions=Captions(),
             youtube_history=History([VIDEO]),
-            ai_transport=model_transport(models),
+            codex_client=summary_model(models),
         ),
         headers=HEADERS,
     ) as client:
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
-        client.patch(
-            '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-        )
+        configure_codex(client)
+        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
         subscribe(client)
         presence(client, 'reader')
         card = wait_for(
@@ -363,7 +334,7 @@ def test_youtube_rediscovery_keeps_saved_title_media_and_processing(tmp_path):
         caption_url = next(
             a['url'] for a in [media for media in original['media'] if media['url'] is not None] if a['kind'] == 'file'
         )
-        count = sum(request.url.path == '/v1/chat/completions' for request in models)
+        count = len(models)
         phase[0] = True
         client.post('/api/v3/collect')
         wait_for(client, lambda: client.get('/api/v3/status/details').json()['work'] == [{'phase': 'idle'}])
@@ -379,9 +350,7 @@ def test_youtube_rediscovery_keeps_saved_title_media_and_processing(tmp_path):
             )
             == caption_url
         )
-        assert (
-            captions_calls == [VIDEO] and sum(request.url.path == '/v1/chat/completions' for request in models) == count
-        )
+        assert captions_calls == [VIDEO] and len(models) == count
         cover = next(
             a['url'] for a in [media for media in updated['media'] if media['url'] is not None] if a['kind'] == 'image'
         )
@@ -415,17 +384,12 @@ def test_missing_captions_are_downloaded_again_after_reader_detects_loss(tmp_pat
             rss_transport=httpx.MockTransport(response),
             youtube_captions=Captions(),
             youtube_history=History([VIDEO]),
-            ai_transport=model_transport([]),
+            codex_client=summary_model([]),
         ),
         headers=HEADERS,
     ) as client:
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
-        client.patch(
-            '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-        )
+        configure_codex(client)
+        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
         subscribe(client)
         presence(client, 'reader')
         card = wait_for(
@@ -485,17 +449,12 @@ def test_unview_repairs_missing_captions_without_opening_publication(tmp_path):
             rss_transport=httpx.MockTransport(response),
             youtube_captions=Captions(),
             youtube_history=History([VIDEO]),
-            ai_transport=model_transport([]),
+            codex_client=summary_model([]),
         ),
         headers=HEADERS,
     ) as client:
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
-        client.patch(
-            '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-        )
+        configure_codex(client)
+        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
         subscribe(client)
         presence(client, 'reader')
         card = wait_for(

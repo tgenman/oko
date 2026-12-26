@@ -267,11 +267,7 @@ class ProcessingState:
             FROM jobs WHERE status='running' AND kind IN ('filter','theses')""").fetchall()
         for row in rows:
             snapshot = row['input_snapshot'] or {}
-            if (
-                snapshot.get('public_ai')
-                and snapshot.get('public_processor', True)
-                and not self.results.inputs.live_settings(row['item'])['public_ai']
-            ):
+            if snapshot.get('public_ai') and not self.results.inputs.live_settings(row['item'])['public_ai']:
                 self.collection_jobs.queue.revoke_running_input(row)
 
     def retry_processing(self, item: str, kind: Kind) -> bool:

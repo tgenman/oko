@@ -1,3 +1,5 @@
+from oko.processing.contracts import ProcessingError
+
 """Production HTTP reader with temporary storage and synthetic RSS/model adapters."""
 
 import json
@@ -14,7 +16,6 @@ import httpx
 import uvicorn
 
 from tests.support.app import create_app
-from tests.support.models import model_transport
 from tests.support.codex import CodexService
 from tests.support.youtube import PNG, History, feed_xml
 from oko.collection.contracts import SourceError
@@ -239,47 +240,36 @@ def build_app(
             return httpx.Response(200, text=page([(11, text + photo)]).replace('fixture/', 'lateststate/'))
         return response(request)
 
-    models = model_transport([])
-    from tests.support.filters import transport as filter_transport
+    from tests.support.filters import filter_model
 
-    publication_models = filter_transport([], theses=True)
+    publication_models = filter_model([], theses=True)
 
     async def delayed_model(request):
-        if request.url.path == '/v1/chat/completions':
-            await asyncio.sleep(processing_delay)
-            linked_state = root / 'fixture-article-state'
-            if linked_state.is_file():
-                task = json.loads(json.loads(request.content)['messages'][1]['content'])
-                result = (
-                    dict(hidden=False, removed=[], reason='')
-                    if task['operation'] == 'filter'
-                    else dict(
-                        points=[
-                            dict(
-                                text=re.sub(r'\[([^]]+)\]\(https?://[^)]+\)', r'\1', source['text']),
-                                sources=[dict(id=source['id'], url=source['url'])],
-                            )
-                            for source in task['sources']
-                            if source['text'].strip()
-                        ]
-                    )
+        await asyncio.sleep(processing_delay)
+        linked_state = root / 'fixture-article-state'
+        if linked_state.is_file():
+            task = request
+            result = (
+                dict(hidden=False, removed=[], reason='')
+                if task['operation'] == 'filter'
+                else dict(
+                    points=[
+                        dict(
+                            text=re.sub(r'\[([^]]+)\]\(https?://[^)]+\)', r'\1', source['text']),
+                            sources=[dict(id=source['id'], url=source['url'])],
+                        )
+                        for source in task['sources']
+                        if source['text'].strip()
+                    ]
                 )
-                return httpx.Response(
-                    200,
-                    json={
-                        'choices': [
-                            {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}
-                        ]
-                    },
-                )
-            state = root / 'fixture-model-state'
-            if state.is_file():
-                if state.read_text() == 'error':
-                    return httpx.Response(503)
-                return await publication_models.handle_async_request(request)
-        return await models.handle_async_request(request)
-
-    ai = httpx.MockTransport(delayed_model)
+            )
+            return result
+        state = root / 'fixture-model-state'
+        if state.is_file():
+            if state.read_text() == 'error':
+                raise ProcessingError('Synthetic failure')
+            return publication_models.handler(request)
+        return publication_models.handler(request)
 
     def clock_offset():
         path = root / 'fixture-clock-offset'
@@ -293,8 +283,7 @@ def build_app(
         public_url=public_url,
         database_url=database_url,
         rss_transport=httpx.MockTransport(external),
-        ai_transport=ai,
-        codex_client=CodexService(),
+        codex_client=CodexService(delayed_model),
         youtube_history=History([f'v{n:010d}' for n in range(60, 0, -1)]),
         youtube_captions=Captions(),
         clock=lambda: time.monotonic() + clock_offset(),

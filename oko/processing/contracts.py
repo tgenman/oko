@@ -24,7 +24,6 @@ class ProcessingRequest(BaseModel):
     codex_choice: CodexChoice | None = None
     sources: tuple[InputSource, ...]
     prompt: str
-    processor: str
     generation: int
 
 

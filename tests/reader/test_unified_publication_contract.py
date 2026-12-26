@@ -1,3 +1,5 @@
+from tests.support.codex import CodexService
+
 """A publication response owns its immediate reading inputs and job states."""
 
 import httpx
@@ -250,17 +252,17 @@ def test_album_media_blocks_keep_their_own_message_links(tmp_path):
 def test_response_keeps_accepted_summary_while_new_attempt_is_running(tmp_path):
     import asyncio
     import threading
-    from tests.reviews.test_publication_processing import coordinated_transport, setup
+    from tests.reviews.test_publication_processing import coordinated_model, setup
     from tests.support.telegram_web import page
     from tests.support.cards import read_all_cards
 
     root = publication_root(tmp_path)
     entered, release = threading.Event(), threading.Event()
     held = [False]
-    native = coordinated_transport([])
+    native = coordinated_model([])
 
     async def model(request):
-        if held[0] and request.url.path == '/v1/chat/completions':
+        if held[0]:
             entered.set()
             while not release.is_set():
                 await asyncio.sleep(0.01)
@@ -268,7 +270,7 @@ def test_response_keeps_accepted_summary_while_new_attempt_is_running(tmp_path):
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Original text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         try:

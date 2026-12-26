@@ -5,7 +5,6 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 
-import httpx
 
 from oko.diagnostics import diagnostic_materials, diagnostic_source, record_caught
 from oko.domain.job import Job
@@ -15,7 +14,6 @@ from oko.observability import event
 from oko.processing.codex import Codex, CodexClient
 from oko.processing.contracts import ProcessingError
 from oko.processing.execution import CodexChoice
-from oko.processing.llamacpp import GENERATION_PARAMETERS, LlamaCpp
 from oko.storage.library.publication_files import PublicationFiles
 from oko.storage.processing.processing_state import StaleInput
 from oko.storage.processing.scheduling import Scheduling
@@ -31,15 +29,13 @@ class ProcessingWorker:
         tasks: JobControl,
         clock: Callable[[], float],
         codex: CodexClient,
-        transport: httpx.AsyncBaseTransport | None,
     ) -> None:
-        self.kind, self.execution, self.tasks, self.clock, self.codex, self.transport = (
+        self.kind, self.execution, self.tasks, self.clock, self.codex = (
             kind,
             execution,
             tasks,
             clock,
             codex,
-            transport,
         )
 
     async def run(self) -> None:
@@ -90,24 +86,12 @@ class ProcessingWorker:
                 jobs.save_input(job, work)
                 request = work.request.model_copy(update={'generation': job.generation})
                 origin = jobs.queue.saved_execution(job, work.input_hash)
-                if origin is None or request.processor != 'codex':
-                    if request.processor == 'codex':
-                        codex_config = store.subscriptions.codex_config()
-                        origin = (
-                            dict(processor='codex', **codex_config.choice(request.operation).model_dump())
-                            if codex_config
-                            else None
-                        )
-                    else:
-                        local_config = work.processor_config
-                        origin = dict(
-                            processor=request.processor,
-                            model=local_config.model if local_config else None,
-                            parameters=dict(GENERATION_PARAMETERS),
-                        )
+                if origin is None:
+                    codex_config = store.subscriptions.codex_config()
+                    origin = codex_config.choice(request.operation).model_dump() if codex_config else None
                     if origin:
                         jobs.queue.save_execution(job, work.input_hash, origin)
-                if origin and origin['processor'] == 'codex':
+                if origin:
                     request = request.model_copy(
                         update={
                             'codex_choice': CodexChoice.model_validate(
@@ -145,46 +129,30 @@ class ProcessingWorker:
             diagnostic_source.set('Обработка · ' + self.kind + ' · ' + job.item)
             result = None
             if not work.no_input:
-                config = work.processor_config
-                adapter: Codex | LlamaCpp
-                if work.request.processor == 'codex':
-                    if not work.public_ai:
-                        raise ProcessingError(
-                            'Запрещена публичная AI-обработка; выберите локальную модель', code='ai-permission'
-                        )
-                    adapter = Codex(self.codex)
-                elif config and work.request.processor in ('llamacpp', 'llamacpp:' + config.model):
-                    adapter = LlamaCpp(config, self.transport)
-                else:
-                    raise ProcessingError(
-                        'Ожидание выбранного обработчика; llama.cpp не настроен или не выбран', code='processor-config'
-                    )
+                if not work.public_ai:
+                    raise ProcessingError('Запрещена публичная AI-обработка в настройках фида.', code='ai-permission')
+                adapter = Codex(self.codex)
                 try:
                     checked = await adapter.check()
                 except Exception:
-                    if isinstance(adapter, Codex) and self.tasks.metrics:
+                    if self.tasks.metrics:
                         self.tasks.metrics.observe_codex(False)
                     raise
-                if isinstance(adapter, Codex) and self.tasks.metrics:
+                if self.tasks.metrics:
                     self.tasks.metrics.observe_codex(bool(checked.get('available')))
                 async with self.execution._actions:
                     with jobs.db.access_lock:
                         if not self._owns(jobs):
                             return
                         permitted = jobs.processing.results.public_allowed(job.item)
-                        work = replace(
-                            work,
-                            public_processor=not checked['local'],
-                            public_ai=work.public_ai or (not checked['local'] and permitted),
-                        )
-                        denied = not checked['local'] and not permitted
+                        denied = not permitted
                         current = not denied and self.current(jobs, job, work)
                     if denied:
                         with jobs.queue.transaction(self.execution._live):
                             if jobs.queue.valid(job):
                                 jobs.fail(
                                     job,
-                                    'Запрещена публичная AI-обработка; выберите локальную модель',
+                                    'Запрещена публичная AI-обработка в настройках фида.',
                                     code='ai-permission',
                                 )
                         return
@@ -194,13 +162,7 @@ class ProcessingWorker:
                                 if jobs.queue.valid(job):
                                     jobs.cancel(job)
                         return
-                    with jobs.queue.transaction(self.execution._live):
-                        jobs.queue.set_public_processor(job, not checked['local'], work.public_ai)
-                result = (
-                    await adapter.generate(work.request, files.workspace(job.item))
-                    if isinstance(adapter, Codex)
-                    else await adapter.generate(work.request)
-                )
+                result = await adapter.generate(work.request, files.workspace(job.item))
             async with self.execution._actions:
                 if not self._owns(jobs):
                     return
@@ -262,9 +224,8 @@ class FilterWorker(ProcessingWorker):
         tasks: JobControl,
         clock: Callable[[], float],
         codex: CodexClient,
-        transport: httpx.AsyncBaseTransport | None,
     ) -> None:
-        super().__init__('filter', execution, tasks, clock, codex, transport)
+        super().__init__('filter', execution, tasks, clock, codex)
 
 
 class SummaryWorker(ProcessingWorker):
@@ -274,6 +235,5 @@ class SummaryWorker(ProcessingWorker):
         tasks: JobControl,
         clock: Callable[[], float],
         codex: CodexClient,
-        transport: httpx.AsyncBaseTransport | None,
     ) -> None:
-        super().__init__('theses', execution, tasks, clock, codex, transport)
+        super().__init__('theses', execution, tasks, clock, codex)

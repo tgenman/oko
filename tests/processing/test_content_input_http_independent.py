@@ -1,3 +1,6 @@
+from tests.support.codex import allow_codex
+from tests.support.codex import CodexService
+
 """A late model response cannot become current after A → B → A."""
 
 import asyncio
@@ -17,15 +20,12 @@ from tests.support.synthetic_source import SyntheticSource
 
 def test_http_rejects_late_summary_after_text_roundtrip(tmp_path):
     model = GatedModel()
-    app = create_app(tmp_path, source=SyntheticSource(), token='test', ai_transport=model)
+    app = create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=CodexService(model))
     try:
         with TestClient(app, headers=HEADERS) as client:
             item = setup_reader(client, theses=True)
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True})
+            allow_codex(client)
+            client.patch('/api/v3/settings/oko/global', json={'theses': True})
             assert model.started.wait(10)
             old_task = client.portal.call(lambda: [app.state.host.jobs._ai])[0]
             active_job = client.portal.call(lambda: app.state.host.jobs._ai_job)

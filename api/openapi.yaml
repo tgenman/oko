@@ -1593,7 +1593,7 @@ paths:
                 configuration: null
                 availability:
                   state: available
-                  local: false
+
                   auth: chatgpt
                   version: null
                   limits_checked: false
@@ -1732,7 +1732,7 @@ paths:
                 configuration: null
                 availability:
                   state: available
-                  local: false
+
                   auth: chatgpt
                   version: null
                   limits_checked: false
@@ -2057,7 +2057,7 @@ paths:
                 $ref: '#/components/schemas/CodexAvailability'
               example:
                 state: available
-                local: false
+
                 auth: chatgpt
                 version: null
                 limits_checked: false
@@ -2177,400 +2177,6 @@ paths:
                 RuntimeStoppedError:
                   value:
                     code: runtime_stopped
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-  /api/v3/processors/llamacpp:
-    get:
-      summary: Processor config
-      operationId: processor_config
-      description: Read an explicitly absent or present local processor configuration. All operations require bearer or persistent
-        browser session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before
-        mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome unknown;
-        reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar query
-        parameters return 422.
-      tags:
-      - processors
-      responses:
-        '200':
-          description: Read an explicitly absent or present local processor configuration.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LocalProcessorState'
-              example:
-                configuration: null
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-        '403':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                SessionRequiredError:
-                  value:
-                    code: session_required
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                HostNotAllowedError:
-                  value:
-                    code: host_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                OriginNotAllowedError:
-                  value:
-                    code: origin_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '422':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                RequestInvalidError:
-                  value:
-                    code: request_invalid
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '500':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                InternalErrorError:
-                  value:
-                    code: internal_error
-                    message: example
-                    details: null
-                    diagnostic_id: example
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '503':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                StorageUnavailableError:
-                  value:
-                    code: storage_unavailable
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-    put:
-      summary: Processor save
-      operationId: processor_save
-      description: Replace the full processor configuration; validate endpoint and model before accepting the local settings
-        change. All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input
-        errors are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves
-        outcome unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate
-        scalar query parameters return 422.
-      tags:
-      - processors
-      responses:
-        '200':
-          description: Replace the full processor configuration; validate endpoint and model before accepting the local settings
-            change.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LocalProcessorState'
-              example:
-                configuration: null
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-        '400':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                ProcessorChoiceInvalidError:
-                  value:
-                    code: processor_choice_invalid
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '403':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                SessionRequiredError:
-                  value:
-                    code: session_required
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                HostNotAllowedError:
-                  value:
-                    code: host_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                OriginNotAllowedError:
-                  value:
-                    code: origin_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '422':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                RequestInvalidError:
-                  value:
-                    code: request_invalid
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '500':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                InternalErrorError:
-                  value:
-                    code: internal_error
-                    message: example
-                    details: null
-                    diagnostic_id: example
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '503':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                StorageUnavailableError:
-                  value:
-                    code: storage_unavailable
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LocalProcessorConfigurationRequest'
-            example:
-              endpoint: example
-              model: example
-  /api/v3/processors/llamacpp/check:
-    post:
-      summary: Processor check
-      operationId: processor_check
-      description: Probe the configured processor and report execution locality by code, without starting material processing.
-        All operations require bearer authorization, allowed Host and, when present, matching Origin. Structural input errors
-        are 422 before mutation. Client cancellation ends waiting, not already committed effects. A lost response leaves outcome
-        unknown; reload state without replaying. Standard HTTP headers remain allowed. Unknown query keys and duplicate scalar
-        query parameters return 422.
-      tags:
-      - processors
-      responses:
-        '200':
-          description: Probe the configured processor and report execution locality by code, without starting material processing.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LocalProcessorCheck'
-              example:
-                locality: local
-                model: example
-                models: []
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-              description: no-store
-        '503':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                ProcessorUnavailableError:
-                  value:
-                    code: processor_unavailable
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                StorageUnavailableError:
-                  value:
-                    code: storage_unavailable
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '403':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                SessionRequiredError:
-                  value:
-                    code: session_required
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                HostNotAllowedError:
-                  value:
-                    code: host_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-                OriginNotAllowedError:
-                  value:
-                    code: origin_not_allowed
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '422':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                RequestInvalidError:
-                  value:
-                    code: request_invalid
-                    message: example
-                    details: null
-                    diagnostic_id: null
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '500':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                InternalErrorError:
-                  value:
-                    code: internal_error
-                    message: example
-                    details: null
-                    diagnostic_id: example
-          headers:
-            X-Oko-Error:
-              schema:
-                type: string
-                minLength: 1
-              description: Diagnostic identity when recorded.
-        '409':
-          description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              examples:
-                RuntimeDisabledError:
-                  value:
-                    code: runtime_disabled
                     message: example
                     details: null
                     diagnostic_id: null
@@ -3990,10 +3596,6 @@ paths:
                     value: example
                     origin:
                       scope: default
-                  processor:
-                    value: codex
-                    origin:
-                      scope: default
                 overrides: {}
           headers:
             Cache-Control:
@@ -4185,10 +3787,6 @@ paths:
                       scope: default
                   prompt_filters:
                     value: example
-                    origin:
-                      scope: default
-                  processor:
-                    value: codex
                     origin:
                       scope: default
                 overrides: {}
@@ -9198,7 +8796,6 @@ components:
       type: string
       enum:
       - codex
-      - llamacpp
       examples:
       - codex
     SettingKey:
@@ -9209,7 +8806,7 @@ components:
       - prompt_theses
       - prompt_filters
       - filter_enabled
-      - processor
+      - public_ai
       examples:
       - originals
     HistoryCountSelection:
@@ -10368,10 +9965,6 @@ components:
           - type: string
             maxLength: 20000
           - type: 'null'
-        processor:
-          anyOf:
-          - $ref: '#/components/schemas/ProcessorSelection'
-          - type: 'null'
         feed_refresh_minutes:
           description: Global Oko setting only; minutes between automatic collection rounds. Null resets to 15.
           anyOf:
@@ -10421,27 +10014,10 @@ components:
         prompt_filters:
           type: string
           maxLength: 20000
-        processor:
-          $ref: '#/components/schemas/ProcessorSelection'
       required: []
       additionalProperties: false
       examples:
       - {}
-    EffectiveProcessor:
-      type: object
-      properties:
-        value:
-          $ref: '#/components/schemas/ProcessorSelection'
-        origin:
-          $ref: '#/components/schemas/SettingOrigin'
-      required:
-      - value
-      - origin
-      additionalProperties: false
-      examples:
-      - value: codex
-        origin:
-          scope: default
     EffectiveSettingsValues:
       type: object
       properties:
@@ -10455,15 +10031,12 @@ components:
           $ref: '#/components/schemas/EffectiveToggle'
         prompt_filters:
           $ref: '#/components/schemas/EffectivePrompt'
-        processor:
-          $ref: '#/components/schemas/EffectiveProcessor'
       required:
       - originals
       - theses
       - prompt_theses
       - prompt_filters
       - filter_enabled
-      - processor
       additionalProperties: false
       examples:
       - originals:
@@ -10484,10 +10057,6 @@ components:
             scope: default
         prompt_filters:
           value: example
-          origin:
-            scope: default
-        processor:
-          value: codex
           origin:
             scope: default
     OkoSettingsTarget:
@@ -10549,10 +10118,6 @@ components:
             value: example
             origin:
               scope: default
-          processor:
-            value: codex
-            origin:
-              scope: default
         overrides: {}
     FolderSettingsTarget:
       type: object
@@ -10609,10 +10174,6 @@ components:
               scope: default
           prompt_filters:
             value: example
-            origin:
-              scope: default
-          processor:
-            value: codex
             origin:
               scope: default
         overrides: {}
@@ -10733,10 +10294,6 @@ components:
             value: example
             origin:
               scope: default
-          processor:
-            value: codex
-            origin:
-              scope: default
         overrides: {}
         feed:
           id: example
@@ -10798,10 +10355,6 @@ components:
               scope: default
           prompt_filters:
             value: example
-            origin:
-              scope: default
-          processor:
-            value: codex
             origin:
               scope: default
         overrides: {}
@@ -10883,31 +10436,6 @@ components:
       examples:
       - used_percent: 0
         resets_at: null
-    LocalProcessorConfiguration:
-      properties:
-        endpoint:
-          type: string
-          maxLength: 2000
-          title: Endpoint
-        model:
-          type: string
-          maxLength: 200
-          minLength: 1
-          title: Model
-        local_execution:
-          type: boolean
-          title: Local Execution
-      additionalProperties: false
-      type: object
-      required:
-      - endpoint
-      - model
-      - local_execution
-      title: ProcessorConfig
-      examples:
-      - endpoint: example
-        model: example
-        local_execution: false
     CodexChoiceRequest:
       properties:
         model:
@@ -10991,8 +10519,6 @@ components:
         state:
           type: string
           const: available
-        local:
-          type: boolean
         auth:
           type: string
           enum:
@@ -11010,7 +10536,7 @@ components:
             $ref: '#/components/schemas/QuotaWindow'
       required:
       - state
-      - local
+
       - auth
       - version
       - limits_checked
@@ -11018,7 +10544,7 @@ components:
       additionalProperties: false
       examples:
       - state: available
-        local: false
+
         auth: chatgpt
         version: null
         limits_checked: false
@@ -11029,10 +10555,6 @@ components:
         state:
           type: string
           const: unavailable
-        local:
-          anyOf:
-          - type: boolean
-          - type: 'null'
         auth:
           type: string
           enum:
@@ -11062,7 +10584,7 @@ components:
           type: string
       required:
       - state
-      - local
+
       - auth
       - version
       - limits_checked
@@ -11072,7 +10594,7 @@ components:
       additionalProperties: false
       examples:
       - state: unavailable
-        local: null
+
         auth: unknown
         version: null
         limits_checked: false
@@ -11090,7 +10612,7 @@ components:
           unavailable: '#/components/schemas/CodexUnavailable'
       examples:
       - state: available
-        local: false
+
         auth: chatgpt
         version: null
         limits_checked: false
@@ -11112,70 +10634,11 @@ components:
       - configuration: null
         availability:
           state: available
-          local: false
+
           auth: chatgpt
           version: null
           limits_checked: false
           quota_windows: []
-    LocalProcessorConfigurationRequest:
-      properties:
-        endpoint:
-          type: string
-          maxLength: 2000
-          title: Endpoint
-        model:
-          type: string
-          maxLength: 200
-          minLength: 1
-          title: Model
-        local_execution:
-          type: boolean
-          title: Local Execution
-          default: false
-      additionalProperties: false
-      type: object
-      required:
-      - endpoint
-      - model
-      title: ProcessorConfig
-      examples:
-      - endpoint: example
-        model: example
-    LocalProcessorState:
-      type: object
-      properties:
-        configuration:
-          anyOf:
-          - $ref: '#/components/schemas/LocalProcessorConfiguration'
-          - type: 'null'
-      required:
-      - configuration
-      additionalProperties: false
-      examples:
-      - configuration: null
-    LocalProcessorCheck:
-      type: object
-      properties:
-        locality:
-          type: string
-          enum:
-          - local
-          - remote
-        model:
-          type: string
-        models:
-          type: array
-          items:
-            type: string
-      required:
-      - locality
-      - model
-      - models
-      additionalProperties: false
-      examples:
-      - locality: local
-        model: example
-        models: []
     CredentialsKeep:
       type: object
       properties:
@@ -12300,17 +11763,6 @@ components:
         adapter; this value is not a filesystem path.
       examples:
       - example
-    ProcessorSelection:
-      oneOf:
-      - type: string
-        enum:
-        - codex
-        - llamacpp
-      - type: string
-        pattern: ^llamacpp:.+$
-        maxLength: 200
-      examples:
-      - codex
     RenameFolderRequest:
       type: object
       properties:

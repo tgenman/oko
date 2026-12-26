@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 from oko.domain.processing import Kind, ProcessingInput, ProcessingPreparation
-from oko.processing.config import loopback
 from oko.processing.contracts import FilterResult, Theses
 from oko.storage.database import Connection, expect_row
 from oko.storage.library import material_read, records
@@ -66,7 +65,6 @@ class ProcessingRepository:
             return ProcessingPreparation('waiting', reason='input_not_reconciled')
         request, input_hash, public_ai = prepared
 
-        config = self.inputs.subscriptions.processor_config() if request.processor.startswith('llamacpp') else None
         value = ProcessingInput(
             item,
             kind,
@@ -77,11 +75,6 @@ class ProcessingRepository:
                 source.text.strip() or source.reply_preview and source.reply_preview.text.strip()
                 for source in request.sources
             ),
-            config,
-            request.processor == 'codex'
-            or config is None
-            or not config.local_execution
-            or not loopback(config.endpoint),
         )
         return ProcessingPreparation('no_input' if value.no_input else 'model', value)
 
@@ -94,7 +87,7 @@ class ProcessingRepository:
             return False
         try:
             return tuple(self.inputs.sources(value.item, value.kind)) == tuple(value.request.sources) and (
-                not value.public_processor or not value.public_ai or self.inputs.live_settings(value.item)['public_ai']
+                value.no_input or not value.public_ai or self.inputs.live_settings(value.item)['public_ai']
             )
         except (LookupError, ValueError):
             return False
@@ -102,7 +95,7 @@ class ProcessingRepository:
     def accept(
         self, value: ProcessingInput, result: FilterResult | Theses | None, origin: dict[str, Any] | None
     ) -> None:
-        if not self.current(value):
+        if not self.current(value) or (not value.no_input and not value.public_ai):
             raise StaleInput
         if result is not None:
             result.validate_sources(value.request)
@@ -149,7 +142,7 @@ class ProcessingRepository:
         content = self.inputs.content(item)
         metadata = json.loads(row[0])
         operation = 'filter' if kind == 'filter' else 'summary'
-        if origin and origin.get('processor') == 'codex':
+        if origin:
             origin = {key: value for key, value in origin.items() if key not in ('reasoning_effort', 'fast')} | {
                 'parameters': {'reasoning_effort': origin.get('reasoning_effort'), 'fast': origin.get('fast')}
             }
@@ -159,7 +152,7 @@ class ProcessingRepository:
             prompt=prompt,
             source_title=None if row['platform'] == 'youtube' else row['title'],
             completed_at=datetime.fromtimestamp(self.wall_clock(), timezone.utc).isoformat(),
-            **({'processor': None, 'model': None, 'parameters': {}} | (origin or {})),
+            **({'processor': 'codex' if origin else None, 'model': None, 'parameters': {}} | (origin or {})),
         )
         if kind == 'filter':
             filtered = publication_input.filtered(content, item, result)

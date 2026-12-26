@@ -142,7 +142,7 @@ export function ReaderShell() {
             <button className="settings-link" data-settings-target="models" aria-label="Models">
               <span className="settings-icon gray">{'▣'}</span>
               <span>{'Models'}</span>
-              <span className="settings-value">{'Codex, llama.cpp'}</span>
+              <span className="settings-value">{'Codex'}</span>
               <span aria-hidden="true">{'›'}</span>
             </button>
             <button

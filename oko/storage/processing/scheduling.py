@@ -48,7 +48,6 @@ class Scheduling:
             feed_id=selected['feed_id'],
             rules=selected['values'],
             public_ai=work.public_ai,
-            public_processor=work.public_processor,
             no_input=work.no_input,
             sources=[dict(id=source.id, version=source.version) for source in work.request.sources],
         )
@@ -274,7 +273,7 @@ class Scheduling:
             """SELECT j.id,j.item,j.payload
             FROM jobs j JOIN publications p ON p.id=j.item
             WHERE j.kind IN ('filter','theses')
-            AND (j.status IN ('pending','running','blocked','failed','unavailable') OR j.reason_code='processor-config')
+            AND j.status IN ('pending','running','blocked','failed','unavailable')
             AND (%s::text[] IS NULL OR p.feed_id=ANY(%s::text[]) OR EXISTS (
                 SELECT 1 FROM publication_links l JOIN publications target ON target.id=l.target_publication_id
                 WHERE l.source_publication_id=p.id AND target.feed_id=ANY(%s::text[])))""",

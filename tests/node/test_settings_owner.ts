@@ -53,7 +53,6 @@ function harness(fail = false) {
       originals: {value: patch.originals ?? true, origin},
       theses: {value: patch.theses ?? true, origin},
       filter_enabled: {value: patch.filter_enabled ?? false, origin},
-      processor: {value: patch.processor ?? 'codex', origin},
       prompt_filters: {value: patch.prompt_filters ?? '', origin},
       prompt_theses: {value: patch.prompt_theses ?? 'Saved prompt', origin},
     };
@@ -122,7 +121,6 @@ function harness(fail = false) {
 const fields: {field: keyof SettingsPatch; value: string; body: SettingsPatch; global?: boolean}[] = [
   {field: 'originals', value: 'false', body: {originals: false}},
   {field: 'theses', value: 'false', body: {theses: false}},
-  {field: 'processor', value: 'llamacpp', body: {processor: 'llamacpp'}},
   {field: 'prompt_filters', value: '', body: {prompt_filters: ''}},
   {field: 'prompt_theses', value: 'New prompt', body: {prompt_theses: 'New prompt'}},
   {field: 'feed_refresh_minutes', value: '30', body: {feed_refresh_minutes: 30}, global: true},

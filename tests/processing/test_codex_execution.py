@@ -11,11 +11,14 @@ def test_isolated_exec_passes_explicit_model_effort_and_speed(tmp_path, monkeypa
     from oko.processing import codex
 
     seen = []
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(codex, 'invocation_auth', lambda: nullcontext(Path('/synthetic/auth')))
     monkeypatch.setattr(codex, 'supported_binary', lambda: Path('/synthetic/codex'))
     monkeypatch.setattr(
         codex,
         'sandbox_command',
-        lambda binary, work, auth: ['/usr/bin/sandbox-exec', '-p', 'synthetic-policy', str(binary)],
+        lambda binary, work, auth: ['synthetic-isolation', '--policy', 'synthetic-policy', str(binary)],
     )
 
     async def run(args, prompt, directory):
@@ -30,7 +33,7 @@ def test_isolated_exec_passes_explicit_model_effort_and_speed(tmp_path, monkeypa
     choice = CodexChoice(model='test-model', reasoning_effort='high', fast=fast)
     assert asyncio.run(LocalCodex().complete('input', {}, tmp_path / 'scratch', choice)) == '{}'
     args, prompt, directory = seen[0]
-    assert args[:2] == ['/usr/bin/sandbox-exec', '-p']
+    assert args[:2] == ['synthetic-isolation', '--policy']
     assert args[args.index('--model') + 1] == 'test-model'
     assert 'model_reasoning_effort="high"' in args
     assert ('service_tier="fast"' if fast else 'service_tier="default"') in args
@@ -51,11 +54,14 @@ def test_current_cli_empty_queue_is_allowed_but_persisted_work_is_rejected(tmp_p
     from oko.processing import codex
     from oko.processing.contracts import ProcessingError
 
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(codex, 'invocation_auth', lambda: nullcontext(Path('/synthetic/auth')))
     monkeypatch.setattr(codex, 'supported_binary', lambda: Path('/synthetic/codex'))
     monkeypatch.setattr(
         codex,
         'sandbox_command',
-        lambda binary, work, auth: ['/usr/bin/sandbox-exec', '-p', 'synthetic-policy', str(binary)],
+        lambda binary, work, auth: ['synthetic-isolation', '--policy', 'synthetic-policy', str(binary)],
     )
 
     async def run(args, prompt, directory):

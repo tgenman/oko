@@ -1,14 +1,15 @@
+from tests.support.codex import CodexService
+
 """Runtime invariants retained after removing the obsolete file migration tools."""
 
 from tests.support.publications import body_text, summary
 from tests.support.cards import read_all_cards
 import asyncio
 import json
-import httpx
-from tests.support.storage import Store, database
+from tests.support.storage import database
 from tests.support.worker_library import pass_worker, saved, worker_library, workers
 from tests.support.app import create_app
-from tests.support.filters import transport
+from tests.support.filters import filter_model
 from tests.support.presence import presence
 from tests.support.reader import wait_for
 from tests.support.source import Image, SyntheticMaterial
@@ -27,7 +28,7 @@ def test_postgres_runs_all_workers_http_media_and_restart(tmp_path):
     store.db.close()
     target = source
     calls = []
-    native = transport(calls, theses=True)
+    native = filter_model(calls, theses=True)
     app = None
 
     def model(request):
@@ -45,8 +46,11 @@ def test_postgres_runs_all_workers_http_media_and_restart(tmp_path):
             assert not app.state.host.require_store().db.in_transaction
             return SyntheticMaterial('New title', 'New useful text', images=(Image('test.png', b'synthetic-image'),))
 
-    app = create_app(target, token='test', api_only=True, source=Source(), ai_transport=httpx.MockTransport(model))
+    app = create_app(target, token='test', api_only=True, source=Source(), codex_client=CodexService(model))
     with TestClient(app, headers={'Authorization': 'Bearer test'}) as client:
+        from tests.support.codex import allow_codex
+
+        allow_codex(client)
         presence(client)
         assert client.post('/api/v3/collect').status_code == 200
         cards = wait_for(
@@ -85,7 +89,7 @@ def test_postgres_runs_all_workers_http_media_and_restart(tmp_path):
     generated = len(calls)
     # Reopen the same accepted copy, with no source/model activity admitted.
     with TestClient(
-        create_app(target, token='test', api_only=True, ai_transport=httpx.MockTransport(model)),
+        create_app(target, token='test', api_only=True, codex_client=CodexService(model)),
         headers={'Authorization': 'Bearer test'},
     ) as client:
         restored = read_all_cards(client, '/api/v3/cards')

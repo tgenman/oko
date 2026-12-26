@@ -73,7 +73,6 @@ test('returning to Codex retries a catalog load interrupted by section navigatio
     await r.start([]);
     await r.page.evaluate((models) => {
       readerTransport.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
-      readerTransport.replies.set('/api/v3/processors/llamacpp', {body: null});
       readerTransport.replies.set('/api/v3/processors/codex/models', {body: {models}});
       readerTransport.held.set('/api/v3/processors/codex/models', true);
     }, models);
@@ -107,7 +106,6 @@ test('late settings replies do not overwrite a newer draft or reopen a closed fo
     await r.start([]);
     await r.page.evaluate(() => {
       readerTransport.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
-      readerTransport.replies.set('/api/v3/processors/llamacpp', {body: null});
     });
     await r.page.locator('#settings-open').click();
     await r.page.locator('[data-settings-target="youtube"]').click();

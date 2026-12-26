@@ -12,10 +12,7 @@ def test_effective_fields_reset_and_feed_permissions_survive_restart(tmp_path: P
         feed = client.get('/api/v3/subscriptions').json()['feeds'][0]
         folder = feed['folder_id']
         url = '/api/v3/settings/feed/' + feed['id']
-        assert (
-            client.patch('/api/v3/settings/oko/global', json={'theses': True, 'processor': 'llamacpp'}).status_code
-            == 200
-        )
+        assert client.patch('/api/v3/settings/oko/global', json={'theses': True}).status_code == 200
         assert (
             client.patch(
                 '/api/v3/settings/folder/' + folder, json={'prompt_theses': 'Только темы', 'originals': False}
@@ -45,7 +42,7 @@ def test_effective_fields_reset_and_feed_permissions_survive_restart(tmp_path: P
         restored = next(f for f in client.get('/api/v3/subscriptions').json()['feeds'] if f['id'] == feed['id'])
         for field, value in patch.items():
             assert restored[field] == value
-        assert client.get(url).json()['effective']['processor']['value'] == 'llamacpp'
+        assert 'processor' not in client.get(url).json()['effective']
         assert client.get(url).json()['effective']['prompt_filters']['value'] == 'Без рекламы'
         assert client.get('/api/v3/settings/folder/' + folder).json()['effective']['prompt_filters']['value'] == ''
 

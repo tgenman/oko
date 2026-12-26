@@ -21,7 +21,7 @@ The interface follows a simple flow: **folders → cards → material**. Opening
 - **Bring sources together.** Add RSS/Atom feeds, YouTube channel feeds, and public Telegram channels through web access.
 - **Read saved content.** Oko extracts article text and saves supported images and Telegram attachments locally. Partial downloads remain visible with a reason and recovery action.
 - **Organize your reading.** Group feeds into topic folders, set their importance, and inherit settings from Oko to folder to feed.
-- **Choose your AI.** Use a connected llama.cpp server or supported Codex CLI for filtering and publication summaries. Public AI processing requires permission for the feed.
+- **Filter and summarize with Codex.** Choose a model and reasoning effort for each operation. Oko sends text only with the feed’s permission.
 - **Control the work.** Follow collection and processing status, pause initial history, retry failed downloads, or switch collection and processing off while keeping saved material readable.
 - **Keep results current.** Processing checks prevent late responses from replacing newer work or restoring deleted content. Oko stores the latest publication state.
 
@@ -67,7 +67,7 @@ flowchart LR
     Collection --> Workers[Collection · Filter · Summary workers]
     Browser[React reader] <-->|HTTP API v3| Workers
     Workers <--> Store[Store · PostgreSQL + files]
-    Workers <--> Models[Codex / llama.cpp]
+    Workers <--> Models[Codex]
 ```
 
 A Python application serves both the React frontend and the HTTP API. Execution owns shared admission; three workers own collection, filtering, and summaries; Store owns persistence and recovery. Collection and model adapters sit behind shared contracts. The editable [OpenAPI specification](api/openapi.yaml) generates the Python DTOs and TypeScript client.

@@ -31,7 +31,6 @@ class Overrides(BaseModel):
     prompt_theses: str | None = Field(default=None, max_length=20000)
     prompt_filters: str | None = Field(default=None, max_length=20000)
     filter_enabled: bool | None = None
-    processor: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class FeedPatch(BaseModel):
@@ -62,7 +61,6 @@ DEFAULTS: dict[str, Any] = dict(
     prompt_theses='Выдели основные тезисы публикации.',
     prompt_filters='',
     filter_enabled=False,
-    processor='codex',
 )
 
 

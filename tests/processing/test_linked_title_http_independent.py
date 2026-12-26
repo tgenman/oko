@@ -1,3 +1,5 @@
+from tests.support.codex import allow_codex
+from tests.support.codex import CodexService
 import asyncio
 
 from fastapi.testclient import TestClient
@@ -15,7 +17,7 @@ from tests.support.synthetic_source import SyntheticSource
 
 def test_http_does_not_publish_late_summary_after_linked_title_roundtrip(tmp_path):
     model = GatedModel()
-    app = create_app(tmp_path, source=SyntheticSource(), token='test', ai_transport=model)
+    app = create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=CodexService(model))
     try:
         with TestClient(app, headers=HEADERS) as client:
             item = setup_reader(client, theses=True)
@@ -35,11 +37,8 @@ def test_http_does_not_publish_late_summary_after_linked_title_roundtrip(tmp_pat
                     store.processing.reconcile_accepted_item(item)
 
             client.portal.call(link)
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True})
+            allow_codex(client)
+            client.patch('/api/v3/settings/oko/global', json={'theses': True})
             assert model.started.wait(8), client.get('/api/v3/status/details').json()
             old_task = client.portal.call(lambda: [app.state.host.jobs._ai])[0]
             assert old_task is not None

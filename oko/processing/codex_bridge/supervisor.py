@@ -105,7 +105,7 @@ def supervise(
         def monitor() -> None:
             nonlocal lease_until, mono_until
             while not finished.is_set():
-                # Both clocks: a resumed Mac cannot renew a lease which expired asleep.
+                # Both clocks: a suspended host cannot renew a lease which expired asleep.
                 if time.time() >= min(lease_until, request.deadline) or time.monotonic() >= mono_until:
                     loop.call_soon_threadsafe(task.cancel)
                     return

@@ -42,11 +42,9 @@ type NativeReply<P extends string> = P extends 'feeds/verify'
                             ? Wire.DiagnosticJournal
                             : P extends 'processors/codex'
                               ? Wire.CodexProcessorState
-                              : P extends 'processors/llamacpp'
-                                ? Wire.LocalProcessorState
-                                : P extends `feeds/${string}/history`
-                                  ? Wire.FeedHistoryState
-                                  : unknown;
+                              : P extends `feeds/${string}/history`
+                                ? Wire.FeedHistoryState
+                                : unknown;
 export type ApiReply<P extends string> = NativeReply<P extends `v3/${infer Route}` ? Route : P>;
 type Snapshot<P extends string> = P extends '/api/v3/cards' | `/api/v3/cards?${string}`
   ? Wire.CardPage

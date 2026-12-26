@@ -1,21 +1,20 @@
+from tests.support.codex import CodexService
 from tests.support.publications import body_text, summary, filter_result, filter_state, reasons
 from tests.support.cards import read_publications_for_cards
 
 from tests.support.presence import presence
-from tests.support.filters import FilterSource, transport, setup_filters
+from tests.support.filters import FilterSource, filter_model, setup_filters
 import json
 from pathlib import Path
-import httpx
 from fastapi.testclient import TestClient
 from tests.support.app import create_app
 from tests.support.storage import database
-from tests.support.synthetic_material import material as Material
 from tests.support.reader import HEADERS, wait_for
 
 
 def test_hidden_ads_and_clean_view_preserve_original_and_restore_same_version(tmp_path: Path):
     calls = []
-    options = dict(source=FilterSource(), token='test', ai_transport=transport(calls))
+    options = dict(source=FilterSource(), token='test', codex_client=filter_model(calls))
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
         setup_filters(client)
         cards = wait_for(
@@ -61,47 +60,26 @@ def test_hidden_ads_and_clean_view_preserve_original_and_restore_same_version(tm
 def test_theses_receive_clean_text_and_hidden_material_is_not_summarized(tmp_path):
     calls = []
     with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', ai_transport=transport(calls, theses=True)),
+        create_app(tmp_path, source=FilterSource(), token='test', codex_client=filter_model(calls, theses=True)),
         headers=HEADERS,
     ) as client:
         setup_filters(client)
         client.patch('/api/v3/settings/oko/global', json={'theses': True})
         wait_for(client, lambda: all(summary(c) for c in read_publications_for_cards(client, '/api/v3/cards')))
-        inputs = [
-            json.loads(json.loads(r.content)['messages'][1]['content'])
-            for r in calls
-            if r.url.path == '/v1/chat/completions'
-        ]
+        inputs = [r for r in calls]
         texts = {p['sources'][0]['text'] for p in inputs if p['operation'] == 'theses'}
         assert texts == {'Открылась библиотека. ', 'Изменён закон о выборах.'}
 
 
 def test_unknown_filter_fragment_is_error_and_forbidden_ai_sends_nothing(tmp_path):
     calls = []
-    native = transport(calls)
 
     def reply(request):
-        if request.url.path == '/v1/chat/completions':
-            return httpx.Response(
-                200,
-                json={
-                    'choices': [
-                        {
-                            'finish_reason': 'stop',
-                            'message': {
-                                'role': 'assistant',
-                                'content': json.dumps(
-                                    dict(hidden=False, reason='Реклама', removed=['несуществующий текст'])
-                                ),
-                            },
-                        }
-                    ]
-                },
-            )
-        return native.handler(request)
+        calls.append(request)
+        return dict(hidden=False, reason='Реклама', removed=['несуществующий текст'])
 
     with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', ai_transport=httpx.MockTransport(reply)),
+        create_app(tmp_path, source=FilterSource(), token='test', codex_client=CodexService(reply)),
         headers=HEADERS,
     ) as client:
         setup_filters(client)
@@ -117,10 +95,8 @@ def test_unknown_filter_fragment_is_error_and_forbidden_ai_sends_nothing(tmp_pat
         )
         assert filter_result(material) is None and body_text(material)
         assert len(read_publications_for_cards(client, '/api/v3/cards')) == 3
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'https://remote.example.org', 'model': 'local:latest', 'local_execution': True},
-        )
+        sent = len(calls)
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': False})
         assert client.post('/api/v3/materials/' + item + '/filter/retry').status_code == 200
         material = wait_for(
             client,
@@ -132,7 +108,7 @@ def test_unknown_filter_fragment_is_error_and_forbidden_ai_sends_nothing(tmp_pat
             ),
         )
         assert filter_state(material) == 'error'
-        assert not any(r.url.host == 'remote.example.org' and r.url.path == '/v1/chat/completions' for r in calls)
+        assert len(calls) == sent
 
 
 def test_view_then_stop_rejects_cancel_resistant_late_filter_reply(tmp_path):
@@ -140,25 +116,24 @@ def test_view_then_stop_rejects_cancel_resistant_late_filter_reply(tmp_path):
     import threading
     import time
 
-    class HeldFilter(httpx.AsyncBaseTransport):
+    class HeldFilter:
         def __init__(self):
             self.started = threading.Event()
             self.release = threading.Event()
-            self.native = transport([])
+            self.native = filter_model([])
 
-        async def handle_async_request(self, request):
-            if request.url.path == '/v1/chat/completions':
-                self.started.set()
-                while not self.release.is_set():
-                    try:
-                        await asyncio.sleep(0.01)
-                    except asyncio.CancelledError:
-                        pass
+        async def __call__(self, request):
+            self.started.set()
+            while not self.release.is_set():
+                try:
+                    await asyncio.sleep(0.01)
+                except asyncio.CancelledError:
+                    pass
             return self.native.handler(request)
 
     held = HeldFilter()
     with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', ai_transport=held), headers=HEADERS
+        create_app(tmp_path, source=FilterSource(), token='test', codex_client=CodexService(held)), headers=HEADERS
     ) as client:
         setup_filters(client)
         assert held.started.wait(2)
@@ -174,7 +149,7 @@ def test_view_then_stop_rejects_cancel_resistant_late_filter_reply(tmp_path):
     with database(tmp_path) as db:
         assert db.execute('SELECT filtered_content FROM publications WHERE id=%s', (item,)).fetchone()[0] == '{}'
     with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', ai_transport=transport([])), headers=HEADERS
+        create_app(tmp_path, source=FilterSource(), token='test', codex_client=filter_model([])), headers=HEADERS
     ) as client:
         presence(client, 'reader')
         wait_for(
@@ -200,8 +175,7 @@ def test_codex_filters_require_permission_and_use_filter_schema(tmp_path):
         create_app(tmp_path, source=FilterSource(), token='test', codex_client=service), headers=HEADERS
     ) as client:
         configure_codex(client)
-        setup_filters(client)
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex'})
+        setup_filters(client, permit=False)
         item = read_publications_for_cards(client, '/api/v3/cards')[0]['id']
         assert client.post('/api/v3/materials/' + item + '/filter/retry').status_code == 200
         wait_for(

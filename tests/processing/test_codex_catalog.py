@@ -58,11 +58,14 @@ def transport(monkeypatch, pages):
         calls.append((args, options))
         return server
 
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(codex_catalog, 'invocation_auth', lambda: nullcontext(Path('/synthetic/auth')))
     monkeypatch.setattr(codex_catalog, 'supported_binary', lambda: Path('/synthetic/codex'))
     monkeypatch.setattr(
         codex_catalog,
         'sandbox_command',
-        lambda binary, work, auth: ['/usr/bin/sandbox-exec', '-p', 'synthetic-policy', str(binary)],
+        lambda binary, work, auth: ['synthetic-isolation', '--policy', 'synthetic-policy', str(binary)],
     )
     monkeypatch.setattr(codex_catalog.asyncio, 'create_subprocess_exec', spawn)
     monkeypatch.setattr(codex_catalog.os, 'killpg', lambda pid, sig: None)
@@ -105,7 +108,7 @@ def test_catalog_reads_every_page_and_normalises_capabilities_without_inference(
         'model/list',
     ]
     assert server.messages[-1]['params']['cursor'] == 'page2'
-    assert calls[0][0][0] == '/usr/bin/sandbox-exec'
+    assert calls[0][0][0] == 'synthetic-isolation'
     assert calls[0][1]['start_new_session'] is True
     assert calls[0][1]['stderr'] == asyncio.subprocess.DEVNULL
     assert server.closed

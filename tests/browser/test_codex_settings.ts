@@ -10,7 +10,6 @@ test('Codex has two explicit choices; Fast starts off and unsupported effort is 
       readerTransport.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
       readerTransport.replies.set('/api/v3/processors/codex', {body: {config: null}});
       readerTransport.replies.set('/api/v3/processors/codex/models', {body: {models}});
-      readerTransport.replies.set('/api/v3/processors/llamacpp', {body: null});
     }, models);
     await r.page.locator('#settings-open').click();
     await r.page.locator('[data-settings-target="models"]').click();
@@ -44,7 +43,6 @@ test('late catalog and save replies keep new drafts across closing settings', as
     await r.start([]);
     await r.page.evaluate((models) => {
       readerTransport.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
-      readerTransport.replies.set('/api/v3/processors/llamacpp', {body: null});
       readerTransport.replies.set('/api/v3/processors/codex', {body: {config: null}});
       readerTransport.replies.set('/api/v3/processors/codex/models', {body: {models}});
     }, models);
@@ -84,7 +82,6 @@ test('Codex catalog error preserves configured choices and refresh recovers with
     await r.start([]);
     await r.page.evaluate(() => {
       readerTransport.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
-      readerTransport.replies.set('/api/v3/processors/llamacpp', {body: null});
       readerTransport.replies.set('/api/v3/processors/codex', {
         body: {
           config: Object.fromEntries(

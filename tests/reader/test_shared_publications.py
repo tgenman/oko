@@ -1,3 +1,5 @@
+from tests.support.codex import configure_codex
+
 """Shared external identities and reading lifetime through the reader HTTP."""
 
 from tests.support.cards import read_all_cards
@@ -11,7 +13,7 @@ from tests.support.presence import presence
 from tests.support.subscriptions import add_sources
 from tests.support.youtube import CHANNEL, VIDEO, PNG, feed_xml
 from tests.support.v3 import TestClient
-from tests.support.models import model_transport
+from tests.support.models import summary_model
 
 
 @pytest.fixture
@@ -43,7 +45,7 @@ def shared(tmp_path):
             rss_enabled=True,
             rss_transport=httpx.MockTransport(response),
             youtube_captions=Captions(),
-            ai_transport=model_transport(models),
+            codex_client=summary_model(models),
         ),
         headers=HEADERS,
     ) as client:
@@ -103,16 +105,12 @@ def test_other_feed_permission_does_not_override_owning_feed(shared):
     item = read_all_cards(client, '/api/v3/cards')[0]['id']
     owner = client.get('/api/v3/publication/' + item).json()['feed_id']
     other = next(feed['id'] for feed in feeds if feed['id'] != owner)
-    client.put(
-        '/api/v3/processors/llamacpp',
-        json={'endpoint': 'https://public.example', 'model': 'local:latest', 'local_execution': False},
-    )
-    client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp'})
+    configure_codex(client)
     client.patch('/api/v3/feeds/' + other, json={'public_ai': False})
     client.patch('/api/v3/feeds/' + owner, json={'public_ai': True})
     client.patch('/api/v3/settings/feed/' + owner, json={'theses': True})
     wait_for(client, lambda: client.get('/api/v3/publication/' + item).json()['summarized_content'].get('points'))
-    assert len([request for request in models if request.url.path == '/v1/chat/completions']) == 1
+    assert len(models) == 1
 
 
 def test_link_cycle_and_files_remain_after_root_is_viewed(tmp_path):

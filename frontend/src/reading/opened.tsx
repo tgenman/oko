@@ -898,7 +898,7 @@ export function createOpenedMaterial({
                       .join(' · ')
                   : thesisJob?.status === 'running'
                     ? 'Generating summary'
-                    : thesisError || (theses ? 'Summary ready' : 'Waiting for processor')}
+                    : thesisError || (theses ? 'Summary ready' : 'Waiting for Codex')}
             </p>
             <ul id="theses">
               <Points points={theses?.points || []} references={theses?.references || []} />

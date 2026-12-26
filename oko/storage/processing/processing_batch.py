@@ -117,12 +117,7 @@ def _stage(repository: ProcessingRepository, batch: list[str], kind: Kind, *, pr
                 and previous is not None
                 and previous == input_hash
                 and job['payload'].get('input_revision') == revision
-                and (
-                    job['reason_code'] == 'ai-permission'
-                    and repository.inputs.live_settings(item)['public_ai']
-                    or job['reason_code'] in ('ai-permission', 'processor-config')
-                    and repository.inputs.can_start(item, repository.inputs.processing_feed(item))
-                )
+                and (job['reason_code'] == 'ai-permission' and repository.inputs.live_settings(item)['public_ai'])
             ):
                 action = 'unblock'
             if action == 'unblock':

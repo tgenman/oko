@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
 from tests.support.cards import read_all_cards
-from tests.support.filters import FilterSource, setup_filters, transport
+from tests.support.filters import FilterSource, setup_filters, filter_model
 from tests.support.presence import presence
 from tests.support.publications import filter_state
 from tests.support.reader import HEADERS, wait_for
@@ -13,7 +13,7 @@ from tests.support.sources import LateSource
 
 def test_feed_completion_includes_hidden_and_preserves_subscription(tmp_path):
     with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', ai_transport=transport([])), headers=HEADERS
+        create_app(tmp_path, source=FilterSource(), token='test', codex_client=filter_model([])), headers=HEADERS
     ) as client:
         setup_filters(client)
         wait_for(

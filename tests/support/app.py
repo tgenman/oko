@@ -18,7 +18,6 @@ class UnavailableCodex(CodexClient):
     async def check(self) -> dict[str, Any]:
         return dict(
             available=False,
-            local=False,
             auth='synthetic',
             version=None,
             limits_checked=False,
@@ -104,7 +103,6 @@ def create_app(root: Path, **options: Any) -> FastAPI:
         youtube_captions=NoCaptions(),
         youtube_history=EmptyHistory(),
         rss_transport=RejectTransport(),
-        ai_transport=RejectTransport(),
     )
     if options.get('rss_transport') is not None and options.get('youtube_history') is None:
         defaults['youtube_history'] = AtomHistory(options['rss_transport'])

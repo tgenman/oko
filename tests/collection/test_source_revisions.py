@@ -1,3 +1,6 @@
+from tests.support.codex import allow_codex, configure_codex
+from tests.support.codex import CodexService
+
 """Revision lifecycle through the agreed reader API and external HTTP seam."""
 
 from tests.support.publications import captions_state, body_text, subtitle_text, loading
@@ -187,11 +190,10 @@ def test_interrupted_version_publish_keeps_old_until_fresh_retry(tmp_path):
 @pytest.mark.skip(reason='Ручная пересборка вместо автоматического обновления: задача #216')
 def test_late_ai_response_cannot_publish_theses_for_superseded_version(tmp_path):
     import asyncio
-    import json
     import threading
     from tests.support.source import publication
     from tests.support.synthetic_material import material as Material
-    from tests.support.models import model_transport
+    from tests.support.models import summary_model
 
     class Editable:
         changes = None
@@ -203,15 +205,13 @@ def test_late_ai_response_cannot_publish_theses_for_superseded_version(tmp_path)
         async def fetch(self, publication):
             return Material('Новость', self.text)
 
-    class Held(httpx.AsyncBaseTransport):
+    class Held:
         started = threading.Event()
         release = threading.Event()
-        native = model_transport([])
+        native = summary_model([])
 
-        async def handle_async_request(self, request):
-            if request.url.path != '/v1/chat/completions':
-                return self.native.handler(request)
-            task = json.loads(json.loads(request.content)['messages'][1]['content'])
+        async def __call__(self, request):
+            task = request
             text = task['sources'][0]['text']
             if text == 'Старое утверждение':
                 self.started.set()
@@ -222,24 +222,14 @@ def test_late_ai_response_cannot_publish_theses_for_superseded_version(tmp_path)
                         pass
             ref = task['sources'][0]
             result = dict(points=[dict(text=text, sources=[dict(id=ref['id'], url=ref['url'])])])
-            return httpx.Response(
-                200,
-                json={
-                    'choices': [
-                        {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}
-                    ]
-                },
-            )
+            return result
 
     source, held = Editable(), Held()
     with TestClient(
-        create_app(tmp_path, source=source, token='test-token', ai_transport=held), headers=HEADERS
+        create_app(tmp_path, source=source, token='test-token', codex_client=CodexService(held)), headers=HEADERS
     ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True})
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
+        allow_codex(client)
         presence(client, 'test')
         item = wait_cards(client)[0]['id']
         try:
@@ -312,7 +302,7 @@ def test_youtube_title_edit_is_visible_but_leaving_atom_window_is_not_deletion(t
 def test_revision_waits_for_public_ai_permission_instead_of_reusing_old_theses(tmp_path):
     from tests.support.source import publication
     from tests.support.synthetic_material import material as Material
-    from tests.support.models import model_transport
+    from tests.support.models import summary_model
 
     class Editable:
         changes = None
@@ -326,20 +316,17 @@ def test_revision_waits_for_public_ai_permission_instead_of_reusing_old_theses(t
 
     source, calls = Editable(), []
     with TestClient(
-        create_app(tmp_path, source=source, token='test-token', ai_transport=model_transport(calls)), headers=HEADERS
+        create_app(tmp_path, source=source, token='test-token', codex_client=summary_model(calls)), headers=HEADERS
     ) as client:
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'https://remote.test', 'model': 'local:latest', 'local_execution': False},
-        )
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True})
+        configure_codex(client)
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         feed = 'fixture'
         client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
         presence(client, 'test')
         item = wait_cards(client)[0]['id']
         wait_for(client, lambda: client.get('/api/v3/publication/' + item).json()['theses']['result'])
         client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
-        count = sum(r.url.path == '/v1/chat/completions' for r in calls)
+        count = len(calls)
         source.text = 'Правка с закрытым доступом AI'
         client.post('/api/v3/collect')
         material = wait_for(
@@ -348,7 +335,7 @@ def test_revision_waits_for_public_ai_permission_instead_of_reusing_old_theses(t
         )
         assert material['theses']['result'] is None
         time.sleep(0.1)
-        assert sum(r.url.path == '/v1/chat/completions' for r in calls) == count
+        assert len(calls) == count
         wait_for(
             client,
             lambda: any(

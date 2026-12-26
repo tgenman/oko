@@ -10,7 +10,7 @@ from oko.storage.library import material_read
 
 
 class SettingsRepository:
-    _STATE_KEYS = frozenset(('processor:codex', 'processor:llamacpp'))
+    _STATE_KEYS = frozenset({'processor:codex'})
 
     def __init__(self, db: Connection) -> None:
         self.db = db

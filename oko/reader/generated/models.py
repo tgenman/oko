@@ -253,32 +253,6 @@ class Importance(RootModel[Literal["normal", "elevated", "high"]]):
     root: Literal["normal", "elevated", "high"] = Field(..., examples=["normal"])
 
 
-class LocalProcessorCheck(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    locality: Literal["local", "remote"]
-    model: StrictStr
-    models: list[StrictStr]
-
-
-class LocalProcessorConfiguration(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    endpoint: StrictStr = Field(..., max_length=2000, title="Endpoint")
-    local_execution: StrictBool = Field(..., title="Local Execution")
-    model: StrictStr = Field(..., max_length=200, min_length=1, title="Model")
-
-
-class LocalProcessorConfigurationRequest(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    endpoint: StrictStr = Field(..., max_length=2000, title="Endpoint")
-    local_execution: StrictBool = Field(default=False, title="Local Execution")
-    model: StrictStr = Field(..., max_length=200, min_length=1, title="Model")
-
-
-class LocalProcessorState(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    configuration: LocalProcessorConfiguration | None
-
-
 class MediaUrl(RootModel[StrictStr]):
     model_config = ConfigDict(allow_inf_nan=False)
     root: StrictStr = Field(
@@ -340,29 +314,15 @@ class ProblemCode(
     ] = Field(..., examples=["processor_not_configured"])
 
 
-class ProcessorId(RootModel[Literal["codex", "llamacpp"]]):
+class ProcessorId(RootModel[Literal["codex"]]):
     model_config = ConfigDict(allow_inf_nan=False)
-    root: Literal["codex", "llamacpp"] = Field(..., examples=["codex"])
+    root: Literal["codex"] = Field(..., examples=["codex"])
 
 
 class ProcessorResource(WireModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["processor"]
     processor_id: ProcessorId
-
-
-class ProcessorSelection1(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(
-        ..., examples=["codex"], max_length=200, pattern="^llamacpp:.+$"
-    )
-
-
-class ProcessorSelection(RootModel[Literal["codex", "llamacpp"] | ProcessorSelection1]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: Literal["codex", "llamacpp"] | ProcessorSelection1 = Field(
-        ..., examples=["codex"]
-    )
 
 
 class PublicationBlock1(WireModel):
@@ -456,7 +416,7 @@ class SettingKey(
             "prompt_theses",
             "prompt_filters",
             "filter_enabled",
-            "processor",
+            "public_ai",
         ]
     ]
 ):
@@ -467,7 +427,7 @@ class SettingKey(
         "prompt_theses",
         "prompt_filters",
         "filter_enabled",
-        "processor",
+        "public_ai",
     ] = Field(..., examples=["originals"])
 
 
@@ -529,7 +489,6 @@ class SettingsPatch(WireModel):
     )
     filter_enabled: StrictBool | None | MISSING = MISSING
     originals: StrictBool | None | MISSING = MISSING
-    processor: ProcessorSelection | None | MISSING = MISSING
     prompt_filters: PromptFilters | None | MISSING = MISSING
     prompt_theses: PromptTheses | None | MISSING = MISSING
     retry_initial_seconds: RetryInitialSeconds | None | MISSING = Field(
@@ -580,7 +539,6 @@ class StoredOverrides(WireModel):
     model_config = ConfigDict(extra="forbid")
     filter_enabled: StrictBool | MISSING = MISSING
     originals: StrictBool | MISSING = MISSING
-    processor: ProcessorSelection | MISSING = MISSING
     prompt_filters: StrictStr | MISSING = Field(default=MISSING, max_length=20000)
     prompt_theses: StrictStr | MISSING = Field(default=MISSING, max_length=20000)
     theses: StrictBool | MISSING = MISSING
@@ -1349,7 +1307,6 @@ class CodexAvailable(WireModel):
     model_config = ConfigDict(extra="forbid")
     auth: Literal["chatgpt", "api_key"]
     limits_checked: StrictBool
-    local: StrictBool
     quota_windows: list[QuotaWindow]
     state: Literal["available"]
     version: StrictStr | None
@@ -1359,7 +1316,6 @@ class CodexUnavailable(WireModel):
     model_config = ConfigDict(extra="forbid")
     auth: Literal["unknown", "missing", "chatgpt", "api_key", "unchecked"]
     limits_checked: StrictBool
-    local: StrictBool | None
     message: StrictStr
     quota_windows: list[QuotaWindow]
     reason: Literal[
@@ -1431,12 +1387,6 @@ class DiagnosticReceipt(
             }
         ],
     )
-
-
-class EffectiveProcessor(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    origin: SettingOrigin
-    value: ProcessorSelection
 
 
 class EffectivePrompt(WireModel):
@@ -1627,7 +1577,6 @@ class CodexAvailability(RootModel[CodexAvailable | CodexUnavailable]):
             {
                 "auth": "chatgpt",
                 "limits_checked": False,
-                "local": False,
                 "quota_windows": [],
                 "state": "available",
                 "version": None,
@@ -1646,7 +1595,6 @@ class EffectiveSettingsValues(WireModel):
     model_config = ConfigDict(extra="forbid")
     filter_enabled: EffectiveToggle
     originals: EffectiveToggle
-    processor: EffectiveProcessor
     prompt_filters: EffectivePrompt
     prompt_theses: EffectivePrompt
     theses: EffectiveToggle
@@ -1925,7 +1873,6 @@ class EffectiveSettingsSnapshot(
                 "effective": {
                     "filter_enabled": {"origin": {"scope": "default"}, "value": False},
                     "originals": {"origin": {"scope": "default"}, "value": False},
-                    "processor": {"origin": {"scope": "default"}, "value": "codex"},
                     "prompt_filters": {
                         "origin": {"scope": "default"},
                         "value": "example",

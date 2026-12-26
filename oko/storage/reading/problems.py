@@ -95,8 +95,7 @@ class Problems:
             if queued and code is None and row['status'] in ('pending', 'running') and youtube['next_at'] > now:
                 continue
             code = code or 'work-' + kind
-            # One missing model stops every feed: the reader fixes it once.
-            key = (code, 'processor-config', '') if code == 'processor-config' else (code, kind, row['feed'])
+            key = (code, kind, row['feed'])
             groups.setdefault(key, []).append(row)
         return [self._job_group(code, kind, feed, members) for (code, kind, feed), members in groups.items()]
 
@@ -111,14 +110,10 @@ class Problems:
             if status in ('done', 'failed')
             else 'Проверьте доступность источника.'
             if status == 'unavailable'
-            else 'Откройте настройки обработчика.'
-            if code == 'processor-config'
             else 'Око повторит попытку автоматически.'
         )
         values: dict[str, Any] = dict(
-            title='Требуется настройка обработчика'
-            if code == 'processor-config'
-            else _TITLES.get(kind, 'Не удалось обработать материал'),
+            title=_TITLES.get(kind, 'Не удалось обработать материал'),
             next_step=next_step,
             objects=[
                 dict(kind=object_kind, id=identity)
@@ -213,9 +208,7 @@ class Problems:
         subscriptions = self.subscriptions
         for configuration in (subscriptions.effective('oko', 'global'), *subscriptions.effective_feeds().values()):
             values = configuration['effective']
-            if values['processor']['value'] == 'codex' and any(
-                values[key]['value'] for key in ('theses', 'prompt_filters')
-            ):
+            if any(values[key]['value'] for key in ('theses', 'prompt_filters')):
                 return [
                     _problem(
                         'codex-choice',

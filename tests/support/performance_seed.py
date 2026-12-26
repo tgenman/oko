@@ -8,7 +8,7 @@ import argparse
 import json
 from pathlib import Path
 
-from oko.processing.config import ProcessorConfig
+from oko.processing.execution import CodexSettings
 from oko.storage.transaction import transaction
 from oko.subscriptions.subscriptions import Overrides
 from tests.support.library_templates import templates
@@ -40,9 +40,7 @@ def saved_library(root: Path, per_feed: int) -> dict[str, object]:
                     ),
                 )['id']
             )
-        subscription_action(
-            store, 'update_settings', 'oko', 'global', Overrides(theses=False, prompt_filters='', processor='llamacpp')
-        )
+        subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=False, prompt_filters=''))
         with transaction(store.db):
             store.collection_jobs.enqueue_discovery(feeds[0])
         discovery = claim_job(store, store.clock(), feeds=[feeds[0]])
@@ -80,8 +78,10 @@ def saved_library(root: Path, per_feed: int) -> dict[str, object]:
             )
         storage_action(
             store.effects,
-            'configure_processor',
-            ProcessorConfig(endpoint='http://localhost:9931', model='local:latest', local_execution=True),
+            'configure_codex',
+            CodexSettings.model_validate(
+                {kind: dict(model='synthetic', reasoning_effort='low', fast=False) for kind in ('filter', 'theses')}
+            ),
         )
         subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=False))
         storage_action(store.effects, 'settings_changed')

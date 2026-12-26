@@ -113,7 +113,6 @@ test('changing URL rejects late verification, errors retry and duplicate opens e
     await r.page.evaluate(() => {
       const t = readerTransport;
       t.replies.set('/api/v3/subscriptions', {body: {folders: [], feeds: []}});
-      t.replies.set('/api/v3/processors/llamacpp', {body: null});
       t.held.set('/api/v3/feeds/verify', true);
     });
     await openReading(r.page);

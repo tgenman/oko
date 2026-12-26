@@ -1,6 +1,5 @@
 from tests.support.publications import filter_state
 from tests.support.cards import read_all_cards
-from tests.support.presence import presence
 from fastapi.testclient import TestClient
 from tests.support.app import create_app
 from tests.support.reader import HEADERS
@@ -20,10 +19,10 @@ def test_navigation_counts_loading_publications_and_empty_feeds(tmp_path):
 
 
 def test_completion_metadata_includes_hidden_and_survives_restart(tmp_path):
-    from tests.support.filters import FilterSource, transport, setup_filters
+    from tests.support.filters import FilterSource, filter_model, setup_filters
     from tests.support.reader import wait_for
 
-    options = dict(source=FilterSource(), token='test', api_only=True, ai_transport=transport([]))
+    options = dict(source=FilterSource(), token='test', api_only=True, codex_client=filter_model([]))
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
         setup_filters(client)
         cards = wait_for(

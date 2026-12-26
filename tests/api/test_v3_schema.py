@@ -144,7 +144,6 @@ def test_error_envelope_and_problem_contract():
     assert not accepts('ErrorEnvelope', dict(code='other', message='Invalid', details=None, diagnostic_id=None))
     unavailable = {
         'state': 'unavailable',
-        'local': None,
         'auth': 'unknown',
         'version': None,
         'limits_checked': False,
@@ -153,14 +152,15 @@ def test_error_envelope_and_problem_contract():
         'message': 'Availability has not been checked',
     }
     assert accepts('CodexAvailability', unavailable)
+    assert not accepts('CodexAvailability', dict(unavailable, local=True))
     problem = dict(contract()['components']['schemas']['CurrentProblem']['examples'][0])
     assert accepts('CurrentProblem', problem)
     assert 'updated_at' not in problem
     assert 'count' not in problem
 
 
-def test_saved_model_bound_processor_and_unknown_historical_choice_are_explicit():
-    assert accepts('SettingsPatch', {'processor': 'llamacpp:local/model-v2'})
+def test_processor_selection_is_rejected_at_all_scopes():
+    assert not accepts('SettingsPatch', {'processor': 'codex'})
     assert not accepts('SettingsPatch', {'processor': 'unknown-processor'})
     assert not accepts('StoredOverrides', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
     assert not accepts('SettingsPatch', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
@@ -168,7 +168,6 @@ def test_saved_model_bound_processor_and_unknown_historical_choice_are_explicit(
         'CodexAvailability',
         {
             'state': 'unavailable',
-            'local': None,
             'auth': 'unchecked',
             'version': None,
             'limits_checked': False,

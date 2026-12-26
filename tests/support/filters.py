@@ -1,10 +1,11 @@
+from tests.support.codex import allow_codex
+from tests.support.codex import CodexService
 from oko.collection.contracts import DiscoveryResult
 
 from tests.support.presence import presence
-import json, httpx
 from tests.support.source import publication
 from tests.support.synthetic_material import material as Material
-from tests.support.models import model_transport
+from tests.support.models import summary_model
 from tests.support.reader import wait_for
 
 
@@ -29,46 +30,36 @@ class FilterSource:
         )
 
 
-def transport(calls, *, theses=False):
-    native = model_transport(calls)
+def filter_model(calls, *, theses=False):
+    native = summary_model(calls)
 
-    def respond(request):
-        if request.url.path != '/v1/chat/completions':
-            return native.handler(request)
-        task = json.loads(json.loads(request.content)['messages'][1]['content'])
+    def respond(task):
         if task['operation'] != 'filter':
             assert theses and task['operation'] == 'theses', (
                 f'Filter model does not support operation: {task["operation"]}'
             )
-            return native.handler(request)
-        calls.append(request)
+            return native.handler(task)
+        calls.append(task)
         text = task['sources'][0]['text']
         result = dict(
             hidden=text.startswith('Реклама:'),
             reason='Реклама' if 'Реклама:' in text else '',
             removed=['Реклама: купите курс.'] if text.startswith('Открылась') else [],
         )
-        return httpx.Response(
-            200,
-            json={
-                'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}]
-            },
-        )
+        return result
 
-    return httpx.MockTransport(respond)
+    return CodexService(respond)
 
 
-def setup_filters(client):
-    client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': '', 'processor': 'llamacpp'})
+def setup_filters(client, *, permit=True):
+    client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
     presence(client, 'reader')
     wait_for(
         client, lambda: len(c := client.get('/api/v3/cards').json()['items']) == 3 and all(not x['loading'] for x in c)
     )
-    client.put(
-        '/api/v3/processors/llamacpp',
-        json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-    )
+    if permit:
+        allow_codex(client)
     client.patch(
         '/api/v3/settings/oko/global',
-        json={'processor': 'llamacpp', 'prompt_filters': 'Убирай рекламу. Сохраняй законы.'},
+        json={'prompt_filters': 'Убирай рекламу. Сохраняй законы.'},
     )

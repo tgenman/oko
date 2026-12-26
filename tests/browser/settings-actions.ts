@@ -1,11 +1,10 @@
 import type {Page} from 'playwright';
 import {expect} from 'playwright/test';
-const sections = {theses: 'Reading', prompt_theses: 'Prompts', prompt_filters: 'Filtering', processor: 'Processor'};
+const sections = {theses: 'Reading', prompt_theses: 'Prompts', prompt_filters: 'Filtering'};
 const titles = {
   theses: 'Publication Summaries',
   prompt_theses: 'Summary Prompt',
   prompt_filters: 'Filtering Rules',
-  processor: 'Processor',
 };
 async function settingsHome(page: Page) {
   const dialog = page.locator('dialog[open]');
@@ -17,10 +16,10 @@ async function editSetting(page: Page, key: keyof typeof sections) {
   await page.getByRole('button', {name: sections[key], exact: true}).click();
   await page.getByRole('button', {name: titles[key], exact: true}).click();
 }
-async function modelPage(page: Page, title = 'llama.cpp') {
+async function modelPage(page: Page, title = 'Codex') {
   await settingsHome(page);
   await page.getByRole('button', {name: /^Models/}).click();
-  await page.locator('[data-settings-target="' + (title === 'Codex' ? 'codex' : 'llamacpp') + '"]').click();
+  await page.locator('[data-settings-target="' + title.toLowerCase() + '"]').click();
 }
 async function feedOptions(page: Page) {
   const connection = page.locator('[data-settings-page=feed-connection]');
@@ -39,3 +38,6 @@ async function feedOptions(page: Page) {
   await link.click();
 }
 export {editSetting, settingsHome, modelPage, feedOptions};
+
+const syntheticChoice = {model: 'synthetic', reasoning_effort: 'low', fast: false};
+export const syntheticChoices = {filter: syntheticChoice, theses: syntheticChoice};

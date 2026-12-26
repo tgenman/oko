@@ -14,7 +14,7 @@ from oko.collection.contracts import CaptionsClient
 from oko.collection.youtube.history import HistoryClient
 from oko.diagnostics import Journal, active_journal, record_caught
 from oko.execution import ActionError, Execution
-from oko.processing.codex import CodexClient, LocalCodex
+from oko.processing.codex import CodexClient, DisconnectedCodex
 from oko.storage.database import DATABASE_ERRORS
 from oko.storage.store import Store
 from oko.storage.transaction import transaction
@@ -60,7 +60,6 @@ class Host:
         source_feed: str,
         rss_enabled: bool,
         rss_transport: httpx.AsyncBaseTransport | None,
-        ai_transport: httpx.AsyncBaseTransport | None = None,
         codex_client: CodexClient | None = None,
         youtube_captions: CaptionsClient | None = None,
         youtube_history: HistoryClient | None = None,
@@ -73,7 +72,7 @@ class Host:
         self._supervised = supervised
         self._restart_at: float | None = None
         self.execution = Execution()
-        self.codex = codex_client or LocalCodex()
+        self.codex = codex_client or DisconnectedCodex()
         self.collection = CollectionWorker(
             self.execution,
             source,
@@ -87,8 +86,8 @@ class Host:
             wall_clock,
         )
         self.jobs = self.collection.jobs
-        self.filters = FilterWorker(self.execution, self.jobs, clock, self.codex, ai_transport)
-        self.summaries = SummaryWorker(self.execution, self.jobs, clock, self.codex, ai_transport)
+        self.filters = FilterWorker(self.execution, self.jobs, clock, self.codex)
+        self.summaries = SummaryWorker(self.execution, self.jobs, clock, self.codex)
         self._root, self._source, self._source_feed = root, source, source_feed
         self._fault, self._clock, self._wall_clock = fault, clock, wall_clock
         self._shutdown = shutdown

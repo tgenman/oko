@@ -1,3 +1,4 @@
+from tests.support.codex import CodexService
 from oko.storage.transaction import transaction
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.worker_library import worker_library
@@ -45,21 +46,18 @@ def test_linked_title_change_rollback_restores_running_parent(tmp_path):
 def test_linked_title_roundtrip_rejects_real_late_model_reply(tmp_path):
     import asyncio
 
-    import httpx
-
-    from tests.support.filters import transport
+    from tests.support.filters import filter_model
     from tests.support.source import StructuredSource
     from tests.support.synthetic_material import material as Material
     from tests.support.worker_library import saved, workers
 
     async def scenario():
         entered, release = asyncio.Event(), asyncio.Event()
-        native = transport([], theses=True)
+        native = filter_model([], theses=True)
 
         async def model(request):
-            if request.url.path == '/v1/chat/completions':
-                entered.set()
-                await release.wait()
+            entered.set()
+            await release.wait()
             return native.handler(request)
 
         store, item, execution, tasks = worker_library(tmp_path)
@@ -75,7 +73,7 @@ def test_linked_title_roundtrip_rejects_real_late_model_reply(tmp_path):
                     (item,),
                 )
                 store.processing.reconcile_accepted_item(item)
-            worker = workers(execution, tasks, httpx.MockTransport(model))[0]
+            worker = workers(execution, tasks, CodexService(model))[0]
             await worker.tick()
             await asyncio.wait_for(entered.wait(), 2)
             old_job = tasks._ai_job

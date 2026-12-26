@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from tests.support.synthetic_source import SyntheticSource
 import oko.__main__ as entrypoint
-from tests.support.app import create_app, OwnedServerTransport
+from tests.support.app import create_app
 
 
 def fault(point: str) -> None:
@@ -36,7 +36,6 @@ if __name__ == '__main__':
     synthetic = '--synthetic-source' in sys.argv
     if synthetic:
         sys.argv.remove('--synthetic-source')
-    origin = os.environ.get('OKO_TEST_MODEL_ORIGIN')
 
     def fixture_app(root, **options):
         if os.environ.get('OKO_TEST_WEB_MEDIA'):
@@ -56,8 +55,6 @@ if __name__ == '__main__':
                 return float(Path(clock_file).read_text())
 
             options.update(clock=tick, wall_clock=tick)
-        if origin:
-            options['ai_transport'] = OwnedServerTransport(origin)
         if synthetic:
             options['rss_enabled'] = False
         app = create_app(root, **options)

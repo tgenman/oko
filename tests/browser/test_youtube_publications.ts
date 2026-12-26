@@ -1,3 +1,4 @@
+import {syntheticChoices} from './settings-actions.ts';
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
@@ -9,16 +10,14 @@ for (const initial of ['ready', 'error'] as const)
     const r = await productionReader(t, {publicationPipeline: true});
     await r.setYoutubeState(initial);
     await r.setMediaState('held');
-    await r.api('processors/llamacpp', 'PUT', {
-      endpoint: 'http://localhost:9931',
-      model: 'local:latest',
-      local_execution: true,
-    });
-    await r.api('settings/oko/global', 'PATCH', {processor: 'llamacpp', theses: true, prompt_filters: ''});
+    await r.api('processors/codex', 'PUT', syntheticChoices);
+    await r.api('settings/oko/global', 'PATCH', {theses: true, prompt_filters: ''});
     await r.openReader();
     await addSources(r.api, [
       ['https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa', 'Synthetic YouTube', 'Inbox'],
     ]);
+    for (const feed of (await r.api('subscriptions')).feeds)
+      await r.api('feeds/' + feed.id, 'PATCH', {public_ai: true});
     await expect(r.page.locator('[data-card]')).toHaveCount(1);
     await r.page.locator('[data-card]').click();
     const card = (await r.api('cards')).items[0];

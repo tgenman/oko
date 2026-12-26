@@ -120,7 +120,6 @@ export type CodexAvailability = ({
 export type CodexAvailable = {
     auth: 'chatgpt' | 'api_key';
     limits_checked: boolean;
-    local: boolean;
     quota_windows: Array<QuotaWindow>;
     state: 'available';
     version: string | null;
@@ -193,7 +192,6 @@ export type CodexProcessorState = {
 export type CodexUnavailable = {
     auth: 'unknown' | 'missing' | 'chatgpt' | 'api_key' | 'unchecked';
     limits_checked: boolean;
-    local: boolean | null;
     message: string;
     quota_windows: Array<QuotaWindow>;
     reason: 'not_installed' | 'not_authenticated' | 'quota_exhausted' | 'unavailable';
@@ -423,11 +421,6 @@ export type EffectiveFeedRefreshMinutes = {
     value: number;
 };
 
-export type EffectiveProcessor = {
-    origin: SettingOrigin;
-    value: ProcessorSelection;
-};
-
 export type EffectivePrompt = {
     origin: SettingOrigin;
     value: string;
@@ -444,7 +437,6 @@ export type EffectiveSettingsSnapshot = ({
 export type EffectiveSettingsValues = {
     filter_enabled: EffectiveToggle;
     originals: EffectiveToggle;
-    processor: EffectiveProcessor;
     prompt_filters: EffectivePrompt;
     prompt_theses: EffectivePrompt;
     theses: EffectiveToggle;
@@ -695,52 +687,6 @@ export type HistoryWaiting = {
 
 export type Importance = 'normal' | 'elevated' | 'high';
 
-export type LocalProcessorCheck = {
-    locality: 'local' | 'remote';
-    model: string;
-    models: Array<string>;
-};
-
-/**
- * ProcessorConfig
- */
-export type LocalProcessorConfiguration = {
-    /**
-     * Endpoint
-     */
-    endpoint: string;
-    /**
-     * Local Execution
-     */
-    local_execution: boolean;
-    /**
-     * Model
-     */
-    model: string;
-};
-
-/**
- * ProcessorConfig
- */
-export type LocalProcessorConfigurationRequest = {
-    /**
-     * Endpoint
-     */
-    endpoint: string;
-    /**
-     * Local Execution
-     */
-    local_execution?: boolean;
-    /**
-     * Model
-     */
-    model: string;
-};
-
-export type LocalProcessorState = {
-    configuration: LocalProcessorConfiguration | null;
-};
-
 export type MaterialResource = {
     kind: 'material';
     material_id: OpaqueId;
@@ -816,14 +762,12 @@ export type ProblemSnapshot = {
     updated_at: Timestamp;
 };
 
-export type ProcessorId = 'codex' | 'llamacpp';
+export type ProcessorId = 'codex';
 
 export type ProcessorResource = {
     kind: 'processor';
     processor_id: ProcessorId;
 };
-
-export type ProcessorSelection = 'codex' | 'llamacpp' | string;
 
 export type PublicationBlock = {
     role: 'body' | 'description';
@@ -1069,7 +1013,7 @@ export type RuntimeStatus = {
     youtube: YouTubeState;
 };
 
-export type SettingKey = 'originals' | 'theses' | 'prompt_theses' | 'prompt_filters' | 'filter_enabled' | 'processor';
+export type SettingKey = 'originals' | 'theses' | 'prompt_theses' | 'prompt_filters' | 'filter_enabled' | 'public_ai';
 
 export type SettingOrigin = ({
     scope: 'default';
@@ -1088,7 +1032,6 @@ export type SettingsPatch = {
     feed_refresh_minutes?: number | null;
     filter_enabled?: boolean | null;
     originals?: boolean | null;
-    processor?: ProcessorSelection | null;
     prompt_filters?: string | null;
     prompt_theses?: string | null;
     /**
@@ -1160,7 +1103,6 @@ export type StatusSummary = {
 export type StoredOverrides = {
     filter_enabled?: boolean;
     originals?: boolean;
-    processor?: ProcessorSelection;
     prompt_filters?: string;
     prompt_theses?: string;
     theses?: boolean;
@@ -3091,125 +3033,6 @@ export type CodexModelsResponses = {
 };
 
 export type CodexModelsResponse = CodexModelsResponses[keyof CodexModelsResponses];
-
-export type ProcessorConfigData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v3/processors/llamacpp';
-};
-
-export type ProcessorConfigErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: ErrorEnvelope;
-};
-
-export type ProcessorConfigError = ProcessorConfigErrors[keyof ProcessorConfigErrors];
-
-export type ProcessorConfigResponses = {
-    /**
-     * Read an explicitly absent or present local processor configuration.
-     */
-    200: LocalProcessorState;
-};
-
-export type ProcessorConfigResponse = ProcessorConfigResponses[keyof ProcessorConfigResponses];
-
-export type ProcessorSaveData = {
-    body: LocalProcessorConfigurationRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v3/processors/llamacpp';
-};
-
-export type ProcessorSaveErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    400: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: ErrorEnvelope;
-};
-
-export type ProcessorSaveError = ProcessorSaveErrors[keyof ProcessorSaveErrors];
-
-export type ProcessorSaveResponses = {
-    /**
-     * Replace the full processor configuration; validate endpoint and model before accepting the local settings change.
-     */
-    200: LocalProcessorState;
-};
-
-export type ProcessorSaveResponse = ProcessorSaveResponses[keyof ProcessorSaveResponses];
-
-export type ProcessorCheckData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v3/processors/llamacpp/check';
-};
-
-export type ProcessorCheckErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    409: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: ErrorEnvelope;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: ErrorEnvelope;
-};
-
-export type ProcessorCheckError = ProcessorCheckErrors[keyof ProcessorCheckErrors];
-
-export type ProcessorCheckResponses = {
-    /**
-     * Probe the configured processor and report execution locality by code, without starting material processing.
-     */
-    200: LocalProcessorCheck;
-};
-
-export type ProcessorCheckResponse = ProcessorCheckResponses[keyof ProcessorCheckResponses];
 
 export type PublicationData = {
     body?: never;

@@ -160,7 +160,7 @@ def material_inputs(db: Database, identities: set[str], *, cards_only: bool = Fa
                 value.settings.setdefault(('folder', row['folder_id']), {})
                 for scope, owner, field, setting in row['reader_settings']:
                     value.settings.setdefault((scope, owner), {})[field] = setting
-        keys = ['settings-version', 'processor:codex', 'processor:llamacpp'] + ['settings-version:' + f for f in feeds]
+        keys = ['settings-version', 'processor:codex'] + ['settings-version:' + f for f in feeds]
         value.state_keys = set(keys)
         for start in range(0, len(keys), 400):
             batch = keys[start : start + 400]

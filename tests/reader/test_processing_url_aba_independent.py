@@ -1,22 +1,21 @@
+from tests.support.codex import CodexService
 import asyncio
 
-import httpx
 
 from oko.collection.adapters import ExternalKey, ExternalReference, Platform
 from oko.storage.transaction import transaction
-from tests.support.filters import transport
+from tests.support.filters import filter_model
 from tests.support.worker_library import pass_worker, worker_library, workers
 
 
 def test_url_round_trip_revokes_running_summary_attempt(tmp_path):
     async def scenario():
         entered, release = asyncio.Event(), asyncio.Event()
-        native = transport([], theses=True)
+        native = filter_model([], theses=True)
 
         async def model(request):
-            if request.url.path == '/v1/chat/completions':
-                entered.set()
-                await release.wait()
+            entered.set()
+            await release.wait()
             return native.handler(request)
 
         store, item, execution, tasks = worker_library(tmp_path)
@@ -24,7 +23,7 @@ def test_url_round_trip_revokes_running_summary_attempt(tmp_path):
             await pass_worker(workers(execution, tasks)[0], tasks)
             tasks._ai = None
             tasks._ai_job = None
-            worker = workers(execution, tasks, httpx.MockTransport(model))[1]
+            worker = workers(execution, tasks, CodexService(model))[1]
             await worker.tick()
             await asyncio.wait_for(entered.wait(), 2)
             old = tasks._ai_job
@@ -47,12 +46,11 @@ def test_url_round_trip_revokes_running_summary_attempt(tmp_path):
 def test_url_change_rejects_result_referencing_old_url(tmp_path):
     async def scenario():
         entered, release = asyncio.Event(), asyncio.Event()
-        native = transport([], theses=True)
+        native = filter_model([], theses=True)
 
         async def model(request):
-            if request.url.path == '/v1/chat/completions':
-                entered.set()
-                await release.wait()
+            entered.set()
+            await release.wait()
             return native.handler(request)
 
         store, item, execution, tasks = worker_library(tmp_path)
@@ -60,7 +58,7 @@ def test_url_change_rejects_result_referencing_old_url(tmp_path):
             await pass_worker(workers(execution, tasks)[0], tasks)
             tasks._ai = None
             tasks._ai_job = None
-            await workers(execution, tasks, httpx.MockTransport(model))[1].tick()
+            await workers(execution, tasks, CodexService(model))[1].tick()
             await asyncio.wait_for(entered.wait(), 2)
             row = store.db.execute('SELECT platform,external_id FROM publications WHERE id=%s', (item,)).fetchone()
             with transaction(store.db):

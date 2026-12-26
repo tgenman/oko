@@ -74,7 +74,6 @@ def run(*, fault: Callable[[str], None] = lambda _: None, source: FeedAdapter | 
     parser.add_argument('--tls-cert', type=Path, help='PEM цепочка сертификатов для HTTPS в Uvicorn')
     parser.add_argument('--tls-key', type=Path, help='Закрытый PEM ключ для HTTPS в Uvicorn')
     parser.add_argument('--metrics-token-file', type=Path, help='Закрытый ключ только для чтения метрик Prometheus')
-    parser.add_argument('--codex-url', help='Адрес установленного процесса Codex на Mac')
     parser.add_argument('--codex-socket', type=Path, help='Приватный Unix socket host-helper (Linux)')
     parser.add_argument('--codex-token-file', type=Path)
     parser.add_argument('--port', type=int, default=0)
@@ -90,10 +89,7 @@ def run(*, fault: Callable[[str], None] = lambda _: None, source: FeedAdapter | 
             ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(args.tls_cert, args.tls_key)
         except (OSError, ssl.SSLError):
             parser.error('TLS certificate and key could not be loaded')
-    if args.codex_socket and args.codex_url:
-        parser.error('--codex-url and --codex-socket are separate transports')
-    codex_url = 'http://localhost' if args.codex_socket else args.codex_url
-    if bool(codex_url) != bool(args.codex_token_file):
+    if bool(args.codex_socket) != bool(args.codex_token_file):
         parser.error('Codex transport and --codex-token-file must be supplied together')
     if args.persistent and args.api_only:
         parser.error('--persistent and --api-only are separate profiles')
@@ -114,9 +110,9 @@ def run(*, fault: Callable[[str], None] = lambda _: None, source: FeedAdapter | 
             existing(root, not (args.no_browser or args.api_only), api_only=args.api_only, persistent=args.persistent)
             return
         codex_client = None
-        if codex_url:
+        if args.codex_socket:
             codex_client = RemoteCodex(
-                codex_url, args.codex_token_file.read_text().strip(), socket_path=args.codex_socket
+                'http://localhost', args.codex_token_file.read_text().strip(), socket_path=args.codex_socket
             )
         token = secrets.token_urlsafe(32)
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

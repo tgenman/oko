@@ -3,14 +3,13 @@
 import json
 
 from oko.execution import Execution
-from oko.processing.config import ProcessorConfig
+from oko.processing.execution import CodexSettings
 from oko.storage.transaction import transaction
 from oko.subscriptions.subscriptions import Overrides
 from oko.workers.control import JobControl
 from oko.workers.processing import FilterWorker, SummaryWorker
-from tests.support.codex import CodexService
 from tests.support.collection_acceptance import discovered
-from tests.support.filters import transport
+from tests.support.filters import filter_model
 from tests.support.job_claim import claim_job
 from tests.support.source import publication, publication_packet
 from tests.support.storage import Store, ensure_fixture
@@ -24,17 +23,21 @@ def worker_library(root, *, text='Useful text', fault=lambda _: None, database_u
     if database_url is not None:
         storage_action(store.subscriptions, 'set_work_enabled', True)
     ensure_fixture(store.db)
+    with store.db:
+        store.db.execute("UPDATE feeds SET public_ai=1 WHERE id='fixture'")
     storage_action(
         store.effects,
-        'configure_processor',
-        ProcessorConfig(endpoint='http://localhost:9931', model='local:latest', local_execution=True),
+        'configure_codex',
+        CodexSettings.model_validate(
+            {kind: dict(model='synthetic', reasoning_effort='low', fast=False) for kind in ('filter', 'theses')}
+        ),
     )
     subscription_action(
         store,
         'update_settings',
         'oko',
         'global',
-        Overrides(processor='llamacpp', theses=True, prompt_filters='Keep useful text'),
+        Overrides(theses=True, prompt_filters='Keep useful text'),
     )
     storage_action(store.effects, 'settings_changed')
     with transaction(store.db):
@@ -54,12 +57,9 @@ def worker_library(root, *, text='Useful text', fault=lambda _: None, database_u
     return store, item, execution, tasks
 
 
-def workers(execution, tasks, transport_override=None):
-    model = transport_override or transport([], theses=True)
-    return [
-        kind(execution, tasks, execution.require_store().clock, CodexService(), model)
-        for kind in (FilterWorker, SummaryWorker)
-    ]
+def workers(execution, tasks, codex_override=None):
+    model = codex_override or filter_model([], theses=True)
+    return [kind(execution, tasks, execution.require_store().clock, model) for kind in (FilterWorker, SummaryWorker)]
 
 
 async def pass_worker(worker, tasks):

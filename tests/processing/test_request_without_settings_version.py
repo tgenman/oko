@@ -6,7 +6,6 @@ def test_model_request_does_not_require_settings_version():
         operation='filter',
         sources=(InputSource(id='p', version='v1', url='https://example.test/p', title='Title', text='Body'),),
         prompt='Keep useful material',
-        processor='llamacpp',
         generation=1,
     )
     assert 'Keep useful material' in processing_instruction(request)
@@ -20,7 +19,6 @@ def test_processing_input_needs_stage_hash_but_no_global_revision():
         operation='filter',
         sources=(InputSource(id='p', version='v1', url='https://example.test/p', title='Title', text='Body'),),
         prompt='Keep useful material',
-        processor='llamacpp',
         generation=1,
     )
     work = ProcessingInput(
