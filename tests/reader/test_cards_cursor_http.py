@@ -1,8 +1,9 @@
 """Card pages and idempotent viewed commands at the reader HTTP interface."""
 
 from fastapi.testclient import TestClient
-from tests.support.reading_cost import library, traced_app
+
 from tests.support.reader import HEADERS
+from tests.support.reading_cost import library, traced_app
 
 
 def test_card_pages_support_cursor_etag_and_lost_cursor(tmp_path):
@@ -32,11 +33,13 @@ def test_card_pages_support_cursor_etag_and_lost_cursor(tmp_path):
         assert fresh.headers['etag'] != first.headers['etag']
         lost = client.get('/api/v3/cards', params={'feed': feeds[0], 'limit': 2, 'cursor': cursor})
         assert lost.status_code == 409
-        assert lost.json() == {'code': 'cursor_expired'}
+        assert lost.json()['code'] == 'cursor_expired'
+        assert set(lost.json()) == {'code', 'message', 'details', 'diagnostic_id'}
 
 
 def test_corrupt_source_url_becomes_placeholder_without_breaking_page(tmp_path):
     import time
+
     from tests.support.completion_library import library as seed
 
     seed(tmp_path, None, 3)

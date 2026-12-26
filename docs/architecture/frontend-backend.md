@@ -4,7 +4,7 @@
 
 React + strict TypeScript находятся в frontend/src; Vite собирает готовые assets. frontend/src/main.tsx связывает модуль согласования чтения с владельцами настроек и состояния; shell.tsx задаёт структуру, renderer.tsx держит один React root и его именованные portals. Владельцы хранят локальное состояние и управляют своими ресурсами; универсальный application store/router не вводился. reader-session.ts единолично владеет polling/BroadcastChannel/page events; cleanup не отправляет stop/close.
 
-Редактируемый HTTP-контракт — [OpenAPI](../../api/openapi.yaml). Generated Python DTO используются в входных и выходных handlers; доменная валидация выполняется в ReaderApplication и доменных сервисах; Store сохраняет данные. Generated TypeScript SDK задаёт операции. APIreader настраивает отдельный Fetch client и учитывает исходы команд; общие errors/transport сохраняют diagnostic headers, unknown network outcomes и bearer только своего origin. Binary operations выводятся из canonical metadata и читаются как Blob, а media links используют авторизованный raw fetch.
+Редактируемый HTTP-контракт — [OpenAPI](../../api/openapi.yaml). Generated Python DTO используются в входных и выходных handlers; доменная валидация выполняется в ReaderApplication и доменных сервисах; Store сохраняет данные. Generated TypeScript SDK задаёт операции. APIreader настраивает отдельный Fetch client; общие errors/transport сохраняют diagnostic headers, сообщения об обрывах связи и bearer только своего origin. Binary operations выводятся из canonical metadata и читаются как Blob, а media links используют авторизованный raw fetch.
 
 [API-first policy](../../api/README.md) задаёт валидацию схемы и проверку актуальности generated-библиотек. Browser snapshots получают schema2020-12 из canonical bundle и используют Ajv8; ручных wire-схем нет. Standalone Swagger не запускает читатель. Встроенные docs поставляются локально, требуют явного Authorize для Try и не создают reader lease.
 
@@ -54,10 +54,9 @@ BroadcastChannel и событиями страницы.
 
 ## Идемпотентный просмотр карточек
 
-`POST /api/v3/cards/read` принимает фиксированный набор ID и не создаёт receipt.
-После потерянного ответа интерфейс не объявляет сохранение неуспешным: он
-сообщает о неподтверждённом исходе и разрешает явный безопасный повтор того же
-набора. Автоматического повтора нет. Остальные команды сохраняют правила receipts.
+`POST /api/v3/cards/read` принимает фиксированный набор ID.
+После обрыва связи читатель показывает сообщение и перечитывает карточки.
+Повторить действие можно вручную.
 
 ## Админка
 

@@ -1,6 +1,7 @@
 """Conditional HTTP delivery, storage identity and publication changes."""
 
 from fastapi.testclient import TestClient
+
 from tests.support.reader import HEADERS
 from tests.support.reading_cost import library, traced_app, wait_for_recovery
 
@@ -105,7 +106,7 @@ def test_card_etag_changes_when_retry_becomes_due_without_background_write(tmp_p
 
             def schedule():
                 store = app.state.host.require_store()
-                app.state.host.execution.reader_advance = None
+                app.state.host.execution.check_storage = None
                 with store.db:
                     store.db.execute(
                         "UPDATE jobs SET next=10,reason_message='Synthetic wait',reason_code='source-connection' WHERE kind='fetch' AND item=%s",

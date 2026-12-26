@@ -1,43 +1,42 @@
 import asyncio
+import ipaddress
+import math
+import re
+import secrets
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-import re
-import ipaddress
-import math
-import secrets
-import time
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from typing import Any
-
-
 from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
-from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from oko.collection.adapters import FeedAdapter
-from oko.processing.codex import CodexClient
-from oko.host import Host
-from oko.domain.job import TELEGRAM_ONLY
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
 from oko.application.reader import ReaderApplication
-from oko.execution import ActionError
-from oko.reader import api_v3
-from oko.reader.password_auth import PasswordAccess, access_response, install_login
-from oko.reader.http_schemas import SchemaRoute
-from oko.reader.generated.models import BrowserSessionRevoked
+from oko.collection.adapters import FeedAdapter
 from oko.collection.contracts import CaptionsClient
 from oko.collection.youtube.history import HistoryClient
 from oko.diagnostics import (
     Journal,
     active_journal,
-    diagnostic_source,
-    diagnostic_materials,
     capture_scope,
+    diagnostic_materials,
+    diagnostic_source,
     record_caught,
 )
+from oko.domain.job import TELEGRAM_ONLY
+from oko.execution import ActionError
+from oko.host import Host
+from oko.processing.codex import CodexClient
+from oko.reader import api_v3
+from oko.reader.generated.models import BrowserSessionRevoked, DiagnosticId, ErrorEnvelope
+from oko.reader.http_schemas import SchemaRoute
+from oko.reader.password_auth import PasswordAccess, access_response, install_login
 
 
 def create_app(
@@ -211,50 +210,7 @@ def create_app(
     @app.exception_handler(ActionError)
     async def action_error(request: Request, error: ActionError) -> JSONResponse:
         if request.url.path.startswith('/api/v3/'):
-            from oko.reader.generated import models as v3
-
-            command_id = v3.CommandId(request.state.command_id) if request.method != 'GET' else None
-            if error.code == 'runtime_disabled':
-                failure = api_v3.disabled_error(request.state.command_id if request.method != 'GET' else None)
-                return api_v3.error_response(failure.status, failure.value)
-            if runtime.stopped:
-                return api_v3.error_response(
-                    409,
-                    v3.ErrorEnvelope(
-                        v3.RuntimeStoppedError(
-                            code='runtime_stopped',
-                            message='Око остановлено',
-                            details=None,
-                            diagnostic_id=None,
-                            command_id=command_id,
-                        )
-                    ),
-                )
-            if error.kind == 'unavailable':
-                return api_v3.error_response(
-                    503,
-                    v3.ErrorEnvelope(
-                        v3.StorageUnavailableError(
-                            code='storage_unavailable',
-                            message=str(error.detail),
-                            details=v3.StorageUnavailableErrorDetails(retry_at=None),
-                            diagnostic_id=None,
-                            command_id=command_id,
-                        )
-                    ),
-                )
-            return api_v3.error_response(
-                400,
-                v3.ErrorEnvelope(
-                    v3.ActionInvalidError(
-                        code='action_invalid',
-                        message=str(error.detail),
-                        details=v3.ActionInvalidErrorDetails(reason='invalid_state'),
-                        diagnostic_id=None,
-                        command_id=command_id,
-                    )
-                ),
-            )
+            return api_v3.action_error(error, runtime.stopped)
         group = journal.capture(error, request.method + ' ' + request.url.path)
         return JSONResponse(
             {'detail': error.detail},
@@ -264,6 +220,15 @@ def create_app(
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, error: StarletteHTTPException) -> Response:
+        if request.url.path.startswith('/api/v3/'):
+            if error.status_code == 404:
+                return api_v3.error_response(
+                    404,
+                    ErrorEnvelope(
+                        code='resource_not_found', message='Объект не найден', details=None, diagnostic_id=None
+                    ),
+                )
+            return api_v3.error_response(error.status_code, api_v3.invalid())
         group = journal.capture(error, request.method + ' ' + request.url.path)
         response = await http_exception_handler(request, error)
         if group:
@@ -273,7 +238,7 @@ def create_app(
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> Response:
         if request.url.path.startswith('/api/v3/'):
-            return api_v3.error_response(422, api_v3.invalid('body', ''))
+            return api_v3.error_response(422, api_v3.invalid())
         group = journal.capture(error, request.method + ' ' + request.url.path)
         response = await request_validation_exception_handler(request, error)
         if group:
@@ -357,29 +322,18 @@ def create_app(
             ):
                 return api_v3.error_response(403, api_v3.security_error('origin_not_allowed'))
         if api and not v3:
-            from oko.reader.generated.models import ApiVersionRemovedError, ApiVersionRemovedErrorDetails
-
-            value = ApiVersionRemovedError(
-                code='api_version_removed',
-                message='Прежний API отключён; используйте /api/v3',
-                details=ApiVersionRemovedErrorDetails(api_version='2.0.0'),
-                diagnostic_id=None,
-                command_id=None,
+            return api_v3.error_response(
+                410,
+                ErrorEnvelope(
+                    code='api_version_removed',
+                    message='Прежний API отключён; используйте /api/v3',
+                    details=None,
+                    diagnostic_id=None,
+                ),
             )
-            return JSONResponse(value.model_dump(mode='json'), status_code=410, headers={'Cache-Control': 'no-store'})
-        if (
-            v3
-            and 'X-Oko-Action' in request.headers
-            and not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', request.headers['X-Oko-Action'])
-        ):
-            return api_v3.error_response(422, api_v3.invalid('header', 'X-Oko-Action'))
         context = active_journal.set(journal)
         source_context = diagnostic_source.set(request.method + ' ' + request.url.path)
         scope_context = capture_scope.set(secrets.token_hex(16))
-        action_id = request.headers.get('X-Oko-Action', '')
-        if not re.fullmatch(r'[\w-]{1,100}', action_id):
-            action_id = secrets.token_hex(16)
-        request.state.command_id = action_id
         material_path = re.match(r'/api/(?:v3/)?materials/([\w-]+)(?:/|$)', request.url.path)
         material_context = diagnostic_materials.set((material_path[1],) if material_path else ())
         try:
@@ -393,18 +347,13 @@ def create_app(
                         group = journal.add('HTTP', 'Ошибка Око', '') or secrets.token_hex(16)
                     finally:
                         diagnostic_materials.reset(forgotten)
-                from oko.reader.generated.models import CommandId, ErrorEnvelope, InternalErrorError
-
                 response = api_v3.error_response(
                     500,
                     ErrorEnvelope(
-                        InternalErrorError(
-                            code='internal_error',
-                            message='Ошибка Око; подробности в диагностике',
-                            details=None,
-                            diagnostic_id=group,
-                            command_id=CommandId(action_id),
-                        )
+                        code='internal_error',
+                        message='Ошибка Око; подробности в диагностике',
+                        details=None,
+                        diagnostic_id=DiagnosticId(group) if group else None,
                     ),
                 )
             else:
@@ -429,7 +378,7 @@ def create_app(
                 denied = api_v3.error_response(403, api_v3.security_error('session_required'))
                 denied.headers['X-Oko-Login-Required'] = '1'
                 return denied
-            chunks = getattr(response, 'body_iterator')
+            chunks = response.body_iterator
 
             async def guarded_body() -> AsyncIterator[bytes]:
                 async for chunk in chunks:
@@ -437,10 +386,8 @@ def create_app(
                         break
                     yield chunk.encode() if isinstance(chunk, str) else bytes(chunk)
 
-            setattr(response, 'body_iterator', guarded_body())
+            response.body_iterator = guarded_body()
         response.headers['Cache-Control'] = 'no-store'
-        if v3 and request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
-            response.headers['X-Oko-Action'] = action_id
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         )
@@ -461,7 +408,7 @@ def create_app(
     @app.delete('/api/v3/browser-session', response_model=BrowserSessionRevoked)
     async def revoke_browser_session(request: Request) -> BrowserSessionRevoked:
         if request.query_params or await request.body():
-            raise api_v3.ApiError(422, api_v3.invalid('query' if request.query_params else 'body', ''))
+            raise api_v3.ApiError(422, api_v3.invalid())
         if password_access:
             password_access.revoke(request.cookies.get(password_access.cookie, ''))
         return BrowserSessionRevoked(revoked=True)

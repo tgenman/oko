@@ -1,11 +1,9 @@
 from tests.support.cards import read_all_cards
 
 """Feed information through HTTP and atomic storage lifecycle boundaries."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
-import httpx
-import pytest
 
 from tests.support.app import create_app
 from tests.support.filters import FilterSource, setup_filters, transport
@@ -14,7 +12,7 @@ from tests.support.subscriptions import configured_sources
 
 
 def stamp(value):
-    return datetime.fromtimestamp(value, timezone.utc).isoformat().replace('+00:00', 'Z')
+    return datetime.fromtimestamp(value, UTC).isoformat().replace('+00:00', 'Z')
 
 
 def test_feed_title_folder_atomicity_noops_and_restart(tmp_path):
@@ -45,7 +43,6 @@ def test_feed_title_folder_atomicity_noops_and_restart(tmp_path):
         reply = client.patch(
             '/api/v3/feeds/' + feed,
             json={'title': '  Renamed  ', 'folder_id': two['folder_id']},
-            headers={'X-Oko-Action': 'rename-move'},
         )
         assert reply.status_code == 200, reply.text
         assert reply.json()['title'] == 'Renamed'
@@ -55,7 +52,6 @@ def test_feed_title_folder_atomicity_noops_and_restart(tmp_path):
         assert client.get(path).json()['effective']['originals']['value'] is False
         modified = activity()['modified']
         assert modified == stamp(clock[0])
-        assert client.get('/api/v3/commands/rename-move').json()['context']['fields'] == ['folder_id', 'title']
         clock[0] += 100
         assert (
             client.patch('/api/v3/feeds/' + feed, json={'title': 'Renamed', 'folder_id': two['folder_id']}).status_code

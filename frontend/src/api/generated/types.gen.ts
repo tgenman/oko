@@ -4,53 +4,12 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
-export type AccessImmutableError = {
-    code: 'access_immutable';
-    command_id: CommandId | null;
-    details: AccessImmutableErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
+/**
+ * The command was accepted. Asynchronous work may still be running; this is not evidence it completed.
+ */
+export type Acknowledgement = {
+    ok: true;
 };
-
-export type AccessImmutableErrorDetails = {
-    feed_id: FeedId | null;
-};
-
-export type AccountIdentityMismatchError = {
-    code: 'account_identity_mismatch';
-    command_id: CommandId | null;
-    details: AccountIdentityMismatchErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type AccountIdentityMismatchErrorDetails = {
-    role: TelegramRole;
-};
-
-export type ActionInvalidError = {
-    code: 'action_invalid';
-    command_id: CommandId | null;
-    details: ActionInvalidErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ActionInvalidErrorDetails = {
-    reason: string;
-};
-
-export type AddFeed409Errors = ({
-    code: 'verification_expired';
-} & VerificationExpiredError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError);
-
-export type AddFeed503Errors = ({
-    code: 'source_unavailable';
-} & SourceUnavailableError) | ({
-    code: 'storage_unavailable';
-} & StorageUnavailableError);
 
 export type AddFeedRequest = {
     folder?: string;
@@ -68,44 +27,14 @@ export type AffectedResource = ({
 } & MaterialResource) | ({
     kind: 'feed';
 } & FeedResource) | ({
-    kind: 'folder';
-} & FolderResource) | ({
-    kind: 'problem';
-} & ProblemResource) | ({
-    kind: 'command';
-} & CommandResource) | ({
     kind: 'processor';
 } & ProcessorResource) | ({
-    kind: 'telegram_profile';
-} & TelegramProfileResource) | ({
     kind: 'runtime';
-} & RuntimeResource) | ({
-    kind: 'settings';
-} & SettingsResource);
+} & RuntimeResource);
 
 export type AllCollectionTarget = {
     scope: 'all';
 };
-
-export type ApiVersionRemovedError = {
-    code: 'api_version_removed';
-    command_id: CommandId | null;
-    details: ApiVersionRemovedErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ApiVersionRemovedErrorDetails = {
-    api_version: string;
-};
-
-export type AuthorizationErrors = ({
-    code: 'session_required';
-} & SessionRequiredError) | ({
-    code: 'host_not_allowed';
-} & HostNotAllowedError) | ({
-    code: 'origin_not_allowed';
-} & OriginNotAllowedError);
 
 export type BrowserSessionRevoked = {
     revoked: true;
@@ -113,9 +42,9 @@ export type BrowserSessionRevoked = {
 
 export type CardListItem = {
     external_attachment_kinds: Array<'audio' | 'video' | 'image' | 'document' | 'unsupported'>;
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     hidden: boolean;
-    id: MaterialId;
+    id: OpaqueId;
     loading: boolean;
     preview_url: MediaUrl | null;
     published_at: Timestamp | null;
@@ -129,12 +58,12 @@ export type CardListItem = {
 
 export type CardPage = {
     items: Array<CardListItem>;
-    next_cursor: MaterialId | null;
+    next_cursor: OpaqueId | null;
     total: number;
 };
 
 export type CardReadRequest = {
-    ids: Array<MaterialId>;
+    ids: Array<OpaqueId>;
 };
 
 /**
@@ -158,7 +87,7 @@ export type ClientDiagnosticEvent = {
      * Location
      */
     location?: string;
-    material_ids?: Array<MaterialId>;
+    material_ids?: Array<OpaqueId>;
     /**
      * Message
      */
@@ -256,12 +185,6 @@ export type CodexModelDescriptor = {
     reasoning_efforts: Array<string>;
 };
 
-export type CodexModels503Errors = ({
-    code: 'processor_unavailable';
-} & ProcessorUnavailableError) | ({
-    code: 'storage_unavailable';
-} & StorageUnavailableError);
-
 export type CodexProcessorState = {
     availability: CodexAvailability;
     configuration: CodexConfiguration | null;
@@ -277,10 +200,6 @@ export type CodexUnavailable = {
     state: 'unavailable';
     version: string | null;
 };
-
-export type Collect409Errors = {
-    code: 'runtime_stopped';
-} & RuntimeStoppedError;
 
 export type CollectionCounts = {
     collecting: number;
@@ -362,7 +281,7 @@ export type CollectionSnapshot = {
 export type CollectionSource = {
     access: string;
     error_count: number;
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     has_details: boolean;
     history: string | null;
     last_success_at: Timestamp | null;
@@ -384,306 +303,14 @@ export type CollectionTarget = ({
     scope: 'folder';
 } & FolderCollectionTarget);
 
-/**
- * The command was accepted. Asynchronous work may still be running; this is not evidence it completed.
- */
-export type CommandAcknowledgement = {
-    command_id: CommandId;
-    ok: true;
-};
-
-export type CommandAddFeed = {
-    operation: 'add_feed';
-};
-
-export type CommandCodexCheck = {
-    operation: 'codex_check';
-};
-
-export type CommandCodexSave = {
-    operation: 'codex_save';
-};
-
-export type CommandCollect = {
-    operation: 'collect';
-    target: CollectionTarget;
-};
-
-export type CommandCompleteFeed = {
-    feed_id: FeedId;
-    operation: 'complete_feed';
-};
-
-export type CommandCompleteFolder = {
-    folder_id: FolderId;
-    operation: 'complete_folder';
-};
-
-export type CommandContext = ({
-    operation: 'rename_folder';
-} & CommandRenameFolder) | ({
-    operation: 'remove_folder';
-} & CommandRemoveFolder) | ({
-    operation: 'settings_patch';
-} & CommandSettingsPatch) | ({
-    operation: 'feed_patch';
-} & CommandFeedPatch) | ({
-    operation: 'codex_save';
-} & CommandCodexSave) | ({
-    operation: 'processor_save';
-} & CommandProcessorSave) | ({
-    operation: 'youtube_configure';
-} & CommandYoutubeConfigure) | ({
-    operation: 'telegram_connect';
-} & CommandTelegramConnect) | ({
-    operation: 'telegram_profile_save';
-} & CommandTelegramProfileSave) | ({
-    operation: 'add_feed';
-} & CommandAddFeed) | ({
-    operation: 'remove_feed';
-} & CommandRemoveFeed) | ({
-    operation: 'history_start';
-} & CommandHistoryStart) | ({
-    operation: 'history_cancel';
-} & CommandHistoryCancel) | ({
-    operation: 'collect';
-} & CommandCollect) | ({
-    operation: 'complete_feed';
-} & CommandCompleteFeed) | ({
-    operation: 'complete_folder';
-} & CommandCompleteFolder) | ({
-    operation: 'stop';
-} & CommandStop) | ({
-    operation: 'power';
-} & CommandPower) | ({
-    operation: 'regenerate';
-} & CommandRegenerate) | ({
-    operation: 'retry_theses';
-} & CommandRetryTheses) | ({
-    operation: 'retry_material';
-} & CommandRetryMaterial) | ({
-    operation: 'rebuild_publication';
-} & CommandRebuildPublication) | ({
-    operation: 'retry_filter';
-} & CommandRetryFilter) | ({
-    operation: 'viewed';
-} & CommandViewed) | ({
-    operation: 'codex_check';
-} & CommandCodexCheck) | ({
-    operation: 'processor_check';
-} & CommandProcessorCheck) | ({
-    operation: 'verify_feed';
-} & CommandVerifyFeed) | ({
-    operation: 'preview_completion';
-} & CommandPreviewCompletion);
-
-export type CommandContextMismatchError = {
-    code: 'command_context_mismatch';
-    command_id: CommandId | null;
-    details: CommandContextMismatchErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type CommandContextMismatchErrorDetails = {
-    command_id: CommandId;
-};
-
-export type CommandFeedPatch = {
-    feed_id: FeedId;
-    fields: Array<FeedField>;
-    operation: 'feed_patch';
-};
-
-export type CommandHistoryCancel = {
-    feed_id: FeedId;
-    operation: 'history_cancel';
-};
-
-export type CommandHistoryStart = {
-    feed_id: FeedId;
-    operation: 'history_start';
-};
-
-export type CommandId = string;
-
-export type CommandObservation = {
-    context: CommandContext;
-    id: CommandId;
-    result: 'failed' | 'unknown';
-};
-
-export type CommandPower = {
-    enabled: boolean;
-    operation: 'power';
-};
-
-export type CommandPreviewCompletion = {
-    folder_id: FolderId;
-    operation: 'preview_completion';
-};
-
-export type CommandProcessorCheck = {
-    operation: 'processor_check';
-};
-
-export type CommandProcessorSave = {
-    operation: 'processor_save';
-};
-
-export type CommandRebuildPublication = {
-    material_id: MaterialId;
-    operation: 'rebuild_publication';
-};
-
-export type CommandReceipt = ({
-    outcome: 'pending';
-} & CommandReceiptPending) | ({
-    outcome: 'succeeded';
-} & CommandReceiptSucceeded) | ({
-    outcome: 'failed';
-} & CommandReceiptFailed) | ({
-    outcome: 'unknown';
-} & CommandReceiptUnknown) | ({
-    outcome: 'abandoned';
-} & CommandReceiptAbandoned);
-
-export type CommandReceiptAbandoned = {
-    context: StoredCommandContext;
-    id: CommandId;
-    outcome: 'abandoned';
-    updated_at: Timestamp;
-};
-
-export type CommandReceiptFailed = {
-    context: StoredCommandContext;
-    error: ErrorEnvelope;
-    id: CommandId;
-    outcome: 'failed';
-    updated_at: Timestamp;
-};
-
-export type CommandReceiptPending = {
-    context: StoredCommandContext;
-    id: CommandId;
-    outcome: 'pending';
-    updated_at: Timestamp;
-};
-
-export type CommandReceiptSucceeded = {
-    context: StoredCommandContext;
-    id: CommandId;
-    outcome: 'succeeded';
-    updated_at: Timestamp;
-};
-
-export type CommandReceiptUnknown = {
-    id: CommandId;
-    outcome: 'unknown';
-};
-
-export type CommandRegenerate = {
-    material_id: MaterialId;
-    operation: 'regenerate';
-};
-
-export type CommandRemoveFeed = {
-    feed_id: FeedId;
-    operation: 'remove_feed';
-};
-
-export type CommandRemoveFolder = {
-    folder_id: FolderId;
-    operation: 'remove_folder';
-};
-
-export type CommandRenameFolder = {
-    folder_id: FolderId;
-    operation: 'rename_folder';
-};
-
-export type CommandResource = {
-    command_id: CommandId;
-    kind: 'command';
-};
-
-export type CommandRetryFilter = {
-    material_id: MaterialId;
-    operation: 'retry_filter';
-};
-
-export type CommandRetryMaterial = {
-    material_id: MaterialId;
-    operation: 'retry_material';
-};
-
-export type CommandRetryTheses = {
-    material_id: MaterialId;
-    operation: 'retry_theses';
-};
-
-export type CommandSettingsPatch = {
-    keys: Array<SettingKey>;
-    operation: 'settings_patch';
-    target: SettingsTarget;
-};
-
-export type CommandStop = {
-    operation: 'stop';
-};
-
-export type CommandTelegramConnect = {
-    operation: 'telegram_connect';
-};
-
-export type CommandTelegramProfileSave = {
-    operation: 'telegram_profile_save';
-    role: TelegramRole;
-};
-
-export type CommandVerifyFeed = {
-    operation: 'verify_feed';
-};
-
-export type CommandViewed = {
-    material_id: MaterialId;
-    operation: 'viewed';
-};
-
-export type CommandYoutubeConfigure = {
-    operation: 'youtube_configure';
-};
-
-export type CompleteFeedRequest = {
-    token: string;
-};
-
-export type CompleteFolder409Errors = ({
-    code: 'composition_changed';
-} & CompositionChangedError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError);
-
-export type CompleteFolderRequest = {
-    token: string;
-};
-
 export type CompletionPreview = {
     cards_count: number;
     publications_count: number;
     token: string;
 };
 
-export type CompositionChangedError = {
-    code: 'composition_changed';
-    command_id: CommandId | null;
-    details: CompositionChangedErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type CompositionChangedErrorDetails = {
-    preview: CompletionPreview;
+export type CompletionRequest = {
+    token: string;
 };
 
 export type CredentialsChange = ({
@@ -711,7 +338,6 @@ export type CredentialsReplace = {
 export type CurrentProblem = {
     affected: Array<AffectedResource>;
     code: ProblemCode;
-    command_id: CommandId | null;
     /**
      * Current domain consequence, preserved independently of diagnostic details. No page or navigation instruction.
      */
@@ -720,7 +346,7 @@ export type CurrentProblem = {
      * Creation time, or null when the original time is unknown.
      */
     created_at: Timestamp | null;
-    id: ProblemId;
+    id: OpaqueId;
     message: string;
     recovery: Array<RecoveryIntent>;
     state: 'current';
@@ -728,10 +354,6 @@ export type CurrentProblem = {
      * Human-readable subject explanation; clients branch on code, not this text.
      */
     title: string;
-};
-
-export type CursorExpired = {
-    code: 'cursor_expired';
 };
 
 export type DefaultSettingOrigin = {
@@ -743,16 +365,11 @@ export type DiagnosticAccepted = {
     state: 'accepted';
 };
 
-export type DiagnosticClearFailure = {
-    message: string;
-    state: 'persistence_failure';
-};
-
 export type DiagnosticClearResult = ({
     state: 'cleared';
 } & DiagnosticClearSuccess) | ({
     state: 'persistence_failure';
-} & DiagnosticClearFailure);
+} & DiagnosticPersistenceFailure);
 
 export type DiagnosticClearSuccess = {
     state: 'cleared';
@@ -765,7 +382,7 @@ export type DiagnosticEntry = {
     id: string;
     last_at: Timestamp;
     location: string;
-    material_ids: Array<MaterialId>;
+    material_ids: Array<OpaqueId>;
     message: string;
     source: string;
     streams: {
@@ -775,7 +392,7 @@ export type DiagnosticEntry = {
 };
 
 export type DiagnosticIgnored = {
-    reason: 'material_viewed';
+    reason: 'material_missing';
     state: 'ignored';
 };
 
@@ -797,48 +414,21 @@ export type DiagnosticReceipt = ({
     state: 'persistence_failure';
 } & DiagnosticPersistenceFailure);
 
-export type DuplicateSourceError = {
-    code: 'duplicate_source';
-    command_id: CommandId | null;
-    details: DuplicateSourceErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type DuplicateSourceErrorDetails = {
-    existing_feeds: Array<ExistingTelegramFeed>;
-};
-
 export type EffectiveFeedRefreshMinutes = {
     origin: ({
         scope: 'default';
     } & DefaultSettingOrigin) | ({
         scope: 'oko';
-    } & OkoSettingOrigin);
+    } & OkoSettingsTarget);
     value: number;
-};
-
-export type EffectiveFilterEnabled = {
-    origin: SettingOrigin;
-    value: boolean;
-};
-
-export type EffectiveOriginals = {
-    origin: SettingOrigin;
-    value: boolean;
 };
 
 export type EffectiveProcessor = {
     origin: SettingOrigin;
-    value: StoredProcessorSelection;
+    value: ProcessorSelection;
 };
 
-export type EffectivePromptFilters = {
-    origin: SettingOrigin;
-    value: string;
-};
-
-export type EffectivePromptTheses = {
+export type EffectivePrompt = {
     origin: SettingOrigin;
     value: string;
 };
@@ -852,12 +442,12 @@ export type EffectiveSettingsSnapshot = ({
 } & FeedSettingsSnapshot);
 
 export type EffectiveSettingsValues = {
-    filter_enabled: EffectiveFilterEnabled;
-    originals: EffectiveOriginals;
+    filter_enabled: EffectiveToggle;
+    originals: EffectiveToggle;
     processor: EffectiveProcessor;
-    prompt_filters: EffectivePromptFilters;
-    prompt_theses: EffectivePromptTheses;
-    theses: EffectiveTheses;
+    prompt_filters: EffectivePrompt;
+    prompt_theses: EffectivePrompt;
+    theses: EffectiveToggle;
 };
 
 export type EffectiveTelegramHttpRps = {
@@ -865,82 +455,21 @@ export type EffectiveTelegramHttpRps = {
         scope: 'default';
     } & DefaultSettingOrigin) | ({
         scope: 'oko';
-    } & OkoSettingOrigin);
+    } & OkoSettingsTarget);
     value: number;
 };
 
-export type EffectiveTheses = {
+export type EffectiveToggle = {
     origin: SettingOrigin;
     value: boolean;
 };
 
-export type ErrorEnvelope = ({
-    code: 'runtime_disabled';
-} & RuntimeDisabledError) | ({
-    code: 'folder_not_empty';
-} & FolderNotEmptyError) | ({
-    code: 'folder_name_conflict';
-} & FolderNameConflictError) | ({
-    code: 'action_invalid';
-} & ActionInvalidError) | ({
-    code: 'setting_scope_invalid';
-} & SettingScopeInvalidError) | ({
-    code: 'source_connection_invalid';
-} & SourceConnectionInvalidError) | ({
-    code: 'processor_choice_invalid';
-} & ProcessorChoiceInvalidError) | ({
-    code: 'session_required';
-} & SessionRequiredError) | ({
-    code: 'host_not_allowed';
-} & HostNotAllowedError) | ({
-    code: 'origin_not_allowed';
-} & OriginNotAllowedError) | ({
-    code: 'resource_not_found';
-} & ResourceNotFoundError) | ({
-    code: 'media_unavailable';
-} & MediaUnavailableError) | ({
-    code: 'version_unavailable';
-} & VersionUnavailableError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError) | ({
-    code: 'composition_changed';
-} & CompositionChangedError) | ({
-    code: 'verification_expired';
-} & VerificationExpiredError) | ({
-    code: 'history_conflict';
-} & HistoryConflictError) | ({
-    code: 'duplicate_source';
-} & DuplicateSourceError) | ({
-    code: 'identity_unconfirmed';
-} & IdentityUnconfirmedError) | ({
-    code: 'source_identity_conflict';
-} & SourceIdentityConflictError) | ({
-    code: 'access_immutable';
-} & AccessImmutableError) | ({
-    code: 'profile_not_configured';
-} & ProfileNotConfiguredError) | ({
-    code: 'account_identity_mismatch';
-} & AccountIdentityMismatchError) | ({
-    code: 'profile_in_use';
-} & ProfileInUseError) | ({
-    code: 'profile_account_conflict';
-} & ProfileAccountConflictError) | ({
-    code: 'command_context_mismatch';
-} & CommandContextMismatchError) | ({
-    code: 'api_version_removed';
-} & ApiVersionRemovedError) | ({
-    code: 'request_invalid';
-} & RequestInvalidError) | ({
-    code: 'internal_error';
-} & InternalErrorError) | ({
-    code: 'storage_unavailable';
-} & StorageUnavailableError) | ({
-    code: 'processor_unavailable';
-} & ProcessorUnavailableError) | ({
-    code: 'source_unavailable';
-} & SourceUnavailableError) | ({
-    code: 'profile_unavailable';
-} & ProfileUnavailableError);
+export type ErrorEnvelope = {
+    code: 'runtime_disabled' | 'folder_name_conflict' | 'folder_not_empty' | 'action_invalid' | 'setting_scope_invalid' | 'source_connection_invalid' | 'processor_choice_invalid' | 'session_required' | 'host_not_allowed' | 'origin_not_allowed' | 'resource_not_found' | 'media_unavailable' | 'version_unavailable' | 'runtime_stopped' | 'composition_changed' | 'verification_expired' | 'history_conflict' | 'duplicate_source' | 'source_identity_conflict' | 'access_immutable' | 'api_version_removed' | 'request_invalid' | 'internal_error' | 'storage_unavailable' | 'processor_unavailable' | 'source_unavailable' | 'storage_changed' | 'cursor_expired';
+    details: FailureDetails | null;
+    diagnostic_id: string | null;
+    message: string;
+};
 
 export type ExistingFeedVerification = {
     existing_feed: SubscriptionFeed;
@@ -949,12 +478,17 @@ export type ExistingFeedVerification = {
 
 export type ExistingTelegramFeed = {
     access: TelegramAccess;
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     title: string;
 };
 
 export type ExplicitLifetimePolicy = {
     kind: 'explicit';
+};
+
+export type FailureDetails = {
+    existing_feeds?: Array<ExistingTelegramFeed>;
+    preview?: CompletionPreview;
 };
 
 export type FeedActivity = {
@@ -993,26 +527,22 @@ export type FeedCandidate = {
 };
 
 export type FeedCollectionTarget = {
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     scope: 'feed';
 };
 
 export type FeedConnectionUrl = string;
 
-export type FeedField = 'title' | 'new_folder' | 'folder_id' | 'importance' | 'public_ai' | 'read_history' | 'auto_read' | 'transport';
-
 export type FeedHistoryState = {
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     history: HistoryState;
 };
-
-export type FeedId = string;
 
 /**
  * new_folder creates a uniquely named folder and moves this feed atomically. It cannot be combined with folder_id. Duplicate names or incompatible fields return action_invalid without any write.
  */
 export type FeedPatchRequest = {
-    folder_id?: FolderId;
+    folder_id?: OpaqueId;
     importance?: Importance;
     /**
      * Trimmed before saving; case-sensitive uniqueness.
@@ -1027,13 +557,8 @@ export type FeedPatchRequest = {
 };
 
 export type FeedResource = {
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     kind: 'feed';
-};
-
-export type FeedSettingOrigin = {
-    owner: FeedId;
-    scope: 'feed';
 };
 
 export type FeedSettingsSnapshot = {
@@ -1041,12 +566,12 @@ export type FeedSettingsSnapshot = {
     effective: EffectiveSettingsValues;
     feed: SubscriptionFeed;
     overrides: StoredOverrides;
-    owner: FeedId;
+    owner: OpaqueId;
     scope: 'feed';
 };
 
 export type FeedSettingsTarget = {
-    owner: FeedId;
+    owner: OpaqueId;
     scope: 'feed';
 };
 
@@ -1060,63 +585,20 @@ export type FeedVerification = ({
     state: 'existing';
 } & ExistingFeedVerification);
 
-export type FieldViolation = {
-    code: 'required' | 'unknown_field' | 'invalid_type' | 'invalid_value' | 'invalid_format' | 'out_of_range' | 'duplicate_parameter';
-    location: 'body' | 'path' | 'query' | 'header';
-    message: string;
-    segments: Array<string | number>;
-};
-
 export type FolderCollectionTarget = {
-    folder_id: FolderId;
-    scope: 'folder';
-};
-
-export type FolderId = string;
-
-export type FolderNameConflictError = {
-    code: 'folder_name_conflict';
-    command_id: CommandId | null;
-    details: FolderNameConflictErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type FolderNameConflictErrorDetails = {
-    folder_id: FolderId;
-};
-
-export type FolderNotEmptyError = {
-    code: 'folder_not_empty';
-    command_id: CommandId | null;
-    details: FolderNotEmptyErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type FolderNotEmptyErrorDetails = {
-    folder_id: FolderId;
-};
-
-export type FolderResource = {
-    folder_id: FolderId;
-    kind: 'folder';
-};
-
-export type FolderSettingOrigin = {
-    owner: FolderId;
+    folder_id: OpaqueId;
     scope: 'folder';
 };
 
 export type FolderSettingsSnapshot = {
     effective: EffectiveSettingsValues;
     overrides: StoredOverrides;
-    owner: FolderId;
+    owner: OpaqueId;
     scope: 'folder';
 };
 
 export type FolderSettingsTarget = {
-    owner: FolderId;
+    owner: OpaqueId;
     scope: 'folder';
 };
 
@@ -1131,40 +613,13 @@ export type HistoryCancelled = {
     outcome: 'cancelled';
     progress: HistoryProgress;
     run: string;
-    selection: HistorySelection;
+    selection: HistoryCountSelection;
     state: 'cancelled';
-};
-
-export type HistoryComplete = {
-    progress: HistoryProgress;
-    run: string;
-    selection: HistorySelection;
-    state: 'complete';
-};
-
-export type HistoryConflictError = {
-    code: 'history_conflict';
-    command_id: CommandId | null;
-    details: HistoryConflictErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type HistoryConflictErrorDetails = {
-    feed_id: FeedId;
-    history: HistoryState;
 };
 
 export type HistoryCountSelection = {
     count: PositiveDecimal;
     mode: 'count';
-};
-
-export type HistoryDiscovering = {
-    progress: HistoryProgress;
-    run: string;
-    selection: HistorySelection;
-    state: 'discovering';
 };
 
 export type HistoryDiscoveryProblem = {
@@ -1176,22 +631,15 @@ export type HistoryDiscoveryProblem = {
     retry_at: Timestamp | null;
 };
 
-export type HistoryFetching = {
-    progress: HistoryProgress;
-    run: string;
-    selection: HistorySelection;
-    state: 'fetching';
-};
-
-export type HistoryItemError = {
+export type HistoryItemFailure = {
     code: 'source_unavailable' | 'material_incomplete' | 'storage_unavailable';
-    material_id: MaterialId;
+    material_id: OpaqueId;
     message: string;
 };
 
 export type HistoryNotStarted = {
     progress: HistoryProgress;
-    selection: HistorySelection;
+    selection: HistoryCountSelection;
     state: 'not_started';
 };
 
@@ -1199,14 +647,14 @@ export type HistoryPaused = {
     paused_phase: 'not_started' | 'discovering' | 'fetching' | 'waiting';
     progress: HistoryProgress;
     run: string;
-    selection: HistorySelection;
+    selection: HistoryCountSelection;
     state: 'paused';
 };
 
 export type HistoryProgress = {
     available: number;
     discovery_problem: HistoryDiscoveryProblem | null;
-    errors: Array<HistoryItemError>;
+    errors: Array<HistoryItemFailure>;
     incomplete: number;
     loaded: number;
     /**
@@ -1225,31 +673,14 @@ export type HistoryProgress = {
     warnings: Array<string>;
 };
 
-export type HistorySelection = HistoryCountSelection;
+export type HistoryRun = {
+    progress: HistoryProgress;
+    run: string;
+    selection: HistoryCountSelection;
+    state: 'discovering' | 'fetching' | 'complete';
+};
 
-export type HistoryStart409Errors = ({
-    code: 'history_conflict';
-} & HistoryConflictError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError);
-
-export type HistoryState = ({
-    state: 'absent';
-} & HistoryAbsent) | ({
-    state: 'not_started';
-} & HistoryNotStarted) | ({
-    state: 'discovering';
-} & HistoryDiscovering) | ({
-    state: 'fetching';
-} & HistoryFetching) | ({
-    state: 'paused';
-} & HistoryPaused) | ({
-    state: 'waiting';
-} & HistoryWaiting) | ({
-    state: 'complete';
-} & HistoryComplete) | ({
-    state: 'cancelled';
-} & HistoryCancelled);
+export type HistoryState = HistoryAbsent | HistoryNotStarted | HistoryPaused | HistoryWaiting | HistoryCancelled | HistoryRun;
 
 export type HistoryStopReason = 'count_reached' | 'date_boundary' | 'no_continuation' | 'archive_end' | 'request_failed' | 'cycle' | 'page_limit' | 'ambiguous_continuation' | 'cancelled';
 
@@ -1258,45 +689,11 @@ export type HistoryWaiting = {
     reason: WaitingReason;
     retry_at: Timestamp | null;
     run: string;
-    selection: HistorySelection;
+    selection: HistoryCountSelection;
     state: 'waiting';
 };
 
-export type HostNotAllowedError = {
-    code: 'host_not_allowed';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type IdentityUnconfirmedError = {
-    code: 'identity_unconfirmed';
-    command_id: CommandId | null;
-    details: IdentityUnconfirmedErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type IdentityUnconfirmedErrorDetails = {
-    feed_id: FeedId | null;
-};
-
-export type Image404Errors = ({
-    code: 'resource_not_found';
-} & ResourceNotFoundError) | ({
-    code: 'media_unavailable';
-} & MediaUnavailableError);
-
 export type Importance = 'normal' | 'elevated' | 'high';
-
-export type InternalErrorError = {
-    code: 'internal_error';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string;
-    message: string;
-};
 
 export type LocalProcessorCheck = {
     locality: 'local' | 'remote';
@@ -1344,24 +741,9 @@ export type LocalProcessorState = {
     configuration: LocalProcessorConfiguration | null;
 };
 
-export type MaterialId = string;
-
 export type MaterialResource = {
     kind: 'material';
-    material_id: MaterialId;
-};
-
-export type MediaUnavailableError = {
-    code: 'media_unavailable';
-    command_id: CommandId | null;
-    details: MediaUnavailableErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type MediaUnavailableErrorDetails = {
-    material_id: MaterialId;
-    name: string;
+    material_id: OpaqueId;
 };
 
 export type MediaUrl = string;
@@ -1371,7 +753,7 @@ export type NavigationEntry = {
     connection: string;
     count: number;
     has_unviewed: boolean;
-    id: FeedId;
+    id: OpaqueId;
     kind: string;
     telegram_access: 'web' | 'client' | 'unconfigured' | null;
     title: string;
@@ -1389,7 +771,7 @@ export type NavigationFeed = {
 export type NavigationFolder = {
     count: number;
     feeds: Array<NavigationEntry>;
-    id: FolderId;
+    id: OpaqueId;
     title: string;
 };
 
@@ -1404,11 +786,6 @@ export type NewFeedVerification = {
     verification: string;
 };
 
-export type OkoSettingOrigin = {
-    owner: 'global';
-    scope: 'oko';
-};
-
 export type OkoSettingsSnapshot = {
     effective: EffectiveSettingsValues;
     overrides: StoredOverrides;
@@ -1421,13 +798,7 @@ export type OkoSettingsTarget = {
     scope: 'oko';
 };
 
-export type OriginNotAllowedError = {
-    code: 'origin_not_allowed';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string | null;
-    message: string;
-};
+export type OpaqueId = string;
 
 export type PositiveDecimal = string;
 
@@ -1437,31 +808,12 @@ export type PowerRequest = {
 
 export type Problem = CurrentProblem | RetryingProblem;
 
-export type ProblemCode = 'processor_not_configured' | 'processor_configuration_invalid' | 'public_ai_not_allowed' | 'source_reconnect_required' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'command_failed' | 'command_outcome_unknown' | 'material_save_failed' | 'material_read_failed' | 'profile_not_configured' | 'profile_unavailable' | 'account_identity_mismatch' | 'source_identity_conflict' | 'duplicate_source' | 'profile_in_use' | 'profile_account_conflict';
-
-export type ProblemId = string;
-
-export type ProblemResource = {
-    kind: 'problem';
-    problem_id: ProblemId;
-};
+export type ProblemCode = 'processor_not_configured' | 'public_ai_not_allowed' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'material_save_failed' | 'material_read_failed';
 
 export type ProblemSnapshot = {
     count: number;
-    current: Array<CurrentProblem | RetryingProblem>;
+    current: Array<Problem>;
     updated_at: Timestamp;
-};
-
-export type ProcessorChoiceInvalidError = {
-    code: 'processor_choice_invalid';
-    command_id: CommandId | null;
-    details: ProcessorChoiceInvalidErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ProcessorChoiceInvalidErrorDetails = {
-    reason: string;
 };
 
 export type ProcessorId = 'codex' | 'llamacpp';
@@ -1472,66 +824,6 @@ export type ProcessorResource = {
 };
 
 export type ProcessorSelection = 'codex' | 'llamacpp' | string;
-
-export type ProcessorUnavailableError = {
-    code: 'processor_unavailable';
-    command_id: CommandId | null;
-    details: ProcessorUnavailableErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ProcessorUnavailableErrorDetails = {
-    retry_at: Timestamp | null;
-};
-
-export type ProfileAccountConflictError = {
-    code: 'profile_account_conflict';
-    command_id: CommandId | null;
-    details: ProfileAccountConflictErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ProfileAccountConflictErrorDetails = {
-    role: TelegramRole;
-};
-
-export type ProfileInUseError = {
-    code: 'profile_in_use';
-    command_id: CommandId | null;
-    details: ProfileInUseErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ProfileInUseErrorDetails = {
-    role: TelegramRole;
-};
-
-export type ProfileNotConfiguredError = {
-    code: 'profile_not_configured';
-    command_id: CommandId | null;
-    details: ProfileNotConfiguredErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ProfileNotConfiguredErrorDetails = {
-    role: TelegramRole;
-};
-
-export type ProfileUnavailableError = {
-    code: 'profile_unavailable';
-    command_id: CommandId | null;
-    details: ProfileUnavailableErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ProfileUnavailableErrorDetails = {
-    retry_at: Timestamp | null;
-};
 
 export type PublicationBlock = {
     role: 'body' | 'description';
@@ -1547,7 +839,7 @@ export type PublicationBlock = {
 } | {
     caption?: string | null;
     language?: string | null;
-    media_id: MaterialId;
+    media_id: OpaqueId;
     presentation?: 'circle';
     publication_url: SourceUrl | null;
     role: 'image' | 'cover' | 'video' | 'audio' | 'attachment' | 'subtitles';
@@ -1555,7 +847,7 @@ export type PublicationBlock = {
     type: 'media';
     [key: string]: unknown;
 } | {
-    publication_id: MaterialId;
+    publication_id: OpaqueId;
     source_url: SourceUrl;
     type: 'publication';
     [key: string]: unknown;
@@ -1563,7 +855,7 @@ export type PublicationBlock = {
     author?: string | null;
     duration?: string | null;
     kind: 'image' | 'video' | 'audio' | 'document' | 'unsupported' | 'web';
-    poster_media_id?: MaterialId | null;
+    poster_media_id?: OpaqueId | null;
     reason?: string | null;
     restriction?: string | null;
     size_label?: string | null;
@@ -1586,7 +878,7 @@ export type PublicationFilteredContent = {
     reason?: string;
     removed?: Array<{
         block_index: number;
-        publication_id: MaterialId;
+        publication_id: OpaqueId;
         text: string;
         [key: string]: unknown;
     }>;
@@ -1596,9 +888,9 @@ export type PublicationResponse = {
     content: PublicationDocument;
     discovered_at: Timestamp;
     external_id: string;
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     filtered_content: PublicationFilteredContent;
-    id: MaterialId;
+    id: OpaqueId;
     jobs: Array<{
         object_id: string;
         operation: string;
@@ -1609,13 +901,13 @@ export type PublicationResponse = {
     }>;
     linked_publications: Array<{
         content: PublicationDocument;
-        id: MaterialId;
+        id: OpaqueId;
         source_url: SourceUrl;
         status: 'pending_collection' | 'pending_filtering' | 'filter_out' | 'pending_summary' | 'ready';
         title: string;
     }>;
     media: Array<{
-        id: MaterialId;
+        id: OpaqueId;
         kind: 'image' | 'video' | 'audio' | 'circle' | 'file';
         mime: string | null;
         name: string;
@@ -1627,7 +919,7 @@ export type PublicationResponse = {
         status: 'pending_download' | 'ready' | 'unavailable';
         url: MediaUrl | null;
     }>;
-    media_ids: Array<MaterialId>;
+    media_ids: Array<OpaqueId>;
     platform: 'telegram' | 'youtube' | 'telegraph' | 'instagram' | 'twitter' | 'other_web' | 'rss';
     processing_metadata: {
         [key: string]: unknown;
@@ -1641,7 +933,7 @@ export type PublicationResponse = {
 
 export type PublicationSummary = {
     points?: Array<{
-        source_publication_ids: Array<MaterialId>;
+        source_publication_ids: Array<OpaqueId>;
         text: string;
         [key: string]: unknown;
     }>;
@@ -1660,7 +952,7 @@ export type ReadingComposition = {
 
 export type ReadingFolder = {
     count: number;
-    id: FolderId;
+    id: OpaqueId;
     /**
      * Persisted ordering position; legacy folders may have negative positions.
      */
@@ -1681,47 +973,19 @@ export type RecoveryConfigureProcessor = {
     processor_id: ProcessorId;
 };
 
-export type RecoveryConfigureTelegramProfile = {
-    kind: 'configure_telegram_profile';
-    role: TelegramRole;
-};
-
-export type RecoveryConnectSource = {
-    kind: 'connect_source';
-    source_kind: 'rss' | 'telegram' | 'youtube';
-};
-
-export type RecoveryInspectMaterials = {
-    kind: 'inspect_materials';
-    material_ids: Array<MaterialId>;
-};
-
 export type RecoveryIntent = ({
     kind: 'configure_processor';
 } & RecoveryConfigureProcessor) | ({
-    kind: 'configure_telegram_profile';
-} & RecoveryConfigureTelegramProfile) | ({
     kind: 'change_setting';
 } & RecoveryChangeSetting) | ({
-    kind: 'connect_source';
-} & RecoveryConnectSource) | ({
-    kind: 'inspect_materials';
-} & RecoveryInspectMaterials) | ({
-    kind: 'retry_material';
-} & RecoveryRetryMaterial) | ({
-    kind: 'retry_theses';
-} & RecoveryRetryTheses) | ({
-    kind: 'retry_filter';
-} & RecoveryRetryFilter) | ({
-    kind: 'regenerate';
-} & RecoveryRegenerate) | ({
+    kind: 'inspect_materials' | 'retry_filter' | 'retry_material' | 'retry_theses';
+} & RecoveryMaterials) | ({
     kind: 'retry_collection';
 } & RecoveryRetryCollection);
 
-export type RecoveryRegenerate = {
-    kind: 'regenerate';
-    material_ids: Array<MaterialId>;
-    result_kind: 'filter' | 'theses';
+export type RecoveryMaterials = {
+    kind: 'inspect_materials' | 'retry_material' | 'retry_theses' | 'retry_filter';
+    material_ids: Array<OpaqueId>;
 };
 
 export type RecoveryRetryCollection = {
@@ -1729,67 +993,16 @@ export type RecoveryRetryCollection = {
     target: CollectionTarget;
 };
 
-export type RecoveryRetryFilter = {
-    kind: 'retry_filter';
-    material_ids: Array<MaterialId>;
-};
-
-export type RecoveryRetryMaterial = {
-    kind: 'retry_material';
-    material_ids: Array<MaterialId>;
-};
-
-export type RecoveryRetryTheses = {
-    kind: 'retry_theses';
-    material_ids: Array<MaterialId>;
-};
-
 export type RemoveFeedResult = {
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     state: 'deleted';
 };
-
-export type RemoveFolder409Errors = ({
-    code: 'folder_not_empty';
-} & FolderNotEmptyError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError);
-
-export type RenameFolder409Errors = ({
-    code: 'folder_name_conflict';
-} & FolderNameConflictError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError);
 
 export type RenameFolderRequest = {
     /**
      * Trimmed before saving. Must be unique among current folder titles (case-sensitive).
      */
     title: string;
-};
-
-export type RequestInvalidError = {
-    code: 'request_invalid';
-    command_id: CommandId | null;
-    details: RequestInvalidErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type RequestInvalidErrorDetails = {
-    violations: Array<FieldViolation>;
-};
-
-export type ResourceNotFoundError = {
-    code: 'resource_not_found';
-    command_id: CommandId | null;
-    details: ResourceNotFoundErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type ResourceNotFoundErrorDetails = {
-    resource: AffectedResource;
 };
 
 export type RetrySettings = {
@@ -1800,7 +1013,6 @@ export type RetrySettings = {
 export type RetryingProblem = {
     affected: Array<AffectedResource>;
     code: ProblemCode;
-    command_id: CommandId | null;
     /**
      * Current domain consequence, preserved independently of diagnostic details. No page or navigation instruction.
      */
@@ -1809,7 +1021,7 @@ export type RetryingProblem = {
      * Creation time, or null when the original time is unknown.
      */
     created_at: Timestamp | null;
-    id: ProblemId;
+    id: OpaqueId;
     message: string;
     recovery: Array<RecoveryIntent>;
     retry_at: Timestamp | null;
@@ -1825,9 +1037,9 @@ export type RssSubscriptionFeed = {
      * ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
      */
     connection: 'ready' | 'needs_connection' | 'unavailable';
-    folder_id: FolderId;
+    folder_id: OpaqueId;
     history: HistoryState;
-    id: FeedId;
+    id: OpaqueId;
     identity: string;
     importance: Importance;
     kind: 'rss';
@@ -1835,14 +1047,6 @@ export type RssSubscriptionFeed = {
     public_ai: boolean | null;
     title: string;
     transport: 'rss' | null;
-};
-
-export type RuntimeDisabledError = {
-    code: 'runtime_disabled';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string | null;
-    message: string;
 };
 
 export type RuntimeResource = {
@@ -1865,45 +1069,17 @@ export type RuntimeStatus = {
     youtube: YouTubeState;
 };
 
-export type RuntimeStoppedError = {
-    code: 'runtime_stopped';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type SessionRequiredError = {
-    code: 'session_required';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string | null;
-    message: string;
-};
-
 export type SettingKey = 'originals' | 'theses' | 'prompt_theses' | 'prompt_filters' | 'filter_enabled' | 'processor';
 
 export type SettingOrigin = ({
     scope: 'default';
 } & DefaultSettingOrigin) | ({
     scope: 'oko';
-} & OkoSettingOrigin) | ({
+} & OkoSettingsTarget) | ({
     scope: 'folder';
-} & FolderSettingOrigin) | ({
+} & FolderSettingsTarget) | ({
     scope: 'feed';
-} & FeedSettingOrigin);
-
-export type SettingScopeInvalidError = {
-    code: 'setting_scope_invalid';
-    command_id: CommandId | null;
-    details: SettingScopeInvalidErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type SettingScopeInvalidErrorDetails = {
-    reason: string;
-};
+} & FeedSettingsTarget);
 
 export type SettingsPatch = {
     /**
@@ -1930,17 +1106,6 @@ export type SettingsPatch = {
     theses?: boolean | null;
 };
 
-export type SettingsPatch400Errors = ({
-    code: 'setting_scope_invalid';
-} & SettingScopeInvalidError) | ({
-    code: 'processor_choice_invalid';
-} & ProcessorChoiceInvalidError);
-
-export type SettingsResource = {
-    kind: 'settings';
-    target: SettingsTarget;
-};
-
 export type SettingsTarget = ({
     scope: 'oko';
 } & OkoSettingsTarget) | ({
@@ -1949,30 +1114,6 @@ export type SettingsTarget = ({
     scope: 'feed';
 } & FeedSettingsTarget);
 
-export type SourceConnectionInvalidError = {
-    code: 'source_connection_invalid';
-    command_id: CommandId | null;
-    details: SourceConnectionInvalidErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type SourceConnectionInvalidErrorDetails = {
-    reason: string;
-};
-
-export type SourceIdentityConflictError = {
-    code: 'source_identity_conflict';
-    command_id: CommandId | null;
-    details: SourceIdentityConflictErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type SourceIdentityConflictErrorDetails = {
-    feed_id: FeedId | null;
-};
-
 /**
  * Saved source address or identifier, retained verbatim. New connections validate the locator against their adapter; this value is not a filesystem path.
  */
@@ -1980,7 +1121,7 @@ export type SourceLocator = string;
 
 export type SourceState = {
     changes: string | null;
-    feed_id: FeedId;
+    feed_id: OpaqueId;
     gap: string | null;
     message: string | null;
     reason: WaitingReason | null;
@@ -1988,22 +1129,10 @@ export type SourceState = {
     title: string;
 };
 
-export type SourceUnavailableError = {
-    code: 'source_unavailable';
-    command_id: CommandId | null;
-    details: SourceUnavailableErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type SourceUnavailableErrorDetails = {
-    retry_at: Timestamp | null;
-};
-
 export type SourceUrl = string;
 
 export type StatusProblem = {
-    feed_id: FeedId | null;
+    feed_id: OpaqueId | null;
     id: string;
     message: string;
 };
@@ -2028,38 +1157,14 @@ export type StatusSummary = {
     work_allowed: boolean;
 };
 
-export type StorageChangedError = {
-    code: 'storage_changed';
-    command_id: null;
-    details: null;
-    diagnostic_id: null;
-    message: string;
-};
-
-export type StorageUnavailableError = {
-    code: 'storage_unavailable';
-    command_id: CommandId | null;
-    details: StorageUnavailableErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type StorageUnavailableErrorDetails = {
-    retry_at: Timestamp | null;
-};
-
-export type StoredCommandContext = CommandContext;
-
 export type StoredOverrides = {
     filter_enabled?: boolean;
     originals?: boolean;
-    processor?: StoredProcessorSelection;
+    processor?: ProcessorSelection;
     prompt_filters?: string;
     prompt_theses?: string;
     theses?: boolean;
 };
-
-export type StoredProcessorSelection = ProcessorSelection;
 
 export type SubscriptionCatalog = {
     feeds: Array<SubscriptionFeed>;
@@ -2069,7 +1174,7 @@ export type SubscriptionCatalog = {
 export type SubscriptionFeed = TelegramUnconfiguredSubscriptionFeed | RssSubscriptionFeed | YoutubeSubscriptionFeed | UnresolvedSubscriptionFeed | TelegramWebSubscriptionFeed;
 
 export type SubscriptionFolder = {
-    id: FolderId;
+    id: OpaqueId;
     /**
      * Persisted ordering position; legacy folders may have negative positions.
      */
@@ -2083,41 +1188,24 @@ export type TelegramAccess = ({
     kind: 'web';
 } & TelegramWebAccess);
 
-export type TelegramConfirmedAccess = {
-    kind: 'web';
-} & TelegramWebAccess;
-
-export type TelegramConnect409Errors = ({
-    code: 'access_immutable';
-} & AccessImmutableError) | ({
-    code: 'duplicate_source';
-} & DuplicateSourceError) | ({
-    code: 'identity_unconfirmed';
-} & IdentityUnconfirmedError) | ({
-    code: 'source_identity_conflict';
-} & SourceIdentityConflictError) | ({
-    code: 'runtime_stopped';
-} & RuntimeStoppedError);
-
-export type TelegramConnect503Errors = ({
-    code: 'source_unavailable';
-} & SourceUnavailableError) | ({
-    code: 'storage_unavailable';
-} & StorageUnavailableError);
-
-export type TelegramConnectRequest = TelegramWebConnectRequest;
+export type TelegramConnectRequest = {
+    access?: TelegramWebAccessRequest;
+    /**
+     * Explicitly change access for this existing Telegram feed. Preserve its settings and publications; verify source identity before applying.
+     */
+    feed_id?: OpaqueId;
+    folder: string;
+    /**
+     * Omitted entire field defaults to count 20. Explicit null or an incomplete object is invalid.
+     */
+    initial_history?: HistoryCountSelection;
+    source_locator: string;
+};
 
 export type TelegramConnectResult = {
-    access: TelegramConfirmedAccess;
-    feed_id: FeedId;
+    access: TelegramWebAccess;
+    feed_id: OpaqueId;
 };
-
-export type TelegramProfileResource = {
-    kind: 'telegram_profile';
-    role: TelegramRole;
-};
-
-export type TelegramRole = 'personal' | 'collection';
 
 export type TelegramUnconfiguredAccess = {
     kind: 'unconfigured';
@@ -2128,9 +1216,9 @@ export type TelegramUnconfiguredSubscriptionFeed = {
     access: TelegramUnconfiguredAccess;
     avatar_url?: FeedAvatarUrl;
     connection: 'needs_connection';
-    folder_id: FolderId;
+    folder_id: OpaqueId;
     history: HistoryState;
-    id: FeedId;
+    id: OpaqueId;
     identity: string;
     importance: Importance;
     kind: 'telegram';
@@ -2149,27 +1237,13 @@ export type TelegramWebAccessRequest = {
     kind: 'web';
 };
 
-export type TelegramWebConnectRequest = {
-    access?: TelegramWebAccessRequest;
-    /**
-     * Explicitly change access for this existing Telegram feed. Preserve its settings and publications; verify source identity before applying.
-     */
-    feed_id?: FeedId;
-    folder: string;
-    /**
-     * Omitted entire field defaults to count 20. Explicit null or an incomplete object is invalid.
-     */
-    initial_history?: HistoryCountSelection;
-    source_locator: string;
-};
-
 export type TelegramWebSubscriptionFeed = {
     access: TelegramWebAccess;
     avatar_url?: FeedAvatarUrl;
     connection: 'ready' | 'needs_connection' | 'unavailable';
-    folder_id: FolderId;
+    folder_id: OpaqueId;
     history: HistoryState;
-    id: FeedId;
+    id: OpaqueId;
     identity: string;
     importance: Importance;
     kind: 'telegram';
@@ -2188,9 +1262,9 @@ export type UnresolvedSubscriptionFeed = {
      * ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
      */
     connection: 'ambiguous' | 'needs_connection' | 'unavailable';
-    folder_id: FolderId;
+    folder_id: OpaqueId;
     history: HistoryState;
-    id: FeedId;
+    id: OpaqueId;
     identity: string;
     importance: Importance;
     kind: 'unresolved';
@@ -2200,31 +1274,10 @@ export type UnresolvedSubscriptionFeed = {
     transport: 'rss' | null;
 };
 
-export type VerificationExpiredError = {
-    code: 'verification_expired';
-    command_id: CommandId | null;
-    details: null;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type VersionUnavailableError = {
-    code: 'version_unavailable';
-    command_id: CommandId | null;
-    details: VersionUnavailableErrorDetails;
-    diagnostic_id: string | null;
-    message: string;
-};
-
-export type VersionUnavailableErrorDetails = {
-    material_id: MaterialId;
-    number: number;
-};
-
-export type WaitingReason = 'processor_unavailable' | 'processor_not_configured' | 'public_ai_not_allowed' | 'source_unavailable' | 'youtube_rate_limited' | 'profile_unavailable' | 'storage_unavailable' | 'retry_scheduled';
+export type WaitingReason = 'processor_unavailable' | 'processor_not_configured' | 'public_ai_not_allowed' | 'source_unavailable' | 'youtube_rate_limited' | 'storage_unavailable' | 'retry_scheduled';
 
 export type WorkCollecting = {
-    feed_id: FeedId | null;
+    feed_id: OpaqueId | null;
     phase: 'collecting';
     progress: WorkProgress;
 };
@@ -2285,9 +1338,9 @@ export type YoutubeSubscriptionFeed = {
      * ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.
      */
     connection: 'ready' | 'needs_connection' | 'unavailable';
-    folder_id: FolderId;
+    folder_id: OpaqueId;
     history: HistoryState;
-    id: FeedId;
+    id: OpaqueId;
     identity: string;
     importance: Importance;
     kind: 'youtube';
@@ -2308,11 +1361,11 @@ export type RevokeBrowserSessionErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
 };
 
 export type RevokeBrowserSessionError = RevokeBrowserSessionErrors[keyof RevokeBrowserSessionErrors];
@@ -2336,11 +1389,11 @@ export type CardsData = {
         /**
          * Scalar duplicates and unknown query keys return 422. Boolean text is exactly true or false.
          */
-        folder?: FolderId;
+        folder?: OpaqueId;
         /**
          * Scalar duplicates and unknown query keys return 422. Boolean text is exactly true or false.
          */
-        feed?: FeedId;
+        feed?: OpaqueId;
         /**
          * Scalar duplicates and unknown query keys return 422. Boolean text is exactly true or false.
          */
@@ -2351,7 +1404,7 @@ export type CardsData = {
          */
         show_hidden?: boolean;
         limit?: number;
-        cursor?: MaterialId;
+        cursor?: OpaqueId;
     };
     url: '/api/v3/cards';
 };
@@ -2360,23 +1413,23 @@ export type CardsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * The cursor is no longer in the selected list.
      */
-    409: CursorExpired;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type CardsError = CardsErrors[keyof CardsErrors];
@@ -2401,19 +1454,19 @@ export type ReadCardsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ReadCardsError = ReadCardsErrors[keyof ReadCardsErrors];
@@ -2438,19 +1491,19 @@ export type UnreadCardsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type UnreadCardsError = UnreadCardsErrors[keyof UnreadCardsErrors];
@@ -2469,12 +1522,6 @@ export type CollectData = {
      * Omitted target schedules all admissible sources; a feed target is re-admitted before scheduling.
      */
     body?: CollectionTarget;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/collect';
@@ -2484,27 +1531,27 @@ export type CollectErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: Collect409Errors | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: AddFeed503Errors;
+    503: ErrorEnvelope;
 };
 
 export type CollectError = CollectErrors[keyof CollectErrors];
@@ -2513,7 +1560,7 @@ export type CollectResponses = {
     /**
      * Schedule collection of admissible sources; acknowledgement does not promise completed downloads. Repeated commands are not execution-deduplicated.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type CollectResponse = CollectResponses[keyof CollectResponses];
@@ -2529,19 +1576,19 @@ export type CollectionStatusErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type CollectionStatusError = CollectionStatusErrors[keyof CollectionStatusErrors];
@@ -2558,7 +1605,7 @@ export type CollectionStatusResponse = CollectionStatusResponses[keyof Collectio
 export type CollectionSourceStatusData = {
     body?: never;
     path: {
-        feed_id: FeedId;
+        feed_id: OpaqueId;
     };
     query?: never;
     url: '/api/v3/collection-status/{feed_id}';
@@ -2568,23 +1615,23 @@ export type CollectionSourceStatusErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type CollectionSourceStatusError = CollectionSourceStatusErrors[keyof CollectionSourceStatusErrors];
@@ -2598,103 +1645,8 @@ export type CollectionSourceStatusResponses = {
 
 export type CollectionSourceStatusResponse = CollectionSourceStatusResponses[keyof CollectionSourceStatusResponses];
 
-export type ObserveCommandData = {
-    body: CommandObservation;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
-    path?: never;
-    query?: never;
-    url: '/api/v3/command-observations';
-};
-
-export type ObserveCommandErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: AuthorizationErrors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    409: CommandContextMismatchError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: RequestInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: InternalErrorError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: StorageUnavailableError;
-};
-
-export type ObserveCommandError = ObserveCommandErrors[keyof ObserveCommandErrors];
-
-export type ObserveCommandResponses = {
-    /**
-     * Record failed or unknown client observation against typed command context. Repeated observation delivery is safe; confirmed server outcomes cannot be overwritten.
-     */
-    200: CommandReceipt;
-};
-
-export type ObserveCommandResponse = ObserveCommandResponses[keyof ObserveCommandResponses];
-
-export type CommandReceiptData = {
-    body?: never;
-    path: {
-        /**
-         * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-         */
-        identity: string;
-    };
-    query?: never;
-    url: '/api/v3/commands/{identity}';
-};
-
-export type CommandReceiptErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: AuthorizationErrors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: RequestInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: InternalErrorError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: StorageUnavailableError;
-};
-
-export type CommandReceiptError = CommandReceiptErrors[keyof CommandReceiptErrors];
-
-export type CommandReceiptResponses = {
-    /**
-     * Reconcile an outcome without executing a command. An unknown ID returns unknown, creates no command and never proves the request was absent.
-     */
-    200: CommandReceipt;
-};
-
-export type CommandReceiptResponse = CommandReceiptResponses[keyof CommandReceiptResponses];
-
 export type ClearDiagnosticsData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/diagnostics';
@@ -2704,19 +1656,19 @@ export type ClearDiagnosticsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ClearDiagnosticsError = ClearDiagnosticsErrors[keyof ClearDiagnosticsErrors];
@@ -2741,19 +1693,19 @@ export type DiagnosticEntriesErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type DiagnosticEntriesError = DiagnosticEntriesErrors[keyof DiagnosticEntriesErrors];
@@ -2769,12 +1721,6 @@ export type DiagnosticEntriesResponse = DiagnosticEntriesResponses[keyof Diagnos
 
 export type ReportClientDiagnosticData = {
     body: ClientDiagnosticEvent;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/diagnostics';
@@ -2784,26 +1730,26 @@ export type ReportClientDiagnosticErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ReportClientDiagnosticError = ReportClientDiagnosticErrors[keyof ReportClientDiagnosticErrors];
 
 export type ReportClientDiagnosticResponses = {
     /**
-     * Append a masked client diagnostic. Persistence failure is an explicit success-envelope variant, not a false accepted receipt.
+     * The response could not be sent. Reload state before deciding whether to repeat the request.
      */
     200: DiagnosticReceipt;
 };
@@ -2812,12 +1758,6 @@ export type ReportClientDiagnosticResponse = ReportClientDiagnosticResponses[key
 
 export type AddFeedData = {
     body: AddFeedRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/feeds';
@@ -2827,27 +1767,27 @@ export type AddFeedErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: SourceConnectionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: AddFeed409Errors | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: AddFeed503Errors;
+    503: ErrorEnvelope;
 };
 
 export type AddFeedError = AddFeedErrors[keyof AddFeedErrors];
@@ -2863,12 +1803,6 @@ export type AddFeedResponse = AddFeedResponses[keyof AddFeedResponses];
 
 export type VerifyFeedData = {
     body: FeedUrlRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/feeds/verify';
@@ -2878,27 +1812,27 @@ export type VerifyFeedErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: SourceConnectionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: AddFeed503Errors;
+    503: ErrorEnvelope;
 };
 
 export type VerifyFeedError = VerifyFeedErrors[keyof VerifyFeedErrors];
@@ -2915,7 +1849,7 @@ export type VerifyFeedResponse = VerifyFeedResponses[keyof VerifyFeedResponses];
 export type FeedAvatarData = {
     body?: never;
     path: {
-        feed: FeedId;
+        feed: OpaqueId;
         revision: string;
     };
     query?: never;
@@ -2926,23 +1860,23 @@ export type FeedAvatarErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type FeedAvatarError = FeedAvatarErrors[keyof FeedAvatarErrors];
@@ -2957,13 +1891,7 @@ export type FeedAvatarResponses = {
 export type FeedAvatarResponse = FeedAvatarResponses[keyof FeedAvatarResponses];
 
 export type CompleteFeedData = {
-    body: CompleteFeedRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
+    body: CompletionRequest;
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -2978,27 +1906,27 @@ export type CompleteFeedErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: CompleteFolder409Errors;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type CompleteFeedError = CompleteFeedErrors[keyof CompleteFeedErrors];
@@ -3007,19 +1935,13 @@ export type CompleteFeedResponses = {
     /**
      * Complete the exact feed composition identified by the token, including hidden publications. Composition changes return a fresh preview without completing the old composition. Success deletes completed local content and permits safe Telegram read acknowledgement.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type CompleteFeedResponse = CompleteFeedResponses[keyof CompleteFeedResponses];
 
 export type PreviewFeedCompletionData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3034,23 +1956,23 @@ export type PreviewFeedCompletionErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type PreviewFeedCompletionError = PreviewFeedCompletionErrors[keyof PreviewFeedCompletionErrors];
@@ -3066,12 +1988,6 @@ export type PreviewFeedCompletionResponse = PreviewFeedCompletionResponses[keyof
 
 export type RemoveFeedData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3086,23 +2002,23 @@ export type RemoveFeedErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type RemoveFeedError = RemoveFeedErrors[keyof RemoveFeedErrors];
@@ -3118,12 +2034,6 @@ export type RemoveFeedResponse = RemoveFeedResponses[keyof RemoveFeedResponses];
 
 export type FeedPatchData = {
     body: FeedPatchRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3138,31 +2048,31 @@ export type FeedPatchErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: SourceConnectionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: AccessImmutableError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type FeedPatchError = FeedPatchErrors[keyof FeedPatchErrors];
@@ -3178,12 +2088,6 @@ export type FeedPatchResponse = FeedPatchResponses[keyof FeedPatchResponses];
 
 export type HistoryCancelData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3198,27 +2102,27 @@ export type HistoryCancelErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: HistoryConflictError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type HistoryCancelError = HistoryCancelErrors[keyof HistoryCancelErrors];
@@ -3234,12 +2138,6 @@ export type HistoryCancelResponse = HistoryCancelResponses[keyof HistoryCancelRe
 
 export type HistoryStartData = {
     body: HistoryCountSelection;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3254,27 +2152,27 @@ export type HistoryStartErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: HistoryStart409Errors | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type HistoryStartError = HistoryStartErrors[keyof HistoryStartErrors];
@@ -3299,19 +2197,19 @@ export type FoldersErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type FoldersError = FoldersErrors[keyof FoldersErrors];
@@ -3327,12 +2225,6 @@ export type FoldersResponse = FoldersResponses[keyof FoldersResponses];
 
 export type RemoveFolderData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3347,27 +2239,27 @@ export type RemoveFolderErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RemoveFolder409Errors;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type RemoveFolderError = RemoveFolderErrors[keyof RemoveFolderErrors];
@@ -3376,19 +2268,13 @@ export type RemoveFolderResponses = {
     /**
      * Remove a folder and its settings only when it contains no feeds, including unavailable feeds. Emptiness is checked atomically with deletion. No feeds are moved or removed.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type RemoveFolderResponse = RemoveFolderResponses[keyof RemoveFolderResponses];
 
 export type RenameFolderData = {
     body: RenameFolderRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3403,27 +2289,27 @@ export type RenameFolderErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RenameFolder409Errors;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type RenameFolderError = RenameFolderErrors[keyof RenameFolderErrors];
@@ -3438,13 +2324,7 @@ export type RenameFolderResponses = {
 export type RenameFolderResponse = RenameFolderResponses[keyof RenameFolderResponses];
 
 export type CompleteFolderData = {
-    body: CompleteFolderRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
+    body: CompletionRequest;
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3459,27 +2339,27 @@ export type CompleteFolderErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: CompleteFolder409Errors;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type CompleteFolderError = CompleteFolderErrors[keyof CompleteFolderErrors];
@@ -3488,19 +2368,13 @@ export type CompleteFolderResponses = {
     /**
      * Complete the exact folder composition identified by the token, including hidden publications. Composition changes return a fresh preview without completing the old composition. Success deletes completed local content and permits safe Telegram read acknowledgement.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type CompleteFolderResponse = CompleteFolderResponses[keyof CompleteFolderResponses];
 
 export type PreviewCompletionData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3515,23 +2389,23 @@ export type PreviewCompletionErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type PreviewCompletionError = PreviewCompletionErrors[keyof PreviewCompletionErrors];
@@ -3547,12 +2421,6 @@ export type PreviewCompletionResponse = PreviewCompletionResponses[keyof Preview
 
 export type RetryFilterData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3567,31 +2435,31 @@ export type RetryFilterErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: ActionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: CodexModels503Errors;
+    503: ErrorEnvelope;
 };
 
 export type RetryFilterError = RetryFilterErrors[keyof RetryFilterErrors];
@@ -3600,7 +2468,7 @@ export type RetryFilterResponses = {
     /**
      * Schedule an admissible filtering retry with current settings. Preserve prior accepted filtering while a fresh attempt runs.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type RetryFilterResponse = RetryFilterResponses[keyof RetryFilterResponses];
@@ -3625,23 +2493,23 @@ export type ImageErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: Image404Errors;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ImageError = ImageErrors[keyof ImageErrors];
@@ -3675,23 +2543,23 @@ export type AttachmentErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: Image404Errors;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type AttachmentError = AttachmentErrors[keyof AttachmentErrors];
@@ -3707,12 +2575,6 @@ export type AttachmentResponse = AttachmentResponses[keyof AttachmentResponses];
 
 export type RebuildPublicationData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3727,31 +2589,31 @@ export type RebuildPublicationErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: ActionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: AddFeed503Errors;
+    503: ErrorEnvelope;
 };
 
 export type RebuildPublicationError = RebuildPublicationErrors[keyof RebuildPublicationErrors];
@@ -3760,19 +2622,13 @@ export type RebuildPublicationResponses = {
     /**
      * Schedule an atomic replacement while the previous copy remains available.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type RebuildPublicationResponse = RebuildPublicationResponses[keyof RebuildPublicationResponses];
 
 export type RegenerateData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3787,31 +2643,31 @@ export type RegenerateErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: ActionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: CodexModels503Errors;
+    503: ErrorEnvelope;
 };
 
 export type RegenerateError = RegenerateErrors[keyof RegenerateErrors];
@@ -3820,19 +2676,13 @@ export type RegenerateResponses = {
     /**
      * Schedule regeneration of applicable publication results. Keep previously accepted results during a new attempt and discard stale generations.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type RegenerateResponse = RegenerateResponses[keyof RegenerateResponses];
 
 export type RetryMaterialData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3847,31 +2697,31 @@ export type RetryMaterialErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: ActionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: AddFeed503Errors;
+    503: ErrorEnvelope;
 };
 
 export type RetryMaterialError = RetryMaterialErrors[keyof RetryMaterialErrors];
@@ -3880,19 +2730,13 @@ export type RetryMaterialResponses = {
     /**
      * Schedule another content fetch for the identified publication. Preserve any saved incomplete copy while retrying and do not mark viewed.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type RetryMaterialResponse = RetryMaterialResponses[keyof RetryMaterialResponses];
 
 export type RetryThesesData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3907,31 +2751,31 @@ export type RetryThesesErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: ActionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: CodexModels503Errors;
+    503: ErrorEnvelope;
 };
 
 export type RetryThesesError = RetryThesesErrors[keyof RetryThesesErrors];
@@ -3940,19 +2784,13 @@ export type RetryThesesResponses = {
     /**
      * Schedule an admissible theses retry for the identified publication; it does not mark the publication viewed.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type RetryThesesResponse = RetryThesesResponses[keyof RetryThesesResponses];
 
 export type ViewedData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -3967,27 +2805,27 @@ export type ViewedErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ViewedError = ViewedErrors[keyof ViewedErrors];
@@ -3996,7 +2834,7 @@ export type ViewedResponses = {
     /**
      * Explicitly complete the whole identified publication reading composition. Its content, media and results are kept and the mark can be undone. A repeat may return 404; never automatically replay after unknown outcome.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type ViewedResponse = ViewedResponses[keyof ViewedResponses];
@@ -4015,19 +2853,19 @@ export type NavigationErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type NavigationError = NavigationErrors[keyof NavigationErrors];
@@ -4043,12 +2881,6 @@ export type NavigationResponse2 = NavigationResponses[keyof NavigationResponses]
 
 export type SetPowerData = {
     body: PowerRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/power';
@@ -4058,27 +2890,27 @@ export type SetPowerErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | CommandContextMismatchError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type SetPowerError = SetPowerErrors[keyof SetPowerErrors];
@@ -4087,62 +2919,10 @@ export type SetPowerResponses = {
     /**
      * Desired work power persisted. Local reading remains available while disabled.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type SetPowerResponse = SetPowerResponses[keyof SetPowerResponses];
-
-export type AbandonProblemData = {
-    body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
-    path: {
-        /**
-         * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
-         */
-        identity: string;
-    };
-    query?: never;
-    url: '/api/v3/problems/{identity}/abandon';
-};
-
-export type AbandonProblemErrors = {
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    400: ActionInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    403: AuthorizationErrors;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    422: RequestInvalidError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    500: InternalErrorError;
-    /**
-     * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
-     */
-    503: StorageUnavailableError;
-};
-
-export type AbandonProblemError = AbandonProblemErrors[keyof AbandonProblemErrors];
-
-export type AbandonProblemResponses = {
-    /**
-     * Abandon an eligible unsuccessful editing problem. This does not cancel or undo a committed command.
-     */
-    200: CommandReceipt;
-};
-
-export type AbandonProblemResponse = AbandonProblemResponses[keyof AbandonProblemResponses];
 
 export type CodexStateData = {
     body?: never;
@@ -4155,23 +2935,23 @@ export type CodexStateErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type CodexStateError = CodexStateErrors[keyof CodexStateErrors];
@@ -4187,12 +2967,6 @@ export type CodexStateResponse = CodexStateResponses[keyof CodexStateResponses];
 
 export type CodexSaveData = {
     body: CodexConfigurationRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/processors/codex';
@@ -4202,27 +2976,27 @@ export type CodexSaveErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: ProcessorChoiceInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: CodexModels503Errors;
+    503: ErrorEnvelope;
 };
 
 export type CodexSaveError = CodexSaveErrors[keyof CodexSaveErrors];
@@ -4238,12 +3012,6 @@ export type CodexSaveResponse = CodexSaveResponses[keyof CodexSaveResponses];
 
 export type CodexCheckData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/processors/codex/check';
@@ -4253,23 +3021,23 @@ export type CodexCheckErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: CodexModels503Errors;
+    503: ErrorEnvelope;
 };
 
 export type CodexCheckError = CodexCheckErrors[keyof CodexCheckErrors];
@@ -4294,23 +3062,23 @@ export type CodexModelsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeStoppedError | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: CodexModels503Errors;
+    503: ErrorEnvelope;
 };
 
 export type CodexModelsError = CodexModelsErrors[keyof CodexModelsErrors];
@@ -4335,19 +3103,19 @@ export type ProcessorConfigErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ProcessorConfigError = ProcessorConfigErrors[keyof ProcessorConfigErrors];
@@ -4363,12 +3131,6 @@ export type ProcessorConfigResponse = ProcessorConfigResponses[keyof ProcessorCo
 
 export type ProcessorSaveData = {
     body: LocalProcessorConfigurationRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/processors/llamacpp';
@@ -4378,23 +3140,23 @@ export type ProcessorSaveErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: ProcessorChoiceInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ProcessorSaveError = ProcessorSaveErrors[keyof ProcessorSaveErrors];
@@ -4410,12 +3172,6 @@ export type ProcessorSaveResponse = ProcessorSaveResponses[keyof ProcessorSaveRe
 
 export type ProcessorCheckData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/processors/llamacpp/check';
@@ -4425,23 +3181,23 @@ export type ProcessorCheckErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: CodexModels503Errors;
+    503: ErrorEnvelope;
 };
 
 export type ProcessorCheckError = ProcessorCheckErrors[keyof ProcessorCheckErrors];
@@ -4481,27 +3237,27 @@ export type PublicationErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * The current storage identity differs from the supplied precondition.
      */
-    409: StorageChangedError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type PublicationError = PublicationErrors[keyof PublicationErrors];
@@ -4526,19 +3282,19 @@ export type ReadingCompositionErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type ReadingCompositionError = ReadingCompositionErrors[keyof ReadingCompositionErrors];
@@ -4563,19 +3319,19 @@ export type FeedRefreshSettingsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type FeedRefreshSettingsError = FeedRefreshSettingsErrors[keyof FeedRefreshSettingsErrors];
@@ -4600,19 +3356,19 @@ export type RetrySettingsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type RetrySettingsError = RetrySettingsErrors[keyof RetrySettingsErrors];
@@ -4637,19 +3393,19 @@ export type TelegramHttpSettingsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type TelegramHttpSettingsError = TelegramHttpSettingsErrors[keyof TelegramHttpSettingsErrors];
@@ -4683,27 +3439,27 @@ export type EffectiveSettingsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: SettingScopeInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type EffectiveSettingsError = EffectiveSettingsErrors[keyof EffectiveSettingsErrors];
@@ -4719,12 +3475,6 @@ export type EffectiveSettingsResponse = EffectiveSettingsResponses[keyof Effecti
 
 export type SettingsPatchData = {
     body: SettingsPatch;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path: {
         /**
          * URI-decoded once. Version numbers use decimal digits >= 1; opaque IDs are not parsed by clients.
@@ -4743,27 +3493,27 @@ export type SettingsPatchErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: SettingsPatch400Errors;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    404: ResourceNotFoundError;
+    404: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type SettingsPatchError = SettingsPatchErrors[keyof SettingsPatchErrors];
@@ -4791,19 +3541,19 @@ export type StatusErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type StatusError = StatusErrors[keyof StatusErrors];
@@ -4831,19 +3581,19 @@ export type StatusDetailsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type StatusDetailsError = StatusDetailsErrors[keyof StatusDetailsErrors];
@@ -4859,12 +3609,6 @@ export type StatusDetailsResponse = StatusDetailsResponses[keyof StatusDetailsRe
 
 export type StopData = {
     body?: never;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/stop';
@@ -4874,19 +3618,19 @@ export type StopErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type StopError = StopErrors[keyof StopErrors];
@@ -4895,7 +3639,7 @@ export type StopResponses = {
     /**
      * Accept the global prohibition of new work and begin shutdown. The response may precede process exit; losing it does not prove the instance remained running.
      */
-    200: CommandAcknowledgement;
+    200: Acknowledgement;
 };
 
 export type StopResponse = StopResponses[keyof StopResponses];
@@ -4911,23 +3655,23 @@ export type SubscriptionListErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * The current storage identity differs from the supplied precondition.
      */
-    409: StorageChangedError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type SubscriptionListError = SubscriptionListErrors[keyof SubscriptionListErrors];
@@ -4943,12 +3687,6 @@ export type SubscriptionListResponse = SubscriptionListResponses[keyof Subscript
 
 export type TelegramConnectData = {
     body: TelegramConnectRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/telegram/connect';
@@ -4958,27 +3696,27 @@ export type TelegramConnectErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: SourceConnectionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    409: TelegramConnect409Errors | RuntimeDisabledError;
+    409: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: TelegramConnect503Errors;
+    503: ErrorEnvelope;
 };
 
 export type TelegramConnectError = TelegramConnectErrors[keyof TelegramConnectErrors];
@@ -5003,19 +3741,19 @@ export type YoutubeSettingsErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type YoutubeSettingsError = YoutubeSettingsErrors[keyof YoutubeSettingsErrors];
@@ -5031,12 +3769,6 @@ export type YoutubeSettingsResponse = YoutubeSettingsResponses[keyof YoutubeSett
 
 export type YoutubeConfigureData = {
     body: YouTubePatchRequest;
-    headers?: {
-        /**
-         * Command correlation only, never execution idempotency. Missing value generates an ID; supplied invalid value returns 422. Echoed for tracked mutations.
-         */
-        'X-Oko-Action'?: CommandId;
-    };
     path?: never;
     query?: never;
     url: '/api/v3/youtube';
@@ -5046,23 +3778,23 @@ export type YoutubeConfigureErrors = {
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    400: SourceConnectionInvalidError;
+    400: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    403: AuthorizationErrors;
+    403: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    422: RequestInvalidError;
+    422: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    500: InternalErrorError;
+    500: ErrorEnvelope;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
-    503: StorageUnavailableError;
+    503: ErrorEnvelope;
 };
 
 export type YoutubeConfigureError = YoutubeConfigureErrors[keyof YoutubeConfigureErrors];

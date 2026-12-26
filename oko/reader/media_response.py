@@ -1,7 +1,7 @@
 """An opened media descriptor remains readable after its publication is removed."""
 
-from collections.abc import Iterator
 import os
+from collections.abc import Iterator
 from typing import BinaryIO
 
 from starlette.responses import StreamingResponse

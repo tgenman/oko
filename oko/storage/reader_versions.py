@@ -3,10 +3,11 @@
 The card list and individual materials are read directly.
 """
 
-from oko.storage.database import expect_row, Row
 import json
 import uuid
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from oko.storage.database import Row, expect_row
 
 if TYPE_CHECKING:
     from oko.storage.store import Store
@@ -15,7 +16,6 @@ if TYPE_CHECKING:
 class ReaderVersions:
     def __init__(self, store: 'Store') -> None:
         self.store, self.db = store, store.db
-        self._next_action_cleanup = float('-inf')
         with self.db:
             self.db.execute(
                 "INSERT INTO state(key,value) VALUES ('storage-id',%s) ON CONFLICT DO NOTHING",
@@ -64,12 +64,5 @@ class ReaderVersions:
         ).fetchone()
         return (row[0], row[1], row[2], row[3], row[4]) if row else (None, None, None, None, None)
 
-    def advance(self, now: float | None = None, wall: float | None = None) -> None:
-        now = self.store.clock() if now is None else now
-        wall = self.store.wall_clock() if wall is None else wall
-        # Check the connection even when local receipt cleanup is not due.
+    def check_connection(self) -> None:
         self.db.execute('SELECT 1')
-        if now >= self._next_action_cleanup:
-            with self.db:
-                self.store.problems.cleanup_receipts(wall - 86400)
-            self._next_action_cleanup = now + 60

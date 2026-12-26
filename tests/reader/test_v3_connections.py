@@ -1,7 +1,8 @@
 import httpx
-from tests.support.v3 import TestClient
+
 from tests.support.app import create_app
 from tests.support.feed_url import HEADERS, RSS
+from tests.support.v3 import TestClient
 
 
 def test_single_feed_default_and_strict_history(tmp_path):
@@ -14,13 +15,10 @@ def test_single_feed_default_and_strict_history(tmp_path):
         ),
         headers=HEADERS,
     ) as client:
-        checked = client.post(
-            '/api/v3/feeds/verify', json={'url': 'https://source.test/feed'}, headers={'X-Oko-Action': 'verify-one'}
-        )
+        checked = client.post('/api/v3/feeds/verify', json={'url': 'https://source.test/feed'})
         assert checked.status_code == 200, checked.text
         value = checked.json()
         assert value['state'] == 'new'
-        assert client.get('/api/v3/commands/verify-one').json()['context'] == {'operation': 'verify_feed'}
         body = dict(
             url=value['candidate']['url'], title=value['candidate']['title'], verification=value['verification']
         )
@@ -40,10 +38,9 @@ def test_single_feed_default_and_strict_history(tmp_path):
             response = client.post('/api/v3/feeds', json=dict(body, initial_history=history))
             assert response.status_code == 422, response.text
             assert client.get('/api/v3/subscriptions').json()['feeds'] == []
-        response = client.post('/api/v3/feeds', json=body, headers={'X-Oko-Action': 'add-one'})
+        response = client.post('/api/v3/feeds', json=body)
         assert response.status_code == 200, response.text
         assert response.json()['history']['selection'] == {'mode': 'count', 'count': '20'}
-        assert client.get('/api/v3/commands/add-one').json()['outcome'] == 'succeeded'
         assert client.post('/api/v3/feeds/verify', json={'url': body['url']}).json()['state'] == 'existing'
 
 
@@ -79,27 +76,24 @@ def test_youtube_credentials_and_errors_do_not_expose_secrets(tmp_path):
         assert 'secret-' not in client.get('/api/v3/diagnostics').text
 
 
-def test_connection_errors_and_history_conflicts_have_canonical_receipts(tmp_path):
+def test_connection_errors_and_history_conflicts_have_typed_codes(tmp_path):
     from tests.support.subscriptions import configured_sources
 
     configured_sources(tmp_path, [('https://source.test/old', 'Old', 'Saved')], history=False)
     with TestClient(create_app(tmp_path, token='test', api_only=True), headers=HEADERS) as client:
         feed = client.get('/api/v3/subscriptions').json()['feeds'][0]
         assert feed['history'] == {'state': 'absent'}
-        response = client.delete('/api/v3/feeds/' + feed['id'] + '/history', headers={'X-Oko-Action': 'delete-history'})
+        response = client.delete('/api/v3/feeds/' + feed['id'] + '/history')
         assert response.status_code == 409, response.text
         assert response.json()['code'] == 'history_conflict'
-        assert response.json()['details']['history'] == feed['history']
-        assert client.get('/api/v3/commands/delete-history').json()['outcome'] == 'failed'
+        assert client.get('/api/v3/subscriptions').json()['feeds'][0]['history'] == feed['history']
         assert client.delete('/api/v3/feeds/missing/history').status_code == 404
         assert client.post('/api/v3/feeds/missing/history', json={'mode': 'count', 'count': '20'}).status_code == 404
         started = client.post(
             '/api/v3/feeds/' + feed['id'] + '/history',
             json={'mode': 'count', 'count': '20'},
-            headers={'X-Oko-Action': 'post-history'},
         )
         assert started.status_code == 200, started.text
-        assert client.get('/api/v3/commands/post-history').json()['outcome'] == 'succeeded'
         result = client.post(
             '/api/v3/feeds', json={'url': 'https://source.test/new', 'title': 'New', 'verification': 'expired'}
         )

@@ -23,18 +23,12 @@ export function createTransport({
     return response;
   }
   return {
-    async json(
-      path: string,
-      method = 'GET',
-      body?: unknown,
-      signal?: AbortSignal,
-      actionId?: string,
-    ): Promise<unknown> {
+    async json(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<unknown> {
       const response = await request(path, {
         method,
         signal,
         cache: 'no-store',
-        headers: {...headers(path, true), ...(actionId ? {'X-Oko-Action': actionId} : {})},
+        headers: headers(path, true),
         ...(body === undefined ? {} : {body: JSON.stringify(body)}),
       });
       return decodeJson(response);

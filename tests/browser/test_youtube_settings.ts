@@ -103,6 +103,26 @@ test(
       await page.locator('#settings-open').click();
       await page.locator('[data-settings-target="youtube"]').click();
       await expect(page.locator('#youtube-password')).toHaveValue('fixture-password');
+      await page.route(
+        '**/api/v3/youtube',
+        async (route) => {
+          if (route.request().method() !== 'PATCH') return route.continue();
+          await route.fulfill({
+            status: 400,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              code: 'action_invalid',
+              message: 'Synthetic proxy failure',
+              details: null,
+              diagnostic_id: null,
+            }),
+          });
+        },
+        {times: 1},
+      );
+      await page.locator('#youtube-save').click();
+      await expect(page.locator('#youtube-message')).toContainText('Synthetic proxy failure');
+      await expect(page.locator('#youtube-password')).toHaveValue('fixture-password');
       await page.locator('#youtube-save').click();
       await expect(page.locator('#youtube-message')).toHaveText('Settings saved');
       await expect(page.locator('#youtube-password')).toHaveValue('');

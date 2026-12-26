@@ -1,7 +1,7 @@
 """Release migration failures and concurrency on an actual, isolated PostgreSQL."""
 
-from contextlib import contextmanager
 import json
+from contextlib import contextmanager
 
 import psycopg
 import pytest
@@ -279,16 +279,17 @@ def test_problem_start_survives_the_removal_of_saved_problems(connections):
         assert db.execute('SELECT blocked_since,blocked_until FROM youtube_access').fetchone() == (80, 200)
         assert db.execute("SELECT to_regclass('reader_problems')").fetchone() == (None,)
         assert dict(db.execute('SELECT key,value FROM state').fetchall()) == original
-        assert db.execute('SELECT result FROM reader_action_results').fetchone() == ('unknown',)
+        assert db.execute("SELECT to_regclass('reader_action_results')").fetchone() == (None,)
 
 
 def test_typed_history_preserves_populated_release_and_rejects_invalid_writes(connections):
     from psycopg.rows import dict_row
+
     from oko.storage.postgres_schema import MIGRATIONS
     from oko.subscriptions.history import History
 
     with connections() as db:
-        migrate(db, MIGRATIONS[:-1])
+        migrate(db, MIGRATIONS[:-2])
         db.execute("""INSERT INTO feeds(id,initial_history_expected,initial_history_run)
             SELECT 'feed-'||n,true,'run-'||n FROM generate_series(1,189) n""")
         db.execute("""INSERT INTO initial_history(feed,selection,frozen,paused,scan_complete)
@@ -400,7 +401,7 @@ def test_typed_history_rejects_unfinished_or_ownerless_missing_publications_atom
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
-        migrate(db, MIGRATIONS[:-1])
+        migrate(db, MIGRATIONS[:-2])
         db.execute("INSERT INTO feeds(id,initial_history_expected) VALUES ('finished',true), ('inflight',true)")
         db.execute("""INSERT INTO initial_history(feed,selection,frozen,scan_complete)
             SELECT id,'{"mode":"count","count":5}',1,1 FROM feeds""")
@@ -413,9 +414,43 @@ def test_typed_history_rejects_unfinished_or_ownerless_missing_publications_atom
         db.execute("UPDATE initial_history SET frozen=%s,scan_complete=%s WHERE feed='inflight'", (frozen, complete))
         with pytest.raises(psycopg.errors.RaiseException, match='unfinished.*inflight'):
             migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS[:-1])
+        verify(db, MIGRATIONS[:-2])
         assert db.execute('SELECT item,outcome FROM history_members ORDER BY item').fetchall() == [
             ('missing', 'loaded'),
             ('old', 'viewed'),
         ]
         assert db.execute('SELECT count(selection) FROM initial_history').fetchone() == (2,)
+
+
+def test_release_135_drops_only_reader_action_results(connections):
+    from oko.storage.postgres_schema import MIGRATIONS
+
+    with connections() as db:
+        migrate(db, MIGRATIONS[:-1])
+        db.execute("INSERT INTO feeds(id) VALUES ('saved')")
+        db.execute(
+            "INSERT INTO publications(id,platform,external_id,feed_id,content,viewed) VALUES ('sample','rss','sample','saved','{}',true)"
+        )
+        db.execute("INSERT INTO jobs(kind,item,status) VALUES ('fetch','sample','pending')")
+        db.execute(
+            "INSERT INTO reader_action_results(id,identity,body,started,result) SELECT result,result,'{}',1,result FROM unnest(ARRAY['pending','failed','succeeded','unknown','abandoned']) AS result"
+        )
+        # An unexpected dependent view must block DROP without taking working data with it.
+        db.execute('CREATE VIEW dependent_read AS SELECT id FROM reader_action_results')
+        with pytest.raises(psycopg.errors.DependentObjectsStillExist):
+            migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS[:-1])
+        assert db.execute('SELECT count(*) FROM dependent_read').fetchone() == (5,)
+        db.execute('DROP VIEW dependent_read')
+        migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS)
+        assert db.execute("SELECT id,feed_id,viewed FROM publications WHERE id='sample'").fetchone() == (
+            'sample',
+            'saved',
+            True,
+        )
+        assert db.execute("SELECT item,status FROM jobs WHERE item='sample'").fetchall() == [('sample', 'pending')]
+        assert db.execute('SELECT id FROM feeds').fetchall() == [('saved',)]
+        assert db.execute(
+            "SELECT to_regclass('reader_action_results'),to_regclass('reader_action_results_sequence_seq')"
+        ).fetchone() == (None, None)

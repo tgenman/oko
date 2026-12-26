@@ -21,24 +21,14 @@ from oko.reader.wire import UriValue as AnyUrl
 from oko.reader.wire import WireModel, boolean_constant, integer_constant
 
 
-class DiagnosticId(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(..., min_length=1)
-
-
-class ActionInvalidErrorDetails(WireModel):
+class Acknowledgement(WireModel):
     model_config = ConfigDict(extra="forbid")
-    reason: StrictStr
+    ok: Annotated[Literal[True], BeforeValidator(boolean_constant)]
 
 
 class AllCollectionTarget(WireModel):
     model_config = ConfigDict(extra="forbid")
     scope: Literal["all"]
-
-
-class ApiVersionRemovedErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    api_version: StrictStr
 
 
 class BrowserSessionRevoked(WireModel):
@@ -137,90 +127,6 @@ class LastSuccessSeconds(RootModel[StrictFloat]):
     root: StrictFloat = Field(..., ge=0.0)
 
 
-class CommandAddFeed(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["add_feed"]
-
-
-class CommandCodexCheck(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["codex_check"]
-
-
-class CommandCodexSave(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["codex_save"]
-
-
-class CommandId(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(
-        ...,
-        examples=["example"],
-        max_length=100,
-        min_length=1,
-        pattern="^[A-Za-z0-9_-]+$",
-    )
-
-
-class CommandPower(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: StrictBool
-    operation: Literal["power"]
-
-
-class CommandProcessorCheck(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["processor_check"]
-
-
-class CommandProcessorSave(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["processor_save"]
-
-
-class CommandReceiptUnknown(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    id: CommandId
-    outcome: Literal["unknown"]
-
-
-class CommandResource(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    command_id: CommandId
-    kind: Literal["command"]
-
-
-class CommandStop(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["stop"]
-
-
-class CommandTelegramConnect(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["telegram_connect"]
-
-
-class CommandVerifyFeed(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["verify_feed"]
-
-
-class CommandYoutubeConfigure(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["youtube_configure"]
-
-
-class CompleteFeedRequest(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    token: StrictStr = Field(..., max_length=100, min_length=1)
-
-
-class CompleteFolderRequest(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    token: StrictStr = Field(..., max_length=100, min_length=1)
-
-
 class CompletionPreview(WireModel):
     model_config = ConfigDict(extra="forbid")
     cards_count: StrictInt = Field(..., ge=0, le=9007199254740991)
@@ -228,9 +134,9 @@ class CompletionPreview(WireModel):
     token: StrictStr = Field(..., min_length=1)
 
 
-class CompositionChangedErrorDetails(WireModel):
+class CompletionRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
-    preview: CompletionPreview
+    token: StrictStr = Field(..., max_length=100, min_length=1)
 
 
 class CredentialsClear(WireModel):
@@ -250,20 +156,9 @@ class CredentialsReplace(WireModel):
     username: StrictStr = Field(..., max_length=4096)
 
 
-class CursorExpired(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["cursor_expired"]
-
-
 class DefaultSettingOrigin(WireModel):
     model_config = ConfigDict(extra="forbid")
     scope: Literal["default"]
-
-
-class DiagnosticClearFailure(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    message: StrictStr
-    state: Literal["persistence_failure"]
 
 
 class DiagnosticClearSuccess(WireModel):
@@ -278,7 +173,7 @@ class Streams(RootModel[StrictInt]):
 
 class DiagnosticIgnored(WireModel):
     model_config = ConfigDict(extra="forbid")
-    reason: Literal["material_viewed"]
+    reason: Literal["material_missing"]
     state: Literal["ignored"]
 
 
@@ -286,6 +181,11 @@ class DiagnosticPersistenceFailure(WireModel):
     model_config = ConfigDict(extra="forbid")
     message: StrictStr
     state: Literal["persistence_failure"]
+
+
+class DiagnosticId(RootModel[StrictStr]):
+    model_config = ConfigDict(allow_inf_nan=False)
+    root: StrictStr = Field(..., min_length=1)
 
 
 class ExplicitLifetimePolicy(WireModel):
@@ -309,113 +209,9 @@ class FeedConnectionUrl(RootModel[AnyUrl]):
     root: AnyUrl = Field(..., examples=["https://example.test/feed.xml"])
 
 
-class FeedField(
-    RootModel[
-        Literal[
-            "title",
-            "new_folder",
-            "folder_id",
-            "importance",
-            "public_ai",
-            "read_history",
-            "auto_read",
-            "transport",
-        ]
-    ]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: Literal[
-        "title",
-        "new_folder",
-        "folder_id",
-        "importance",
-        "public_ai",
-        "read_history",
-        "auto_read",
-        "transport",
-    ] = Field(..., examples=["folder_id"])
-
-
-class FeedId(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(..., examples=["example"], min_length=1)
-
-
-class FeedResource(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    kind: Literal["feed"]
-
-
-class FeedSettingOrigin(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    owner: FeedId
-    scope: Literal["feed"]
-
-
-class FeedSettingsTarget(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    owner: FeedId
-    scope: Literal["feed"]
-
-
 class FeedUrlRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
     url: FeedConnectionUrl
-
-
-class Segments(RootModel[StrictInt]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictInt = Field(..., ge=0, le=9007199254740991)
-
-
-class FieldViolation(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal[
-        "required",
-        "unknown_field",
-        "invalid_type",
-        "invalid_value",
-        "invalid_format",
-        "out_of_range",
-        "duplicate_parameter",
-    ]
-    location: Literal["body", "path", "query", "header"]
-    message: StrictStr
-    segments: list[StrictStr | Segments]
-
-
-class FolderId(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(..., examples=["example"], min_length=1)
-
-
-class FolderNameConflictErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
-
-
-class FolderNotEmptyErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
-
-
-class FolderResource(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
-    kind: Literal["folder"]
-
-
-class FolderSettingOrigin(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    owner: FolderId
-    scope: Literal["folder"]
-
-
-class FolderSettingsTarget(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    owner: FolderId
-    scope: Literal["folder"]
 
 
 class HistoryAbsent(WireModel):
@@ -452,32 +248,9 @@ class HistoryStopReason(
     ] = Field(..., examples=["no_continuation"])
 
 
-class HostNotAllowedError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["host_not_allowed"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class IdentityUnconfirmedErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId | None
-
-
 class Importance(RootModel[Literal["normal", "elevated", "high"]]):
     model_config = ConfigDict(allow_inf_nan=False)
     root: Literal["normal", "elevated", "high"] = Field(..., examples=["normal"])
-
-
-class InternalErrorError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["internal_error"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: StrictStr = Field(..., min_length=1)
-    message: StrictStr
 
 
 class LocalProcessorCheck(WireModel):
@@ -506,23 +279,6 @@ class LocalProcessorState(WireModel):
     configuration: LocalProcessorConfiguration | None
 
 
-class MaterialId(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(..., examples=["example"], min_length=1)
-
-
-class MaterialResource(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["material"]
-    material_id: MaterialId
-
-
-class MediaUnavailableErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    name: StrictStr
-
-
 class MediaUrl(RootModel[StrictStr]):
     model_config = ConfigDict(allow_inf_nan=False)
     root: StrictStr = Field(
@@ -532,51 +288,15 @@ class MediaUrl(RootModel[StrictStr]):
     )
 
 
-class NavigationEntry(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    avatar_url: FeedAvatarUrl | None
-    connection: StrictStr
-    count: StrictInt = Field(..., ge=0)
-    has_unviewed: StrictBool
-    id: FeedId
-    kind: StrictStr
-    telegram_access: Literal["web", "client", "unconfigured"] | None
-    title: StrictStr
-
-
-class NavigationFolder(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    count: StrictInt = Field(..., ge=0)
-    feeds: list[NavigationEntry]
-    id: FolderId
-    title: StrictStr
-
-
-class NavigationResponse(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folders: list[NavigationFolder]
-    total: StrictInt = Field(..., ge=0)
-
-
-class OkoSettingOrigin(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    owner: Literal["global"]
-    scope: Literal["oko"]
-
-
 class OkoSettingsTarget(WireModel):
     model_config = ConfigDict(extra="forbid")
     owner: Literal["global"]
     scope: Literal["oko"]
 
 
-class OriginNotAllowedError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["origin_not_allowed"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
+class OpaqueId(RootModel[StrictStr]):
+    model_config = ConfigDict(allow_inf_nan=False)
+    root: StrictStr = Field(..., examples=["example"], min_length=1)
 
 
 class PositiveDecimal(RootModel[StrictStr]):
@@ -595,67 +315,29 @@ class ProblemCode(
     RootModel[
         Literal[
             "processor_not_configured",
-            "processor_configuration_invalid",
             "public_ai_not_allowed",
-            "source_reconnect_required",
             "source_unavailable",
             "material_incomplete",
             "processing_failed",
             "youtube_rate_limited",
             "storage_unavailable",
-            "command_failed",
-            "command_outcome_unknown",
             "material_save_failed",
             "material_read_failed",
-            "profile_not_configured",
-            "profile_unavailable",
-            "account_identity_mismatch",
-            "source_identity_conflict",
-            "duplicate_source",
-            "profile_in_use",
-            "profile_account_conflict",
         ]
     ]
 ):
     model_config = ConfigDict(allow_inf_nan=False)
     root: Literal[
         "processor_not_configured",
-        "processor_configuration_invalid",
         "public_ai_not_allowed",
-        "source_reconnect_required",
         "source_unavailable",
         "material_incomplete",
         "processing_failed",
         "youtube_rate_limited",
         "storage_unavailable",
-        "command_failed",
-        "command_outcome_unknown",
         "material_save_failed",
         "material_read_failed",
-        "profile_not_configured",
-        "profile_unavailable",
-        "account_identity_mismatch",
-        "source_identity_conflict",
-        "duplicate_source",
-        "profile_in_use",
-        "profile_account_conflict",
     ] = Field(..., examples=["processor_not_configured"])
-
-
-class ProblemId(RootModel[StrictStr]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: StrictStr = Field(..., examples=["example"], min_length=1)
-
-
-class ProblemResource(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["problem"]
-    problem_id: ProblemId
-
-
-class ProcessorChoiceInvalidErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    reason: StrictStr
 
 
 class ProcessorId(RootModel[Literal["codex", "llamacpp"]]):
@@ -693,13 +375,13 @@ class PublicationBlock1(WireModel):
 class RemovedItem(WireModel):
     model_config = ConfigDict(extra="allow")
     block_index: StrictInt = Field(..., ge=0)
-    publication_id: MaterialId
+    publication_id: OpaqueId
     text: StrictStr
 
 
 class Point(WireModel):
     model_config = ConfigDict(extra="allow")
-    source_publication_ids: list[MaterialId]
+    source_publication_ids: list[OpaqueId]
     text: StrictStr
 
 
@@ -711,7 +393,7 @@ class PublicationSummary(WireModel):
 class ReadingFolder(WireModel):
     model_config = ConfigDict(extra="forbid")
     count: StrictInt = Field(..., ge=0, le=9007199254740991)
-    id: FolderId
+    id: OpaqueId
     position: StrictInt = Field(
         ...,
         description="Persisted ordering position; legacy folders may have negative positions.",
@@ -732,46 +414,15 @@ class RecoveryConfigureProcessor(WireModel):
     processor_id: ProcessorId
 
 
-class RecoveryConnectSource(WireModel):
+class RecoveryMaterials(WireModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["connect_source"]
-    source_kind: Literal["rss", "telegram", "youtube"]
-
-
-class RecoveryInspectMaterials(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["inspect_materials"]
-    material_ids: list[MaterialId] = Field(..., min_length=1)
-
-
-class RecoveryRegenerate(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["regenerate"]
-    material_ids: list[MaterialId] = Field(..., min_length=1)
-    result_kind: Literal["filter", "theses"]
-
-
-class RecoveryRetryFilter(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["retry_filter"]
-    material_ids: list[MaterialId] = Field(..., min_length=1)
-
-
-class RecoveryRetryMaterial(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["retry_material"]
-    material_ids: list[MaterialId] = Field(..., min_length=1)
-
-
-class RecoveryRetryTheses(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["retry_theses"]
-    material_ids: list[MaterialId] = Field(..., min_length=1)
+    kind: Literal["inspect_materials", "retry_filter", "retry_material", "retry_theses"]
+    material_ids: list[OpaqueId] = Field(..., min_length=1)
 
 
 class RemoveFeedResult(WireModel):
     model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
+    feed_id: OpaqueId
     state: Literal["deleted"]
 
 
@@ -786,47 +437,15 @@ class RenameFolderRequest(WireModel):
     )
 
 
-class RequestInvalidErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    violations: list[FieldViolation] = Field(..., min_length=1)
-
-
 class RetrySettings(WireModel):
     model_config = ConfigDict(extra="forbid")
     initial_seconds: StrictInt = Field(..., ge=60, le=3600)
     max_seconds: StrictInt = Field(..., ge=60, le=3600)
 
 
-class RuntimeDisabledError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["runtime_disabled"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
 class RuntimeResource(WireModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["runtime"]
-
-
-class RuntimeStoppedError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["runtime_stopped"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class SessionRequiredError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["session_required"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
 
 
 class SettingKey(
@@ -850,28 +469,6 @@ class SettingKey(
         "filter_enabled",
         "processor",
     ] = Field(..., examples=["originals"])
-
-
-class SettingOrigin(
-    RootModel[
-        DefaultSettingOrigin
-        | OkoSettingOrigin
-        | FolderSettingOrigin
-        | FeedSettingOrigin
-    ]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: (
-        DefaultSettingOrigin
-        | OkoSettingOrigin
-        | FolderSettingOrigin
-        | FeedSettingOrigin
-    ) = Field(..., discriminator="scope", examples=[{"scope": "default"}])
-
-
-class SettingScopeInvalidErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    reason: StrictStr
 
 
 class FeedRefreshMinutes(RootModel[StrictInt]):
@@ -950,25 +547,6 @@ class SettingsPatch(WireModel):
     theses: StrictBool | None | MISSING = MISSING
 
 
-class SettingsTarget(
-    RootModel[OkoSettingsTarget | FolderSettingsTarget | FeedSettingsTarget]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: OkoSettingsTarget | FolderSettingsTarget | FeedSettingsTarget = Field(
-        ..., discriminator="scope", examples=[{"owner": "global", "scope": "oko"}]
-    )
-
-
-class SourceConnectionInvalidErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    reason: StrictStr
-
-
-class SourceIdentityConflictErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId | None
-
-
 class SourceLocator(RootModel[StrictStr]):
     model_config = ConfigDict(allow_inf_nan=False)
     root: StrictStr = Field(
@@ -986,7 +564,7 @@ class SourceUrl(RootModel[AnyUrl]):
 
 class StatusProblem(WireModel):
     model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId | None
+    feed_id: OpaqueId | None
     id: StrictStr
     message: StrictStr
 
@@ -998,23 +576,19 @@ class StatusProgress(WireModel):
     total: StrictInt | None = Field(..., ge=0)
 
 
-class StorageChangedError(WireModel):
+class StoredOverrides(WireModel):
     model_config = ConfigDict(extra="forbid")
-    code: Literal["storage_changed"]
-    command_id: None
-    details: None
-    diagnostic_id: None
-    message: StrictStr
-
-
-class StoredProcessorSelection(RootModel[ProcessorSelection]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: ProcessorSelection = Field(..., examples=["codex"])
+    filter_enabled: StrictBool | MISSING = MISSING
+    originals: StrictBool | MISSING = MISSING
+    processor: ProcessorSelection | MISSING = MISSING
+    prompt_filters: StrictStr | MISSING = Field(default=MISSING, max_length=20000)
+    prompt_theses: StrictStr | MISSING = Field(default=MISSING, max_length=20000)
+    theses: StrictBool | MISSING = MISSING
 
 
 class SubscriptionFolder(WireModel):
     model_config = ConfigDict(extra="forbid")
-    id: FolderId
+    id: OpaqueId
     position: StrictInt = Field(
         ...,
         description="Persisted ordering position; legacy folders may have negative positions.",
@@ -1022,11 +596,6 @@ class SubscriptionFolder(WireModel):
         le=9007199254740991,
     )
     title: StrictStr
-
-
-class TelegramRole(RootModel[Literal["personal", "collection"]]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: Literal["personal", "collection"] = Field(..., examples=["personal"])
 
 
 class TelegramUnconfiguredAccess(WireModel):
@@ -1056,21 +625,6 @@ class Timestamp(RootModel[datetime]):
     )
 
 
-class VerificationExpiredError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["verification_expired"]
-    command_id: CommandId | None
-    details: None
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class VersionUnavailableErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    number: StrictInt = Field(..., ge=1, le=9007199254740991)
-
-
 class WaitingReason(
     RootModel[
         Literal[
@@ -1079,7 +633,6 @@ class WaitingReason(
             "public_ai_not_allowed",
             "source_unavailable",
             "youtube_rate_limited",
-            "profile_unavailable",
             "storage_unavailable",
             "retry_scheduled",
         ]
@@ -1092,7 +645,6 @@ class WaitingReason(
         "public_ai_not_allowed",
         "source_unavailable",
         "youtube_rate_limited",
-        "profile_unavailable",
         "storage_unavailable",
         "retry_scheduled",
     ] = Field(..., examples=["processor_unavailable"])
@@ -1146,78 +698,14 @@ class YouTubeState(WireModel):
     )
 
 
-class AccessImmutableErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId | None
-
-
-class AccountIdentityMismatchErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    role: TelegramRole
-
-
-class ActionInvalidError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["action_invalid"]
-    command_id: CommandId | None
-    details: ActionInvalidErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class AddFeed409Errors(RootModel[VerificationExpiredError | RuntimeStoppedError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: VerificationExpiredError | RuntimeStoppedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "verification_expired",
-                "command_id": None,
-                "details": None,
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
-class ApiVersionRemovedError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["api_version_removed"]
-    command_id: CommandId | None
-    details: ApiVersionRemovedErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class AuthorizationErrors(
-    RootModel[SessionRequiredError | HostNotAllowedError | OriginNotAllowedError]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: SessionRequiredError | HostNotAllowedError | OriginNotAllowedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "session_required",
-                "command_id": None,
-                "details": None,
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
 class CardListItem(WireModel):
     model_config = ConfigDict(extra="forbid")
     external_attachment_kinds: list[
         Literal["audio", "video", "image", "document", "unsupported"]
     ]
-    feed_id: FeedId
+    feed_id: OpaqueId
     hidden: StrictBool
-    id: MaterialId
+    id: OpaqueId
     loading: StrictBool
     preview_url: MediaUrl | None
     published_at: Timestamp | None
@@ -1231,13 +719,13 @@ class CardListItem(WireModel):
 class CardPage(WireModel):
     model_config = ConfigDict(extra="forbid")
     items: list[CardListItem]
-    next_cursor: MaterialId | None
+    next_cursor: OpaqueId | None
     total: StrictInt = Field(..., ge=0)
 
 
 class CardReadRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
-    ids: list[MaterialId]
+    ids: list[OpaqueId]
 
 
 class ClientDiagnosticEvent(WireModel):
@@ -1249,7 +737,7 @@ class ClientDiagnosticEvent(WireModel):
     )
     first_at: Timestamp | MISSING = MISSING
     location: StrictStr = Field(default="", max_length=1000, title="Location")
-    material_ids: list[MaterialId] | MISSING = Field(default=MISSING, max_length=1000)
+    material_ids: list[OpaqueId] | MISSING = Field(default=MISSING, max_length=1000)
     message: StrictStr = Field(..., max_length=4000, title="Message")
     occurred_at: Timestamp | MISSING = MISSING
     sequence: StrictInt = Field(default=1, ge=1, le=9007199254740991, title="Sequence")
@@ -1261,23 +749,6 @@ class ClientDiagnosticEvent(WireModel):
 class CodexModelCatalog(WireModel):
     model_config = ConfigDict(extra="forbid")
     models: list[CodexModelDescriptor]
-
-
-class Collect409Errors(RootModel[RuntimeStoppedError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: RuntimeStoppedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "runtime_stopped",
-                "command_id": None,
-                "details": None,
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
 
 
 class CollectionFailure(WireModel):
@@ -1326,7 +797,7 @@ class CollectionSource(WireModel):
     model_config = ConfigDict(extra="forbid")
     access: StrictStr
     error_count: StrictInt = Field(..., ge=0)
-    feed_id: FeedId
+    feed_id: OpaqueId
     has_details: StrictBool
     history: StrictStr | None
     last_success_at: Timestamp | None
@@ -1349,130 +820,6 @@ class CollectionSource(WireModel):
     waiting_count: StrictInt = Field(..., ge=0)
 
 
-class CommandAcknowledgement(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    command_id: CommandId
-    ok: Annotated[Literal[True], BeforeValidator(boolean_constant)]
-
-
-class CommandCompleteFeed(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    operation: Literal["complete_feed"]
-
-
-class CommandCompleteFolder(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
-    operation: Literal["complete_folder"]
-
-
-class CommandContextMismatchErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    command_id: CommandId
-
-
-class CommandFeedPatch(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    fields: list[FeedField]
-    operation: Literal["feed_patch"]
-
-
-class CommandHistoryCancel(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    operation: Literal["history_cancel"]
-
-
-class CommandHistoryStart(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    operation: Literal["history_start"]
-
-
-class CommandPreviewCompletion(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
-    operation: Literal["preview_completion"]
-
-
-class CommandRebuildPublication(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    operation: Literal["rebuild_publication"]
-
-
-class CommandRegenerate(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    operation: Literal["regenerate"]
-
-
-class CommandRemoveFeed(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    operation: Literal["remove_feed"]
-
-
-class CommandRemoveFolder(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
-    operation: Literal["remove_folder"]
-
-
-class CommandRenameFolder(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
-    operation: Literal["rename_folder"]
-
-
-class CommandRetryFilter(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    operation: Literal["retry_filter"]
-
-
-class CommandRetryMaterial(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    operation: Literal["retry_material"]
-
-
-class CommandRetryTheses(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    operation: Literal["retry_theses"]
-
-
-class CommandSettingsPatch(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    keys: list[SettingKey]
-    operation: Literal["settings_patch"]
-    target: SettingsTarget
-
-
-class CommandTelegramProfileSave(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["telegram_profile_save"]
-    role: TelegramRole
-
-
-class CommandViewed(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    material_id: MaterialId
-    operation: Literal["viewed"]
-
-
-class CompositionChangedError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["composition_changed"]
-    command_id: CommandId | None
-    details: CompositionChangedErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
 class CredentialsChange(
     RootModel[CredentialsKeep | CredentialsClear | CredentialsReplace]
 ):
@@ -1482,9 +829,11 @@ class CredentialsChange(
     )
 
 
-class DiagnosticClearResult(RootModel[DiagnosticClearSuccess | DiagnosticClearFailure]):
+class DiagnosticClearResult(
+    RootModel[DiagnosticClearSuccess | DiagnosticPersistenceFailure]
+):
     model_config = ConfigDict(allow_inf_nan=False)
-    root: DiagnosticClearSuccess | DiagnosticClearFailure = Field(
+    root: DiagnosticClearSuccess | DiagnosticPersistenceFailure = Field(
         ..., discriminator="state", examples=[{"state": "cleared"}]
     )
 
@@ -1497,7 +846,7 @@ class DiagnosticEntry(WireModel):
     id: StrictStr = Field(..., min_length=1)
     last_at: Timestamp
     location: StrictStr
-    material_ids: list[MaterialId]
+    material_ids: list[OpaqueId]
     message: StrictStr
     source: StrictStr
     streams: dict[str, Streams]
@@ -1512,50 +861,14 @@ class DiagnosticJournal(WireModel):
 
 class EffectiveFeedRefreshMinutes(WireModel):
     model_config = ConfigDict(extra="forbid")
-    origin: DefaultSettingOrigin | OkoSettingOrigin = Field(..., discriminator="scope")
+    origin: DefaultSettingOrigin | OkoSettingsTarget = Field(..., discriminator="scope")
     value: StrictInt = Field(..., ge=1, le=1440)
-
-
-class EffectiveFilterEnabled(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    origin: SettingOrigin
-    value: StrictBool
-
-
-class EffectiveOriginals(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    origin: SettingOrigin
-    value: StrictBool
-
-
-class EffectiveProcessor(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    origin: SettingOrigin
-    value: StoredProcessorSelection
-
-
-class EffectivePromptFilters(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    origin: SettingOrigin
-    value: StrictStr = Field(..., max_length=20000)
-
-
-class EffectivePromptTheses(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    origin: SettingOrigin
-    value: StrictStr = Field(..., max_length=20000)
 
 
 class EffectiveTelegramHttpRps(WireModel):
     model_config = ConfigDict(extra="forbid")
-    origin: DefaultSettingOrigin | OkoSettingOrigin = Field(..., discriminator="scope")
+    origin: DefaultSettingOrigin | OkoSettingsTarget = Field(..., discriminator="scope")
     value: StrictFloat = Field(..., ge=0.1, le=10.0)
-
-
-class EffectiveTheses(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    origin: SettingOrigin
-    value: StrictBool
 
 
 class FeedActivity(WireModel):
@@ -1597,13 +910,13 @@ class FeedCandidate(WireModel):
 
 class FeedCollectionTarget(WireModel):
     model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
+    feed_id: OpaqueId
     scope: Literal["feed"]
 
 
 class FeedPatchRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId | MISSING = MISSING
+    folder_id: OpaqueId | MISSING = MISSING
     importance: Importance | MISSING = MISSING
     new_folder: StrictStr | MISSING = Field(
         default=MISSING,
@@ -1620,28 +933,28 @@ class FeedPatchRequest(WireModel):
     transport: Literal["rss", "youtube"] | None | MISSING = MISSING
 
 
+class FeedResource(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    feed_id: OpaqueId
+    kind: Literal["feed"]
+
+
+class FeedSettingsTarget(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    owner: OpaqueId
+    scope: Literal["feed"]
+
+
 class FolderCollectionTarget(WireModel):
     model_config = ConfigDict(extra="forbid")
-    folder_id: FolderId
+    folder_id: OpaqueId
     scope: Literal["folder"]
 
 
-class FolderNameConflictError(WireModel):
+class FolderSettingsTarget(WireModel):
     model_config = ConfigDict(extra="forbid")
-    code: Literal["folder_name_conflict"]
-    command_id: CommandId | None
-    details: FolderNameConflictErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class FolderNotEmptyError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["folder_not_empty"]
-    command_id: CommandId | None
-    details: FolderNotEmptyErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
+    owner: OpaqueId
+    scope: Literal["folder"]
 
 
 class HistoryCountSelection(WireModel):
@@ -1660,10 +973,10 @@ class HistoryDiscoveryProblem(WireModel):
     retry_at: Timestamp | None
 
 
-class HistoryItemError(WireModel):
+class HistoryItemFailure(WireModel):
     model_config = ConfigDict(extra="forbid")
     code: Literal["source_unavailable", "material_incomplete", "storage_unavailable"]
-    material_id: MaterialId
+    material_id: OpaqueId
     message: StrictStr
 
 
@@ -1671,7 +984,7 @@ class HistoryProgress(WireModel):
     model_config = ConfigDict(extra="forbid")
     available: StrictInt = Field(..., ge=0, le=9007199254740991)
     discovery_problem: HistoryDiscoveryProblem | None
-    errors: list[HistoryItemError]
+    errors: list[HistoryItemFailure]
     incomplete: StrictInt = Field(..., ge=0, le=9007199254740991)
     loaded: StrictInt = Field(..., ge=0, le=9007199254740991)
     manifest_complete: StrictBool = Field(
@@ -1690,11 +1003,12 @@ class HistoryProgress(WireModel):
     warnings: list[StrictStr]
 
 
-class HistorySelection(RootModel[HistoryCountSelection]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: HistoryCountSelection = Field(
-        ..., examples=[{"count": "20", "mode": "count"}]
-    )
+class HistoryRun(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    progress: HistoryProgress
+    run: StrictStr = Field(..., min_length=1)
+    selection: HistoryCountSelection
+    state: Literal["discovering", "fetching", "complete"]
 
 
 class HistoryWaiting(WireModel):
@@ -1703,26 +1017,40 @@ class HistoryWaiting(WireModel):
     reason: WaitingReason
     retry_at: Timestamp | None
     run: StrictStr = Field(..., min_length=1)
-    selection: HistorySelection
+    selection: HistoryCountSelection
     state: Literal["waiting"]
 
 
-class IdentityUnconfirmedError(WireModel):
+class MaterialResource(WireModel):
     model_config = ConfigDict(extra="forbid")
-    code: Literal["identity_unconfirmed"]
-    command_id: CommandId | None
-    details: IdentityUnconfirmedErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
+    kind: Literal["material"]
+    material_id: OpaqueId
 
 
-class MediaUnavailableError(WireModel):
+class NavigationEntry(WireModel):
     model_config = ConfigDict(extra="forbid")
-    code: Literal["media_unavailable"]
-    command_id: CommandId | None
-    details: MediaUnavailableErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
+    avatar_url: FeedAvatarUrl | None
+    connection: StrictStr
+    count: StrictInt = Field(..., ge=0)
+    has_unviewed: StrictBool
+    id: OpaqueId
+    kind: StrictStr
+    telegram_access: Literal["web", "client", "unconfigured"] | None
+    title: StrictStr
+
+
+class NavigationFolder(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    count: StrictInt = Field(..., ge=0)
+    feeds: list[NavigationEntry]
+    id: OpaqueId
+    title: StrictStr
+
+
+class NavigationResponse(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    folders: list[NavigationFolder]
+    total: StrictInt = Field(..., ge=0)
 
 
 class NewFeedVerification(WireModel):
@@ -1730,40 +1058,6 @@ class NewFeedVerification(WireModel):
     candidate: FeedCandidate
     state: Literal["new"]
     verification: StrictStr = Field(..., min_length=1)
-
-
-class ProcessorChoiceInvalidError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["processor_choice_invalid"]
-    command_id: CommandId | None
-    details: ProcessorChoiceInvalidErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class ProcessorUnavailableErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    retry_at: Timestamp | None
-
-
-class ProfileAccountConflictErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    role: TelegramRole
-
-
-class ProfileInUseErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    role: TelegramRole
-
-
-class ProfileNotConfiguredErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    role: TelegramRole
-
-
-class ProfileUnavailableErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    retry_at: Timestamp | None
 
 
 class PublicationBlock2(WireModel):
@@ -1778,7 +1072,7 @@ class PublicationBlock3(WireModel):
     model_config = ConfigDict(extra="allow")
     caption: StrictStr | None | MISSING = MISSING
     language: StrictStr | None | MISSING = MISSING
-    media_id: MaterialId
+    media_id: OpaqueId
     presentation: Literal["circle"] | MISSING = MISSING
     publication_url: SourceUrl | None
     role: Literal["image", "cover", "video", "audio", "attachment", "subtitles"]
@@ -1788,7 +1082,7 @@ class PublicationBlock3(WireModel):
 
 class PublicationBlock4(WireModel):
     model_config = ConfigDict(extra="allow")
-    publication_id: MaterialId
+    publication_id: OpaqueId
     source_url: SourceUrl
     type: Literal["publication"]
 
@@ -1798,7 +1092,7 @@ class PublicationBlock5(WireModel):
     author: StrictStr | None | MISSING = MISSING
     duration: StrictStr | None | MISSING = MISSING
     kind: Literal["image", "video", "audio", "document", "unsupported", "web"]
-    poster_media_id: MaterialId | None | MISSING = MISSING
+    poster_media_id: OpaqueId | None | MISSING = MISSING
     reason: StrictStr | None | MISSING = MISSING
     restriction: StrictStr | None | MISSING = MISSING
     size_label: StrictStr | None | MISSING = MISSING
@@ -1855,7 +1149,7 @@ class Job(WireModel):
 class LinkedPublication(WireModel):
     model_config = ConfigDict(extra="forbid")
     content: PublicationDocument
-    id: MaterialId
+    id: OpaqueId
     source_url: SourceUrl
     status: Literal[
         "pending_collection",
@@ -1869,7 +1163,7 @@ class LinkedPublication(WireModel):
 
 class MediaItem(WireModel):
     model_config = ConfigDict(extra="forbid")
-    id: MaterialId
+    id: OpaqueId
     kind: Literal["image", "video", "audio", "circle", "file"]
     mime: StrictStr | None
     name: StrictStr
@@ -1887,13 +1181,13 @@ class PublicationResponse(WireModel):
     content: PublicationDocument
     discovered_at: Timestamp
     external_id: StrictStr
-    feed_id: FeedId
+    feed_id: OpaqueId
     filtered_content: PublicationFilteredContent
-    id: MaterialId
+    id: OpaqueId
     jobs: list[Job]
     linked_publications: list[LinkedPublication]
     media: list[MediaItem]
-    media_ids: list[MaterialId]
+    media_ids: list[OpaqueId]
     platform: Literal[
         "telegram", "youtube", "telegraph", "instagram", "twitter", "other_web", "rss"
     ]
@@ -1917,142 +1211,41 @@ class QuotaWindow(WireModel):
     used_percent: StrictFloat = Field(..., ge=0.0, le=100.0)
 
 
-class RecoveryChangeSetting(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    keys: list[SettingKey] = Field(..., min_length=1)
-    kind: Literal["change_setting"]
-    target: SettingsTarget
-
-
-class RecoveryConfigureTelegramProfile(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["configure_telegram_profile"]
-    role: TelegramRole
-
-
-class RemoveFolder409Errors(RootModel[FolderNotEmptyError | RuntimeStoppedError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: FolderNotEmptyError | RuntimeStoppedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "folder_not_empty",
-                "command_id": None,
-                "details": {"folder_id": "example"},
-                "diagnostic_id": None,
-                "message": "example",
-            },
-            {
-                "code": "runtime_stopped",
-                "command_id": None,
-                "details": None,
-                "diagnostic_id": None,
-                "message": "example",
-            },
-        ],
-    )
-
-
-class RenameFolder409Errors(RootModel[FolderNameConflictError | RuntimeStoppedError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: FolderNameConflictError | RuntimeStoppedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "folder_name_conflict",
-                "command_id": None,
-                "details": {"folder_id": "example"},
-                "diagnostic_id": None,
-                "message": "example",
-            },
-            {
-                "code": "runtime_stopped",
-                "command_id": None,
-                "details": None,
-                "diagnostic_id": None,
-                "message": "example",
-            },
-        ],
-    )
-
-
-class RequestInvalidError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["request_invalid"]
-    command_id: CommandId | None
-    details: RequestInvalidErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class SettingScopeInvalidError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["setting_scope_invalid"]
-    command_id: CommandId | None
-    details: SettingScopeInvalidErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class SettingsPatch400Errors(
-    RootModel[SettingScopeInvalidError | ProcessorChoiceInvalidError]
+class SettingOrigin(
+    RootModel[
+        DefaultSettingOrigin
+        | OkoSettingsTarget
+        | FolderSettingsTarget
+        | FeedSettingsTarget
+    ]
 ):
     model_config = ConfigDict(allow_inf_nan=False)
-    root: SettingScopeInvalidError | ProcessorChoiceInvalidError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "setting_scope_invalid",
-                "command_id": None,
-                "details": {"reason": "example"},
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
+    root: (
+        DefaultSettingOrigin
+        | OkoSettingsTarget
+        | FolderSettingsTarget
+        | FeedSettingsTarget
+    ) = Field(..., discriminator="scope", examples=[{"scope": "default"}])
+
+
+class SettingsTarget(
+    RootModel[OkoSettingsTarget | FolderSettingsTarget | FeedSettingsTarget]
+):
+    model_config = ConfigDict(allow_inf_nan=False)
+    root: OkoSettingsTarget | FolderSettingsTarget | FeedSettingsTarget = Field(
+        ..., discriminator="scope", examples=[{"owner": "global", "scope": "oko"}]
     )
-
-
-class SettingsResource(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["settings"]
-    target: SettingsTarget
-
-
-class SourceConnectionInvalidError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["source_connection_invalid"]
-    command_id: CommandId | None
-    details: SourceConnectionInvalidErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class SourceIdentityConflictError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["source_identity_conflict"]
-    command_id: CommandId | None
-    details: SourceIdentityConflictErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
 
 
 class SourceState(WireModel):
     model_config = ConfigDict(extra="forbid")
     changes: StrictStr | None
-    feed_id: FeedId
+    feed_id: OpaqueId
     gap: StrictStr | None
     message: StrictStr | None
     reason: WaitingReason | None
     state: Literal["ready", "collecting", "unavailable"]
     title: StrictStr
-
-
-class SourceUnavailableErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    retry_at: Timestamp | None
 
 
 class StatusSummary(WireModel):
@@ -2070,21 +1263,6 @@ class StatusSummary(WireModel):
     work_allowed: StrictBool
 
 
-class StorageUnavailableErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    retry_at: Timestamp | None
-
-
-class StoredOverrides(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    filter_enabled: StrictBool | MISSING = MISSING
-    originals: StrictBool | MISSING = MISSING
-    processor: StoredProcessorSelection | MISSING = MISSING
-    prompt_filters: StrictStr | MISSING = Field(default=MISSING, max_length=20000)
-    prompt_theses: StrictStr | MISSING = Field(default=MISSING, max_length=20000)
-    theses: StrictBool | MISSING = MISSING
-
-
 class TelegramAccess(RootModel[TelegramUnconfiguredAccess | TelegramWebAccess]):
     model_config = ConfigDict(allow_inf_nan=False)
     root: TelegramUnconfiguredAccess | TelegramWebAccess = Field(
@@ -2100,37 +1278,10 @@ class TelegramAccess(RootModel[TelegramUnconfiguredAccess | TelegramWebAccess]):
     )
 
 
-class TelegramConfirmedAccess(RootModel[TelegramWebAccess]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: TelegramWebAccess = Field(
-        ...,
-        discriminator="kind",
-        examples=[
-            {
-                "kind": "web",
-                "preview_url": "https://example.test/post/1",
-                "username": "example",
-            }
-        ],
-    )
-
-
-class TelegramConnectResult(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    access: TelegramConfirmedAccess
-    feed_id: FeedId
-
-
-class TelegramProfileResource(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["telegram_profile"]
-    role: TelegramRole
-
-
-class TelegramWebConnectRequest(WireModel):
+class TelegramConnectRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
     access: TelegramWebAccessRequest | MISSING = MISSING
-    feed_id: FeedId | MISSING = Field(
+    feed_id: OpaqueId | MISSING = Field(
         default=MISSING,
         description="Explicitly change access for this existing Telegram feed. Preserve its settings and publications; verify source identity before applying.",
     )
@@ -2143,18 +1294,15 @@ class TelegramWebConnectRequest(WireModel):
     source_locator: StrictStr = Field(..., max_length=4000, min_length=1)
 
 
-class VersionUnavailableError(WireModel):
+class TelegramConnectResult(WireModel):
     model_config = ConfigDict(extra="forbid")
-    code: Literal["version_unavailable"]
-    command_id: CommandId | None
-    details: VersionUnavailableErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
+    access: TelegramWebAccess
+    feed_id: OpaqueId
 
 
 class WorkCollecting(WireModel):
     model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId | None
+    feed_id: OpaqueId | None
     phase: Literal["collecting"]
     progress: WorkProgress
 
@@ -2173,24 +1321,6 @@ class YouTubePatchRequest(WireModel):
     mode: Literal["direct", "proxy"] | MISSING = MISSING
 
 
-class AccessImmutableError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["access_immutable"]
-    command_id: CommandId | None
-    details: AccessImmutableErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class AccountIdentityMismatchError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["account_identity_mismatch"]
-    command_id: CommandId | None
-    details: AccountIdentityMismatchErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
 class AddFeedRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
     folder: StrictStr = Field(default="Без папки", max_length=200, min_length=1)
@@ -2205,30 +1335,10 @@ class AddFeedRequest(WireModel):
 
 
 class AffectedResource(
-    RootModel[
-        MaterialResource
-        | FeedResource
-        | FolderResource
-        | ProblemResource
-        | CommandResource
-        | ProcessorResource
-        | TelegramProfileResource
-        | RuntimeResource
-        | SettingsResource
-    ]
+    RootModel[MaterialResource | FeedResource | ProcessorResource | RuntimeResource]
 ):
     model_config = ConfigDict(allow_inf_nan=False)
-    root: (
-        MaterialResource
-        | FeedResource
-        | FolderResource
-        | ProblemResource
-        | CommandResource
-        | ProcessorResource
-        | TelegramProfileResource
-        | RuntimeResource
-        | SettingsResource
-    ) = Field(
+    root: MaterialResource | FeedResource | ProcessorResource | RuntimeResource = Field(
         ...,
         discriminator="kind",
         examples=[{"kind": "material", "material_id": "example"}],
@@ -2289,126 +1399,6 @@ class CollectionTarget(
     )
 
 
-class CommandCollect(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["collect"]
-    target: CollectionTarget
-
-
-class CommandContext(
-    RootModel[
-        CommandRenameFolder
-        | CommandRemoveFolder
-        | CommandSettingsPatch
-        | CommandFeedPatch
-        | CommandCodexSave
-        | CommandProcessorSave
-        | CommandYoutubeConfigure
-        | CommandTelegramConnect
-        | CommandTelegramProfileSave
-        | CommandAddFeed
-        | CommandRemoveFeed
-        | CommandHistoryStart
-        | CommandHistoryCancel
-        | CommandCollect
-        | CommandCompleteFeed
-        | CommandCompleteFolder
-        | CommandStop
-        | CommandPower
-        | CommandRegenerate
-        | CommandRetryTheses
-        | CommandRetryMaterial
-        | CommandRebuildPublication
-        | CommandRetryFilter
-        | CommandViewed
-        | CommandCodexCheck
-        | CommandProcessorCheck
-        | CommandVerifyFeed
-        | CommandPreviewCompletion
-    ]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: (
-        CommandRenameFolder
-        | CommandRemoveFolder
-        | CommandSettingsPatch
-        | CommandFeedPatch
-        | CommandCodexSave
-        | CommandProcessorSave
-        | CommandYoutubeConfigure
-        | CommandTelegramConnect
-        | CommandTelegramProfileSave
-        | CommandAddFeed
-        | CommandRemoveFeed
-        | CommandHistoryStart
-        | CommandHistoryCancel
-        | CommandCollect
-        | CommandCompleteFeed
-        | CommandCompleteFolder
-        | CommandStop
-        | CommandPower
-        | CommandRegenerate
-        | CommandRetryTheses
-        | CommandRetryMaterial
-        | CommandRebuildPublication
-        | CommandRetryFilter
-        | CommandViewed
-        | CommandCodexCheck
-        | CommandProcessorCheck
-        | CommandVerifyFeed
-        | CommandPreviewCompletion
-    ) = Field(
-        ...,
-        discriminator="operation",
-        examples=[
-            {
-                "keys": [],
-                "operation": "settings_patch",
-                "target": {"owner": "global", "scope": "oko"},
-            }
-        ],
-    )
-
-
-class CommandContextMismatchError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["command_context_mismatch"]
-    command_id: CommandId | None
-    details: CommandContextMismatchErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class CommandObservation(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    context: CommandContext
-    id: CommandId
-    result: Literal["failed", "unknown"]
-
-
-class CompleteFolder409Errors(RootModel[CompositionChangedError | RuntimeStoppedError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: CompositionChangedError | RuntimeStoppedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "composition_changed",
-                "command_id": None,
-                "details": {
-                    "preview": {
-                        "cards_count": 0,
-                        "publications_count": 0,
-                        "token": "example",
-                    }
-                },
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
 class DiagnosticAccepted(WireModel):
     model_config = ConfigDict(extra="forbid")
     entry: DiagnosticEntry
@@ -2443,29 +1433,37 @@ class DiagnosticReceipt(
     )
 
 
-class EffectiveSettingsValues(WireModel):
+class EffectiveProcessor(WireModel):
     model_config = ConfigDict(extra="forbid")
-    filter_enabled: EffectiveFilterEnabled
-    originals: EffectiveOriginals
-    processor: EffectiveProcessor
-    prompt_filters: EffectivePromptFilters
-    prompt_theses: EffectivePromptTheses
-    theses: EffectiveTheses
+    origin: SettingOrigin
+    value: ProcessorSelection
+
+
+class EffectivePrompt(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    origin: SettingOrigin
+    value: StrictStr = Field(..., max_length=20000)
+
+
+class EffectiveToggle(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    origin: SettingOrigin
+    value: StrictBool
 
 
 class ExistingTelegramFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
     access: TelegramAccess
-    feed_id: FeedId
+    feed_id: OpaqueId
     title: StrictStr
 
 
-class FolderSettingsSnapshot(WireModel):
+class FailureDetails(WireModel):
     model_config = ConfigDict(extra="forbid")
-    effective: EffectiveSettingsValues
-    overrides: StoredOverrides
-    owner: FolderId
-    scope: Literal["folder"]
+    existing_feeds: list[ExistingTelegramFeed] | MISSING = Field(
+        default=MISSING, min_length=1
+    )
+    preview: CompletionPreview | MISSING = MISSING
 
 
 class HistoryCancelled(WireModel):
@@ -2473,38 +1471,14 @@ class HistoryCancelled(WireModel):
     outcome: Literal["cancelled"]
     progress: HistoryProgress
     run: StrictStr = Field(..., min_length=1)
-    selection: HistorySelection
+    selection: HistoryCountSelection
     state: Literal["cancelled"]
-
-
-class HistoryComplete(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    progress: HistoryProgress
-    run: StrictStr = Field(..., min_length=1)
-    selection: HistorySelection
-    state: Literal["complete"]
-
-
-class HistoryDiscovering(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    progress: HistoryProgress
-    run: StrictStr = Field(..., min_length=1)
-    selection: HistorySelection
-    state: Literal["discovering"]
-
-
-class HistoryFetching(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    progress: HistoryProgress
-    run: StrictStr = Field(..., min_length=1)
-    selection: HistorySelection
-    state: Literal["fetching"]
 
 
 class HistoryNotStarted(WireModel):
     model_config = ConfigDict(extra="forbid")
     progress: HistoryProgress
-    selection: HistorySelection
+    selection: HistoryCountSelection
     state: Literal["not_started"]
 
 
@@ -2513,7 +1487,7 @@ class HistoryPaused(WireModel):
     paused_phase: Literal["not_started", "discovering", "fetching", "waiting"]
     progress: HistoryProgress
     run: StrictStr = Field(..., min_length=1)
-    selection: HistorySelection
+    selection: HistoryCountSelection
     state: Literal["paused"]
 
 
@@ -2521,78 +1495,28 @@ class HistoryState(
     RootModel[
         HistoryAbsent
         | HistoryNotStarted
-        | HistoryDiscovering
-        | HistoryFetching
         | HistoryPaused
         | HistoryWaiting
-        | HistoryComplete
         | HistoryCancelled
+        | HistoryRun
     ]
 ):
     model_config = ConfigDict(allow_inf_nan=False)
     root: (
         HistoryAbsent
         | HistoryNotStarted
-        | HistoryDiscovering
-        | HistoryFetching
         | HistoryPaused
         | HistoryWaiting
-        | HistoryComplete
         | HistoryCancelled
-    ) = Field(..., discriminator="state", examples=[{"state": "absent"}])
+        | HistoryRun
+    ) = Field(..., examples=[{"state": "absent"}])
 
 
-class OkoSettingsSnapshot(WireModel):
+class RecoveryChangeSetting(WireModel):
     model_config = ConfigDict(extra="forbid")
-    effective: EffectiveSettingsValues
-    overrides: StoredOverrides
-    owner: Literal["global"]
-    scope: Literal["oko"]
-
-
-class ProcessorUnavailableError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["processor_unavailable"]
-    command_id: CommandId | None
-    details: ProcessorUnavailableErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class ProfileAccountConflictError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["profile_account_conflict"]
-    command_id: CommandId | None
-    details: ProfileAccountConflictErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class ProfileInUseError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["profile_in_use"]
-    command_id: CommandId | None
-    details: ProfileInUseErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class ProfileNotConfiguredError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["profile_not_configured"]
-    command_id: CommandId | None
-    details: ProfileNotConfiguredErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class ProfileUnavailableError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["profile_unavailable"]
-    command_id: CommandId | None
-    details: ProfileUnavailableErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
+    keys: list[SettingKey] = Field(..., min_length=1)
+    kind: Literal["change_setting"]
+    target: SettingsTarget
 
 
 class RecoveryRetryCollection(WireModel):
@@ -2601,20 +1525,15 @@ class RecoveryRetryCollection(WireModel):
     target: CollectionTarget
 
 
-class ResourceNotFoundErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    resource: AffectedResource
-
-
 class RssSubscriptionFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
     connection: Literal["ready", "needs_connection", "unavailable"] = Field(
         ...,
         description="ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.",
     )
-    folder_id: FolderId
+    folder_id: OpaqueId
     history: HistoryState
-    id: FeedId
+    id: OpaqueId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
     kind: Literal["rss"]
@@ -2624,72 +1543,14 @@ class RssSubscriptionFeed(WireModel):
     transport: Literal["rss"] | None
 
 
-class SourceUnavailableError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["source_unavailable"]
-    command_id: CommandId | None
-    details: SourceUnavailableErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class StorageUnavailableError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["storage_unavailable"]
-    command_id: CommandId | None
-    details: StorageUnavailableErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class StoredCommandContext(RootModel[CommandContext]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: CommandContext = Field(
-        ...,
-        examples=[
-            {
-                "keys": [],
-                "operation": "settings_patch",
-                "target": {"owner": "global", "scope": "oko"},
-            }
-        ],
-    )
-
-
-class TelegramConnect503Errors(
-    RootModel[SourceUnavailableError | StorageUnavailableError]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: SourceUnavailableError | StorageUnavailableError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "source_unavailable",
-                "command_id": None,
-                "details": {"retry_at": None},
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
-class TelegramConnectRequest(RootModel[TelegramWebConnectRequest]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: TelegramWebConnectRequest = Field(
-        ..., examples=[{"folder": "example", "source_locator": "example"}]
-    )
-
-
 class TelegramUnconfiguredSubscriptionFeed(WireModel):
     model_config = ConfigDict(extra="forbid")
     access: TelegramUnconfiguredAccess
     avatar_url: FeedAvatarUrl | MISSING = MISSING
     connection: Literal["needs_connection"]
-    folder_id: FolderId
+    folder_id: OpaqueId
     history: HistoryState
-    id: FeedId
+    id: OpaqueId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
     kind: Literal["telegram"]
@@ -2703,9 +1564,9 @@ class TelegramWebSubscriptionFeed(WireModel):
     access: TelegramWebAccess
     avatar_url: FeedAvatarUrl | MISSING = MISSING
     connection: Literal["ready", "needs_connection", "unavailable"]
-    folder_id: FolderId
+    folder_id: OpaqueId
     history: HistoryState
-    id: FeedId
+    id: OpaqueId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
     kind: Literal["telegram"]
@@ -2720,9 +1581,9 @@ class UnresolvedSubscriptionFeed(WireModel):
         ...,
         description="ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.",
     )
-    folder_id: FolderId
+    folder_id: OpaqueId
     history: HistoryState
-    id: FeedId
+    id: OpaqueId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
     kind: Literal["unresolved"]
@@ -2745,9 +1606,9 @@ class YoutubeSubscriptionFeed(WireModel):
         ...,
         description="ready normalizes saved connected; unresolved identity or missing transport remain distinct domain states.",
     )
-    folder_id: FolderId
+    folder_id: OpaqueId
     history: HistoryState
-    id: FeedId
+    id: OpaqueId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
     kind: Literal["youtube"]
@@ -2755,23 +1616,6 @@ class YoutubeSubscriptionFeed(WireModel):
     public_ai: StrictBool | None
     title: StrictStr
     transport: Literal["youtube"] | None
-
-
-class AddFeed503Errors(RootModel[SourceUnavailableError | StorageUnavailableError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: SourceUnavailableError | StorageUnavailableError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "source_unavailable",
-                "command_id": None,
-                "details": {"retry_at": None},
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
 
 
 class CodexAvailability(RootModel[CodexAvailable | CodexUnavailable]):
@@ -2792,97 +1636,94 @@ class CodexAvailability(RootModel[CodexAvailable | CodexUnavailable]):
     )
 
 
-class CodexModels503Errors(
-    RootModel[ProcessorUnavailableError | StorageUnavailableError]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: ProcessorUnavailableError | StorageUnavailableError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "processor_unavailable",
-                "command_id": None,
-                "details": {"retry_at": None},
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
 class CodexProcessorState(WireModel):
     model_config = ConfigDict(extra="forbid")
     availability: CodexAvailability
     configuration: CodexConfiguration | None
 
 
-class CommandReceiptAbandoned(WireModel):
+class EffectiveSettingsValues(WireModel):
     model_config = ConfigDict(extra="forbid")
-    context: StoredCommandContext
-    id: CommandId
-    outcome: Literal["abandoned"]
-    updated_at: Timestamp
+    filter_enabled: EffectiveToggle
+    originals: EffectiveToggle
+    processor: EffectiveProcessor
+    prompt_filters: EffectivePrompt
+    prompt_theses: EffectivePrompt
+    theses: EffectiveToggle
 
 
-class CommandReceiptPending(WireModel):
+class ErrorEnvelope(WireModel):
     model_config = ConfigDict(extra="forbid")
-    context: StoredCommandContext
-    id: CommandId
-    outcome: Literal["pending"]
-    updated_at: Timestamp
-
-
-class CommandReceiptSucceeded(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    context: StoredCommandContext
-    id: CommandId
-    outcome: Literal["succeeded"]
-    updated_at: Timestamp
-
-
-class DuplicateSourceErrorDetails(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    existing_feeds: list[ExistingTelegramFeed] = Field(..., min_length=1)
+    code: Literal[
+        "runtime_disabled",
+        "folder_name_conflict",
+        "folder_not_empty",
+        "action_invalid",
+        "setting_scope_invalid",
+        "source_connection_invalid",
+        "processor_choice_invalid",
+        "session_required",
+        "host_not_allowed",
+        "origin_not_allowed",
+        "resource_not_found",
+        "media_unavailable",
+        "version_unavailable",
+        "runtime_stopped",
+        "composition_changed",
+        "verification_expired",
+        "history_conflict",
+        "duplicate_source",
+        "source_identity_conflict",
+        "access_immutable",
+        "api_version_removed",
+        "request_invalid",
+        "internal_error",
+        "storage_unavailable",
+        "processor_unavailable",
+        "source_unavailable",
+        "storage_changed",
+        "cursor_expired",
+    ]
+    details: FailureDetails | None
+    diagnostic_id: DiagnosticId | None
+    message: StrictStr
 
 
 class FeedHistoryState(WireModel):
     model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
+    feed_id: OpaqueId
     history: HistoryState
 
 
-class HistoryConflictErrorDetails(WireModel):
+class FolderSettingsSnapshot(WireModel):
     model_config = ConfigDict(extra="forbid")
-    feed_id: FeedId
-    history: HistoryState
+    effective: EffectiveSettingsValues
+    overrides: StoredOverrides
+    owner: OpaqueId
+    scope: Literal["folder"]
+
+
+class OkoSettingsSnapshot(WireModel):
+    model_config = ConfigDict(extra="forbid")
+    effective: EffectiveSettingsValues
+    overrides: StoredOverrides
+    owner: Literal["global"]
+    scope: Literal["oko"]
 
 
 class RecoveryIntent(
     RootModel[
         RecoveryConfigureProcessor
-        | RecoveryConfigureTelegramProfile
         | RecoveryChangeSetting
-        | RecoveryConnectSource
-        | RecoveryInspectMaterials
-        | RecoveryRetryMaterial
-        | RecoveryRetryTheses
-        | RecoveryRetryFilter
-        | RecoveryRegenerate
+        | RecoveryMaterials
         | RecoveryRetryCollection
     ]
 ):
     model_config = ConfigDict(allow_inf_nan=False)
     root: (
         RecoveryConfigureProcessor
-        | RecoveryConfigureTelegramProfile
         | RecoveryChangeSetting
-        | RecoveryConnectSource
-        | RecoveryInspectMaterials
-        | RecoveryRetryMaterial
-        | RecoveryRetryTheses
-        | RecoveryRetryFilter
-        | RecoveryRegenerate
+        | RecoveryMaterials
         | RecoveryRetryCollection
     ) = Field(
         ...,
@@ -2891,20 +1732,10 @@ class RecoveryIntent(
     )
 
 
-class ResourceNotFoundError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["resource_not_found"]
-    command_id: CommandId | None
-    details: ResourceNotFoundErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
 class RetryingProblem(WireModel):
     model_config = ConfigDict(extra="forbid")
     affected: list[AffectedResource]
     code: ProblemCode
-    command_id: CommandId | None
     consequence: StrictStr = Field(
         ...,
         description="Current domain consequence, preserved independently of diagnostic details. No page or navigation instruction.",
@@ -2912,7 +1743,7 @@ class RetryingProblem(WireModel):
     created_at: Timestamp | None = Field(
         ..., description="Creation time, or null when the original time is unknown."
     )
-    id: ProblemId
+    id: OpaqueId
     message: StrictStr
     recovery: list[RecoveryIntent]
     retry_at: Timestamp | None
@@ -2963,7 +1794,6 @@ class CurrentProblem(WireModel):
     model_config = ConfigDict(extra="forbid")
     affected: list[AffectedResource]
     code: ProblemCode
-    command_id: CommandId | None
     consequence: StrictStr = Field(
         ...,
         description="Current domain consequence, preserved independently of diagnostic details. No page or navigation instruction.",
@@ -2971,7 +1801,7 @@ class CurrentProblem(WireModel):
     created_at: Timestamp | None = Field(
         ..., description="Creation time, or null when the original time is unknown."
     )
-    id: ProblemId
+    id: OpaqueId
     message: StrictStr
     recovery: list[RecoveryIntent]
     state: Literal["current"]
@@ -2979,15 +1809,6 @@ class CurrentProblem(WireModel):
         ...,
         description="Human-readable subject explanation; clients branch on code, not this text.",
     )
-
-
-class DuplicateSourceError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["duplicate_source"]
-    command_id: CommandId | None
-    details: DuplicateSourceErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
 
 
 class ExistingFeedVerification(WireModel):
@@ -3002,7 +1823,7 @@ class FeedSettingsSnapshot(WireModel):
     effective: EffectiveSettingsValues
     feed: SubscriptionFeed
     overrides: StoredOverrides
-    owner: FeedId
+    owner: OpaqueId
     scope: Literal["feed"]
 
 
@@ -3020,49 +1841,6 @@ class FeedVerification(RootModel[NewFeedVerification | ExistingFeedVerification]
                 },
                 "state": "new",
                 "verification": "example",
-            }
-        ],
-    )
-
-
-class HistoryConflictError(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    code: Literal["history_conflict"]
-    command_id: CommandId | None
-    details: HistoryConflictErrorDetails
-    diagnostic_id: DiagnosticId | None
-    message: StrictStr
-
-
-class HistoryStart409Errors(RootModel[HistoryConflictError | RuntimeStoppedError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: HistoryConflictError | RuntimeStoppedError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "history_conflict",
-                "command_id": None,
-                "details": {"feed_id": "example", "history": {"state": "absent"}},
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
-class Image404Errors(RootModel[ResourceNotFoundError | MediaUnavailableError]):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: ResourceNotFoundError | MediaUnavailableError = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "resource_not_found",
-                "command_id": None,
-                "details": {"resource": {"kind": "material", "material_id": "example"}},
-                "diagnostic_id": None,
-                "message": "example",
             }
         ],
     )
@@ -3086,7 +1864,6 @@ class Problem(RootModel[CurrentProblem | RetryingProblem]):
             {
                 "affected": [],
                 "code": "processor_not_configured",
-                "command_id": None,
                 "consequence": "The saved publication remains available.",
                 "created_at": "2026-10-15T10:00:00Z",
                 "id": "example",
@@ -3102,7 +1879,7 @@ class Problem(RootModel[CurrentProblem | RetryingProblem]):
 class ProblemSnapshot(WireModel):
     model_config = ConfigDict(extra="forbid")
     count: StrictInt = Field(..., ge=0, le=9007199254740991)
-    current: list[CurrentProblem | RetryingProblem]
+    current: list[Problem]
     updated_at: Timestamp
 
 
@@ -3136,49 +1913,6 @@ class SubscriptionCatalog(WireModel):
     folders: list[SubscriptionFolder]
 
 
-class TelegramConnect409Errors(
-    RootModel[
-        AccessImmutableError
-        | DuplicateSourceError
-        | IdentityUnconfirmedError
-        | SourceIdentityConflictError
-        | RuntimeStoppedError
-    ]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: (
-        AccessImmutableError
-        | DuplicateSourceError
-        | IdentityUnconfirmedError
-        | SourceIdentityConflictError
-        | RuntimeStoppedError
-    ) = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "duplicate_source",
-                "command_id": None,
-                "details": {
-                    "existing_feeds": [
-                        {
-                            "access": {
-                                "kind": "web",
-                                "preview_url": "https://example.test/post/1",
-                                "username": "example",
-                            },
-                            "feed_id": "example",
-                            "title": "example",
-                        }
-                    ]
-                },
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
 class EffectiveSettingsSnapshot(
     RootModel[OkoSettingsSnapshot | FolderSettingsSnapshot | FeedSettingsSnapshot]
 ):
@@ -3205,136 +1939,6 @@ class EffectiveSettingsSnapshot(
                 "overrides": {},
                 "owner": "global",
                 "scope": "oko",
-            }
-        ],
-    )
-
-
-class ErrorEnvelope(
-    RootModel[
-        RuntimeDisabledError
-        | FolderNotEmptyError
-        | FolderNameConflictError
-        | ActionInvalidError
-        | SettingScopeInvalidError
-        | SourceConnectionInvalidError
-        | ProcessorChoiceInvalidError
-        | SessionRequiredError
-        | HostNotAllowedError
-        | OriginNotAllowedError
-        | ResourceNotFoundError
-        | MediaUnavailableError
-        | VersionUnavailableError
-        | RuntimeStoppedError
-        | CompositionChangedError
-        | VerificationExpiredError
-        | HistoryConflictError
-        | DuplicateSourceError
-        | IdentityUnconfirmedError
-        | SourceIdentityConflictError
-        | AccessImmutableError
-        | ProfileNotConfiguredError
-        | AccountIdentityMismatchError
-        | ProfileInUseError
-        | ProfileAccountConflictError
-        | CommandContextMismatchError
-        | ApiVersionRemovedError
-        | RequestInvalidError
-        | InternalErrorError
-        | StorageUnavailableError
-        | ProcessorUnavailableError
-        | SourceUnavailableError
-        | ProfileUnavailableError
-    ]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: (
-        RuntimeDisabledError
-        | FolderNotEmptyError
-        | FolderNameConflictError
-        | ActionInvalidError
-        | SettingScopeInvalidError
-        | SourceConnectionInvalidError
-        | ProcessorChoiceInvalidError
-        | SessionRequiredError
-        | HostNotAllowedError
-        | OriginNotAllowedError
-        | ResourceNotFoundError
-        | MediaUnavailableError
-        | VersionUnavailableError
-        | RuntimeStoppedError
-        | CompositionChangedError
-        | VerificationExpiredError
-        | HistoryConflictError
-        | DuplicateSourceError
-        | IdentityUnconfirmedError
-        | SourceIdentityConflictError
-        | AccessImmutableError
-        | ProfileNotConfiguredError
-        | AccountIdentityMismatchError
-        | ProfileInUseError
-        | ProfileAccountConflictError
-        | CommandContextMismatchError
-        | ApiVersionRemovedError
-        | RequestInvalidError
-        | InternalErrorError
-        | StorageUnavailableError
-        | ProcessorUnavailableError
-        | SourceUnavailableError
-        | ProfileUnavailableError
-    ) = Field(
-        ...,
-        discriminator="code",
-        examples=[
-            {
-                "code": "action_invalid",
-                "command_id": None,
-                "details": {"reason": "example"},
-                "diagnostic_id": None,
-                "message": "example",
-            }
-        ],
-    )
-
-
-class CommandReceiptFailed(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    context: StoredCommandContext
-    error: ErrorEnvelope
-    id: CommandId
-    outcome: Literal["failed"]
-    updated_at: Timestamp
-
-
-class CommandReceipt(
-    RootModel[
-        CommandReceiptPending
-        | CommandReceiptSucceeded
-        | CommandReceiptFailed
-        | CommandReceiptUnknown
-        | CommandReceiptAbandoned
-    ]
-):
-    model_config = ConfigDict(allow_inf_nan=False)
-    root: (
-        CommandReceiptPending
-        | CommandReceiptSucceeded
-        | CommandReceiptFailed
-        | CommandReceiptUnknown
-        | CommandReceiptAbandoned
-    ) = Field(
-        ...,
-        discriminator="outcome",
-        examples=[
-            {
-                "context": {
-                    "keys": [],
-                    "operation": "settings_patch",
-                    "target": {"owner": "global", "scope": "oko"},
-                },
-                "id": "example",
-                "outcome": "pending",
-                "updated_at": "2026-10-15T10:00:00Z",
             }
         ],
     )

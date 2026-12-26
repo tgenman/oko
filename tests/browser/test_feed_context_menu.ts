@@ -149,7 +149,7 @@ test('unknown feed completion disables the old confirmation and reopening requir
       t.pending.delete(path);
       t.held.delete(path);
     });
-    await expect(r.page.locator('#feed-action-dialog')).toContainText('Action outcome unknown');
+    await expect(r.page.locator('#feed-action-dialog')).toContainText('Connection to Oko lost');
     await expect(r.page.locator('#feed-action-confirm')).toBeDisabled();
     expect(
       await r.page.evaluate(
@@ -159,7 +159,7 @@ test('unknown feed completion disables the old confirmation and reopening requir
     await r.page.locator('#feed-action-cancel').click();
     await openAdmin(r.page);
     await r.page.locator('#status-toggle').click();
-    await expect(r.page.locator('#status-panel')).toContainText('Action outcome unknown');
+    await expect(r.page.locator('.status-problem')).toHaveCount(0);
     await r.page.keyboard.press('Escape');
     await openReading(r.page);
     await r.page.evaluate(() =>

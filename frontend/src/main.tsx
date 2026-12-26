@@ -5,7 +5,6 @@ import {createMenus} from './settings/menus';
 import {createDebugPanel, reportError} from './status/debug';
 import {createTransport} from './api/transport';
 import {createStatusPanel} from './status/panel';
-import {createReaderActions} from './status/actions';
 import {createReaderApi} from './api/reader';
 import {browserFetch} from './browser-auth';
 import {initializeReaderShell, mountSurface, setRenderReporter, disposeReaderShell} from './renderer';
@@ -13,7 +12,7 @@ import {initializeReaderShell, mountSurface, setRenderReporter, disposeReaderShe
 import {useState} from 'react';
 import {ReaderShell} from './shell';
 import {errorMessage} from './api/errors';
-import {regenerate, retryMaterial, retryTheses, retryFilter} from './api/generated/sdk.gen';
+import {retryMaterial, retryTheses, retryFilter} from './api/generated/sdk.gen';
 initializeReaderShell(<ReaderShell />);
 const admin = createAdminPage();
 const token = new URLSearchParams(location.hash.slice(1)).get('token');
@@ -26,8 +25,42 @@ const readerApi = createReaderApi({
   fetch: fetchReader,
   token,
   origin: location.origin,
+  onWriteFailure: (error, uncertain) => {
+    const message = errorMessage(error);
+    if (uncertain) {
+      showFailure(message);
+      void reading.changed().catch((error) => reportError(error, 'Reader refresh'));
+      void menus.reload().catch((error) => reportError(error, 'Settings refresh'));
+    } else {
+      window.setTimeout(() => {
+        if (!shownInPlace(message)) showFailure(message);
+      }, 100);
+    }
+  },
   onError: (error, source) => reportError(error, source, true),
 });
+// The form that sent the command reports its own rejection. The notice covers
+// commands without a form and forms closed while the request was in flight.
+const shownInPlace = (message: string) =>
+  [...document.querySelectorAll('[role="status"], [role="alert"]')].some(
+    (node) => node.textContent?.includes(message) && node.checkVisibility(),
+  );
+function showFailure(message: string) {
+  document.querySelector('.reader-failure')?.remove();
+  const notice = document.createElement('div');
+  notice.className = 'reader-failure';
+  notice.setAttribute('role', 'alert');
+  notice.popover = 'manual';
+  notice.append(message);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Dismiss';
+  close.onclick = () => notice.remove();
+  notice.append(close);
+  document.body.append(notice);
+  if (typeof notice.showPopover === 'function') notice.showPopover();
+  window.setTimeout(() => notice.remove(), 12000);
+}
 const debug = createDebugPanel({token, readerApi});
 setRenderReporter(reportError);
 const byId = (id: string): HTMLElement => {
@@ -46,16 +79,7 @@ let powerEnabled = true,
 const commandHosts = new Map<string, HTMLElement>();
 let reading: ReturnType<typeof createReadingCoordination>;
 let statusPanel: ReturnType<typeof createStatusPanel>;
-const actions = createReaderActions({readerApi, onChanged: () => statusPanel?.redraw()});
-readerApi.setActionTracker(actions);
-const api = {
-  discardDraft: async (path: string, field: string, method?: string) => {
-    await statusPanel.discardDraft(path, field, method);
-    void reading.refresh();
-  },
-};
 const menus = createMenus({
-  api,
   readerApi,
   fetchMedia: transport.media,
   onChanged: () => {
@@ -64,7 +88,6 @@ const menus = createMenus({
 });
 statusPanel = createStatusPanel({
   debug,
-  actions,
   onOpen: () => admin.showAdmin(),
   onSummary: admin.update,
   resourceName: (resource) => reading.resourceName(resource),
@@ -82,22 +105,9 @@ statusPanel = createStatusPanel({
     else if ('material_ids' in target) {
       for (const id of target.material_ids) {
         const options = {client: readerApi.client, path: {item: id}};
-        if (target.kind === 'retry_material')
-          await readerApi.command({operation: 'retry_material', material_id: id}, (headers) =>
-            retryMaterial({...options, headers}),
-          );
-        else if (target.kind === 'regenerate' && target.result_kind === 'theses')
-          await readerApi.command({operation: 'regenerate', material_id: id}, (headers) =>
-            regenerate({...options, headers}),
-          );
-        else if (target.kind === 'retry_theses')
-          await readerApi.command({operation: 'retry_theses', material_id: id}, (headers) =>
-            retryTheses({...options, headers}),
-          );
-        else if (target.kind === 'retry_filter' || (target.kind === 'regenerate' && target.result_kind === 'filter'))
-          await readerApi.command({operation: 'retry_filter', material_id: id}, (headers) =>
-            retryFilter({...options, headers}),
-          );
+        if (target.kind === 'retry_material') await retryMaterial(options);
+        else if (target.kind === 'retry_theses') await retryTheses(options);
+        else if (target.kind === 'retry_filter') await retryFilter(options);
       }
     }
     reading.refresh();
@@ -111,7 +121,6 @@ reading = createReadingCoordination({
   debug,
   menus,
   statusPanel,
-  actions,
   progress,
   onCollectionPoll: () => {
     void collectionPanel.refresh();

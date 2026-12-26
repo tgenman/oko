@@ -3,8 +3,10 @@
 import json
 from pathlib import Path
 from typing import Any
+
 from pydantic import TypeAdapter
-from oko.reader.generated.models import ReadingComposition, CardPage, PublicationResponse, RuntimeStatus
+
+from oko.reader.generated.models import CardPage, PublicationResponse, ReadingComposition, RuntimeStatus
 
 CONTRACTS: dict[str, TypeAdapter[Any]] = {
     'navigation': TypeAdapter(ReadingComposition),

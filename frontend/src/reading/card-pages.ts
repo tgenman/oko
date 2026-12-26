@@ -73,7 +73,10 @@ export function createCardPages(api: ReaderApi) {
       (reply.error instanceof ReaderError && reply.error.code === 'cursor_expired')
     ) {
       states.delete(listIdentity(options));
-      throw new Error('cursor_expired');
+      if (reply.error instanceof ReaderError) throw reply.error;
+      const error = new ReaderError('Reading list changed');
+      error.code = 'cursor_expired';
+      throw error;
     }
     if (reply.error) throw reply.error;
     if (!reply.data) throw new Error('Reading page unavailable');

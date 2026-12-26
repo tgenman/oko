@@ -12,3 +12,21 @@ html:has(#reader-shell.show-admin){background:#f2f2f7}
 #admin-page #progress{display:block;max-width:none;white-space:normal;overflow:visible}
 #admin-page .collection-trigger{display:flex;justify-content:space-between;align-items:center;gap:20px;width:100%;max-width:none}
 #admin-page .collection-trigger b{float:none;flex:none;color:#007aff}
+
+.reader-failure {
+  position: fixed;
+  inset: 1rem auto auto 50%;
+  translate: -50%;
+  /* Never block the controls underneath, only the button takes clicks. */
+  pointer-events: none;
+  width: max-content;
+  max-width: min(30rem, 85vw);
+  padding: 12px 16px;
+  border: 1px solid #ba5555;
+  border-radius: 8px;
+  background: white;
+  color: #872626;
+  box-shadow: 0 3px 18px #0002;
+  overflow-wrap: anywhere;
+}
+.reader-failure button { margin-left: 12px; pointer-events: auto; }

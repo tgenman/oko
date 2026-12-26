@@ -10,7 +10,6 @@ export function installReadingFixtures() {
       return {
         code: 'composition_changed',
         message: value.message,
-        command_id: null,
         diagnostic_id: null,
         details: {
           preview: {
@@ -24,8 +23,6 @@ export function installReadingFixtures() {
     if (status >= 400) return body;
     if (path.endsWith('/completion/preview') && 'cards' in body && 'originals' in body && 'token' in body)
       return {cards_count: body.cards, publications_count: body.originals, token: body.token};
-    if (method === 'POST' && 'ok' in body && path.startsWith('/api/v3/'))
-      return {...body, command_id: 'fixture-command'};
     return body;
   };
 }

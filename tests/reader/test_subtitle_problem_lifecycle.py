@@ -1,10 +1,11 @@
-from tests.support.youtube_action import youtube_action
-from oko.storage.transaction import transaction
 from oko.domain.job import Job
+from oko.storage.transaction import transaction
+from tests.support.youtube_action import youtube_action
 
 
 def test_event_owned_subtitle_etag_changes_exactly_at_deadline(tmp_path, postgres_url):
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.reader import HEADERS
 
@@ -24,7 +25,7 @@ def test_event_owned_subtitle_etag_changes_exactly_at_deadline(tmp_path, postgre
                 ).fetchone()[0]
                 youtube_action(store, 'start', 100)
                 store.jobs.defer_captions(Job(job, 'download_media', 'm', 1), 100, 10, 'waiting')
-            app.state.host.execution.reader_advance = None
+            app.state.host.execution.check_storage = None
 
         client.portal.call(setup)
         before = client.get('/api/v3/status/details')
@@ -38,5 +39,4 @@ def test_event_owned_subtitle_etag_changes_exactly_at_deadline(tmp_path, postgre
         assert after.status_code == 200
         assert len(after.json()['problems']['current']) > len(before.json()['problems']['current'])
         assert client.get('/api/v3/status/details', headers={'If-None-Match': after.headers['etag']}).status_code == 304
-        client.portal.call(lambda: app.state.host.require_store().read_versions.advance(now=111, wall=111))
         assert client.get('/api/v3/status/details', headers={'If-None-Match': after.headers['etag']}).status_code == 304

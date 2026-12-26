@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {MenusOwner} from '../../frontend/src/settings/owner';
 import {createReaderApi} from '../../frontend/src/api/reader';
 import type {
-  CommandContext,
   EffectiveSettingsSnapshot,
   EffectiveSettingsValues,
   RuntimeStatus,
@@ -44,9 +43,7 @@ const status: RuntimeStatus = {
 };
 function harness(fail = false) {
   const patches = new Map<string, SettingsPatch>(),
-    requests: {path: string; body: SettingsPatch}[] = [],
-    contexts: CommandContext[] = [],
-    discarded: string[] = [];
+    requests: {path: string; body: SettingsPatch}[] = [];
   const sent = deferred(),
     release = deferred();
   function snapshot(path: string): EffectiveSettingsSnapshot {
@@ -107,9 +104,8 @@ function harness(fail = false) {
               JSON.stringify({
                 code: 'action_invalid',
                 message: 'Synthetic failure',
-                details: {reason: 'invalid_state'},
+                details: null,
                 diagnostic_id: null,
-                command_id: new Headers(options?.headers).get('X-Oko-Action'),
               }),
               {status: 400, headers: {'content-type': 'application/json'}},
             );
@@ -120,22 +116,8 @@ function harness(fail = false) {
       return new Response(JSON.stringify(body), {headers: {'content-type': 'application/json'}});
     },
   });
-  api.setActionTracker({
-    beginCommand(context) {
-      contexts.push(context);
-      return {id: 'a'.repeat(32)};
-    },
-    succeeded() {},
-    failed() {},
-  });
-  const owner = new MenusOwner(
-    api,
-    () => {},
-    async (path, field) => {
-      discarded.push(path + '/' + field);
-    },
-  );
-  return {owner, requests, contexts, sent: sent.promise, release: release.resolve, discarded};
+  const owner = new MenusOwner(api, () => {});
+  return {owner, requests, sent: sent.promise, release: release.resolve};
 }
 const fields: {field: keyof SettingsPatch; value: string; body: SettingsPatch; global?: boolean}[] = [
   {field: 'originals', value: 'false', body: {originals: false}},
@@ -168,10 +150,6 @@ async function checkSave(
   h.release();
   await saving;
   assert.deepEqual(h.requests, [{path: '/api/v3/settings/' + path, body}]);
-  const [scope, identity] = path.split('/');
-  assert.deepEqual(h.contexts, [
-    {operation: 'settings_patch', target: {scope, owner: identity}, keys: row.global ? [] : [row.field]},
-  ]);
   assert.equal(Object.hasOwn(owner.draft(path), key), edit !== 'unchanged');
   if (edit !== 'unchanged') assert.equal(owner.draft(path)[key], edit === 'ABA' ? row.value : 'Newer input');
   assert.equal(owner.draft(path)[adjacent], 'Adjacent draft');
@@ -211,7 +189,7 @@ for (const fail of [false, true])
       assert.deepEqual(owner.draft('folder/other'), {});
     });
 for (const path of ['oko/global', 'folder/folder', 'feed/feed'])
-  test(`failed save and discard keep adjacent drafts and command identity in ${path}`, async () => {
+  test(`failed save and discard keep adjacent drafts in ${path}`, async () => {
     const h = harness(true),
       {owner} = h;
     await owner.select(path);
@@ -224,6 +202,5 @@ for (const path of ['oko/global', 'folder/folder', 'feed/feed'])
     assert.equal(owner.settingsMessage, 'Synthetic failure');
     assert.equal(owner.draft(path)['setting-prompt_theses'], 'Sent');
     await owner.discardField(path, 'prompt_theses');
-    assert.deepEqual(h.discarded, ['settings/' + path + '/prompt_theses']);
     assert.deepEqual(owner.draft(path), {'setting-prompt_filters': 'Adjacent'});
   });

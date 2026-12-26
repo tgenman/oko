@@ -2,9 +2,9 @@
 
 import http.client
 import json
-from pathlib import Path
 import socket
 import ssl
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 

@@ -1,30 +1,23 @@
-import {randomId} from '../browser-platform';
 import {createClient} from './generated/client';
 import {status as runtimeStatus, stop, collect, setPower} from './generated/sdk.gen';
-import type {CommandContext, StatusSummary} from './generated/types.gen';
+import type {StatusSummary} from './generated/types.gen';
 import {ReaderError, decodeJson} from './errors';
 import {isBinaryOperation} from './generated/media.gen';
 export {ReaderError} from './errors';
-
-export type ActionRecord = {id: string};
-export type ActionTracker = {
-  beginCommand?(context: CommandContext): ActionRecord;
-  succeeded(record: ActionRecord | null): void;
-  failed(record: ActionRecord | null, error: unknown): void;
-};
 
 export function createReaderApi({
   fetch: adapter,
   token,
   origin,
   onError,
+  onWriteFailure,
 }: {
   fetch: typeof fetch;
   token: string | null;
   origin: string;
+  onWriteFailure?: (error: unknown, uncertain: boolean) => void;
   onError?: (error: unknown, source: string) => void;
 }) {
-  let tracker: ActionTracker | undefined;
   const reported = new WeakSet<object>();
   let versionCheck: Promise<StatusSummary> | undefined;
   async function compatible(): Promise<StatusSummary> {
@@ -48,13 +41,12 @@ export function createReaderApi({
       const request = input instanceof Request ? input : new Request(input, init);
       const url = new URL(request.url);
       if (url.origin !== origin) throw new ReaderError('Unexpected API address');
-      if (!['GET', 'HEAD'].includes(request.method)) await compatible();
       const headers = new Headers(request.headers);
       if (token) headers.set('Authorization', 'Bearer ' + token);
       const body = request.body ? await request.text() : undefined;
-      // The adapter keeps the same public fetch boundary as the previous
-      // reader, including controlled delayed replies used by browser checks.
+      const write = !['GET', 'HEAD'].includes(request.method);
       try {
+        if (write) await compatible();
         const response = await adapter(url.pathname + url.search, {
           method: request.method,
           headers,
@@ -77,11 +69,14 @@ export function createReaderApi({
           url.pathname.startsWith('/api/v3/publication/')
         )
           throw error;
-        if (
-          onError &&
-          !['/api/v3/diagnostics', '/api/v3/command-observations'].includes(url.pathname) &&
-          !url.pathname.startsWith('/api/v3/commands/')
-        ) {
+        if (write && url.pathname !== '/api/v3/diagnostics' && !request.signal.aborted) {
+          // Only a confirmed rejection tells that the command changed nothing.
+          const uncertain = !(error instanceof ReaderError && error.confirmed);
+          if (!(error instanceof ReaderError))
+            error = new ReaderError('Connection to Oko lost. Refreshing data…', {cause: error});
+          onWriteFailure?.(error, uncertain);
+        }
+        if (onError && url.pathname !== '/api/v3/diagnostics') {
           if (error instanceof Error) {
             Object.assign(error, {
               materialIds: url.pathname.startsWith('/api/v3/materials/')
@@ -105,20 +100,6 @@ export function createReaderApi({
   });
   return {
     client,
-    async command<T>(context: CommandContext, send: (headers: Record<string, string>) => Promise<T>): Promise<T> {
-      const record = tracker?.beginCommand?.(context) ?? {id: randomId()};
-      try {
-        const result = await send({'X-Oko-Action': record.id});
-        tracker?.succeeded(record);
-        return result;
-      } catch (error) {
-        tracker?.failed(record, error);
-        throw error;
-      }
-    },
-    setActionTracker(value: ActionTracker) {
-      tracker = value;
-    },
     wasReported(error: unknown) {
       return typeof error === 'object' && error !== null && reported.has(error);
     },
@@ -127,19 +108,13 @@ export function createReaderApi({
       return reply.data;
     },
     async collect(target: import('./generated/types.gen').CollectionTarget = {scope: 'all'}) {
-      return this.command(
-        {operation: 'collect', target},
-        async (headers) => (await collect({client, headers, body: target})).data,
-      );
+      return (await collect({client, body: target})).data;
     },
     async setPower(enabled: boolean) {
-      return this.command(
-        {operation: 'power', enabled},
-        async (headers) => (await setPower({client, headers, body: {enabled}})).data,
-      );
+      return (await setPower({client, body: {enabled}})).data;
     },
-    async stop(actionId?: string) {
-      return (await stop({client, headers: actionId ? {'X-Oko-Action': actionId} : {}})).data;
+    async stop() {
+      return (await stop({client})).data;
     },
   };
 }

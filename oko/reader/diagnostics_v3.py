@@ -1,15 +1,14 @@
 from oko.execution import read_locked
 
 """Masked diagnostics, including explicit acknowledgement of forgotten content."""
-from oko.reader.http_schemas import SchemaRoute
-
 from fastapi import APIRouter, Depends, FastAPI
 
-from oko.diagnostics import BrowserError, Journal
-from oko.reader.generated import models as wire
-from oko.reader import snapshots as facts
-from oko.reader.projection_v3 import diagnostic
 from oko.application.reader import ReaderApplication
+from oko.diagnostics import BrowserError, Journal
+from oko.reader import snapshots as facts
+from oko.reader.generated import models as wire
+from oko.reader.http_schemas import SchemaRoute
+from oko.reader.projection_v3 import diagnostic
 
 
 def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None:
@@ -30,14 +29,14 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
         if journal.clear():
             return wire.DiagnosticClearResult(wire.DiagnosticClearSuccess(state='cleared'))
         return wire.DiagnosticClearResult(
-            wire.DiagnosticClearFailure(state='persistence_failure', message=journal.persistence_error)
+            wire.DiagnosticPersistenceFailure(state='persistence_failure', message=journal.persistence_error)
         )
 
     @router.post('/api/v3/diagnostics', response_model=wire.DiagnosticReceipt)
     async def report(body: wire.ClientDiagnosticEvent) -> wire.DiagnosticReceipt:
         value = BrowserError.model_validate(body.model_dump(mode='json', exclude_unset=True))
         if any(runtime.material_missing(identity) for identity in value.material_ids):
-            return wire.DiagnosticReceipt(wire.DiagnosticIgnored(state='ignored', reason='material_viewed'))
+            return wire.DiagnosticReceipt(wire.DiagnosticIgnored(state='ignored', reason='material_missing'))
         group = journal.add(
             value.source,
             value.message,
@@ -57,7 +56,7 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
                 wire.DiagnosticPersistenceFailure(state='persistence_failure', message=journal.persistence_error)
             )
         if not group:
-            return wire.DiagnosticReceipt(wire.DiagnosticIgnored(state='ignored', reason='material_viewed'))
+            return wire.DiagnosticReceipt(wire.DiagnosticIgnored(state='ignored', reason='material_missing'))
         entry = next(entry for entry in journal.entries() if entry['id'] == group)
         return wire.DiagnosticReceipt(
             wire.DiagnosticAccepted(state='accepted', entry=diagnostic(facts.DiagnosticEntry.model_validate(entry)))

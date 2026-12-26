@@ -183,7 +183,6 @@ test('a missing visible cursor restarts the current list', async () => {
             message: 'Cursor expired',
             details: null,
             diagnostic_id: null,
-            command_id: null,
           },
         });
     }, first);

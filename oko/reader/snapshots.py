@@ -5,14 +5,15 @@ not HTTP requests or responses. Only generated v3 models cross the HTTP boundary
 """
 
 from __future__ import annotations
+
 from typing import Literal
+
 from pydantic import ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 from pydantic.experimental.missing_sentinel import MISSING
-from oko.domain.initial_history import (
-    History as History,
-    HistoryError as HistoryError,
-    InitialHistoryStatus as InitialHistoryStatus,
-)
+
+from oko.domain.initial_history import History as History
+from oko.domain.initial_history import HistoryError as HistoryError
+from oko.domain.initial_history import InitialHistoryStatus as InitialHistoryStatus
 from oko.reader.wire import WireModel
 
 
@@ -114,7 +115,7 @@ class Folder(WireModel):
 class ProblemObject(WireModel):
     model_config = ConfigDict(extra='forbid')
     id: StrictStr = Field(..., title='Id')
-    kind: Literal['settings', 'feed', 'folder', 'material'] = Field(..., title='Kind')
+    kind: Literal['settings', 'feed', 'material'] = Field(..., title='Kind')
 
 
 class ProcessorCheck(WireModel):
@@ -193,7 +194,6 @@ class Problem(WireModel):
     objects: list[ProblemObject] = Field(..., title='Objects')
     operation: StrictStr
     reason: StrictStr | MISSING = Field(default=MISSING, title='Reason')
-    request_id: StrictStr | MISSING = Field(default=MISSING, title='Request Id')
     state: Literal['current', 'retrying'] = Field(..., title='State')
     title: StrictStr = Field(..., title='Title')
 

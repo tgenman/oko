@@ -1,16 +1,15 @@
 """Folder identity and mutations through the public HTTP boundary."""
 
-from tests.support.storage import database
+import json
+from pathlib import Path
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 
 from tests.support.app import create_app
+from tests.support.storage import database
 from tests.support.subscriptions import configured_sources
-from jsonschema import Draft202012Validator
-from pathlib import Path
-import json
 
 HEADERS = {'Authorization': 'Bearer test-token'}
 PATH = '/api/v3/folders/{folder}'
@@ -35,18 +34,13 @@ def test_nonempty_folder_blocks_deletion_even_without_visible_items(tmp_path, co
     with TestClient(create_app(tmp_path, token='test-token'), headers=HEADERS) as client:
         catalog = client.get('/api/v3/subscriptions').json()
         folder = catalog['folders'][0]['id']
-        response = client.delete('/api/v3/folders/' + folder, headers={'X-Oko-Action': 'delete-nonempty'})
+        before = client.get('/api/v3/status/details').json()['problems']['current']
+        response = client.delete('/api/v3/folders/' + folder)
         assert response.status_code == 409, response.text
         assert response.json()['code'] == 'folder_not_empty'
         validate_reply(bundled(), PATH, 'delete', response)
         assert client.get('/api/v3/subscriptions').json() == catalog
-        receipt = client.get('/api/v3/commands/delete-nonempty').json()
-        assert receipt['outcome'] == 'failed' and receipt['context']['folder_id'] == folder
-        status = client.get('/api/v3/status/details')
-        assert status.status_code == 200, status.text
-        assert any(
-            {'kind': 'folder', 'folder_id': folder} in p['affected'] for p in status.json()['problems']['current']
-        )
+        assert client.get('/api/v3/status/details').json()['problems']['current'] == before
 
 
 def test_empty_folder_deletion_cleans_settings_and_rechecks_new_members(tmp_path):

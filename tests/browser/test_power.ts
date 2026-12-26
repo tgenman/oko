@@ -67,3 +67,43 @@ test('disabled power blocks an already open add form and survives browser reload
   await page.locator('#add-open').click();
   await expect(page.locator('#rss-url')).toHaveValue('');
 });
+
+test(
+  'a rejected collection and a lost power response leave the controls usable without replay',
+  {timeout: 25000},
+  async (t) => {
+    const {page, origin, token} = await productionReader(t);
+    await page.goto(origin + '/#token=' + token);
+    await openAdmin(page);
+    const collect = page.locator('#collect'),
+      toggle = page.locator('#stop');
+    await expect(collect).toBeEnabled();
+    await page.route('**/api/v3/collect', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'source_unavailable',
+          message: 'Synthetic collection rejection',
+          details: null,
+          diagnostic_id: null,
+        }),
+      }),
+    );
+    await collect.click();
+    await expect(page.locator('.header-command-error:not([hidden])')).toContainText('Synthetic collection rejection');
+    await expect(collect).toBeEnabled();
+    let attempts = 0;
+    await page.route('**/api/v3/power', async (route) => {
+      attempts++;
+      const reply = await route.fetch();
+      expect(reply.status()).toBe(200);
+      await route.abort();
+    });
+    await toggle.click();
+    await expect(page.locator('.reader-failure')).toContainText('Connection to Oko lost');
+    await expect(toggle).toHaveText('Start');
+    await expect(collect).toBeDisabled();
+    expect(attempts).toBe(1);
+  },
+);

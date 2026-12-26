@@ -1,17 +1,19 @@
 """Manual refresh through the reader HTTP boundary and synthetic sources."""
 
-from tests.support.publications import body_text, summary
-from tests.support.cards import read_all_cards
+from datetime import UTC
+
 import httpx
-import pytest
+
 from tests.support.app import create_app
-from tests.support.v3 import TestClient
+from tests.support.cards import read_all_cards
+from tests.support.publications import body_text, summary
 from tests.support.reader import wait_for
+from tests.support.v3 import TestClient
 
 HEADERS = {'Authorization': 'Bearer test'}
 
 
-def test_folder_refresh_only_collects_its_feeds_and_records_the_target(tmp_path):
+def test_folder_refresh_only_collects_its_feeds(tmp_path):
     calls = []
 
     def reply(request):
@@ -42,26 +44,21 @@ def test_folder_refresh_only_collects_its_feeds_and_records_the_target(tmp_path)
         )
         folder = next(f['id'] for f in client.get('/api/v3/subscriptions').json()['folders'] if f['title'] == 'Science')
         calls.clear()
-        response = client.post(
-            '/api/v3/collect', json={'scope': 'folder', 'folder_id': folder}, headers={'X-Oko-Action': 'refresh-folder'}
-        )
+        response = client.post('/api/v3/collect', json={'scope': 'folder', 'folder_id': folder})
         assert response.status_code == 200, response.text
         wait_for(client, lambda: len(calls) >= 2)
         assert set(calls) == {'one.test', 'two.test'}
-        assert client.get('/api/v3/commands/refresh-folder').json()['context'] == {
-            'operation': 'collect',
-            'target': {'scope': 'folder', 'folder_id': folder},
-        }
         assert client.post('/api/v3/collect', json={'scope': 'folder', 'folder_id': 'missing'}).status_code == 404
 
 
 def test_refresh_preserves_successfully_collected_copy_without_recollecting(tmp_path):
     import time
     from collections import Counter
-    from tests.support.synthetic_source import SyntheticSource
-    from oko.collection.contracts import DiscoveryResult, SourceUnavailable, SourceError
+
+    from oko.collection.contracts import DiscoveryResult, SourceError, SourceUnavailable
     from tests.support.source import publication
     from tests.support.synthetic_material import material as Material
+    from tests.support.synthetic_source import SyntheticSource
 
     class Source(SyntheticSource):
         def __init__(self):
@@ -111,9 +108,10 @@ def test_refresh_preserves_successfully_collected_copy_without_recollecting(tmp_
 
 def test_refresh_retries_failed_theses_but_keeps_ready_results(tmp_path):
     import json
-    from tests.support.synthetic_source import SyntheticSource
+
     from oko.processing.contracts import ProcessingError
     from tests.support.codex import CodexService, configure_codex
+    from tests.support.synthetic_source import SyntheticSource
 
     class Model(CodexService):
         failed = True
@@ -150,11 +148,12 @@ def test_refresh_retries_failed_theses_but_keeps_ready_results(tmp_path):
 
 
 def test_refresh_keeps_forced_source_wait_but_advances_ordinary_retries(tmp_path):
-    from tests.support.synthetic_source import SyntheticSource
-    from oko.collection.contracts import DiscoveryResult, SourceError
-    from tests.support.source import publication
-    from tests.support.reader import Clock
     from collections import Counter
+
+    from oko.collection.contracts import DiscoveryResult, SourceError
+    from tests.support.reader import Clock
+    from tests.support.source import publication
+    from tests.support.synthetic_source import SyntheticSource
 
     class Source(SyntheticSource):
         calls = Counter()
@@ -176,15 +175,16 @@ def test_refresh_keeps_forced_source_wait_but_advances_ordinary_retries(tmp_path
                     code='source-unavailable',
                 )
                 if p.url.rstrip('/').rsplit('/', 1)[-1] == '1':
-                    from oko.collection.adapters import AdapterIssue, AdapterErrorKind
-                    from datetime import datetime, timezone, timedelta
+                    from datetime import datetime, timedelta
+
+                    from oko.collection.adapters import AdapterErrorKind, AdapterIssue
 
                     error.adapter_issue = AdapterIssue(
                         'source-wait',
                         error.label,
                         AdapterErrorKind.source_wait,
                         scope='fixture:source',
-                        retry_at=datetime.now(timezone.utc) + timedelta(seconds=30),
+                        retry_at=datetime.now(UTC) + timedelta(seconds=30),
                     )
                 raise error
             return await super().fetch(p)

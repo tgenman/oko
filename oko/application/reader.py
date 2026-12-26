@@ -1,45 +1,39 @@
 from oko.storage.database import INTEGRITY_ERRORS
 
 """Application actions and reader state; background scheduling stays outside."""
-from oko.storage.reading import reading_snapshot
 import asyncio
-from dataclasses import dataclass
-from contextlib import nullcontext
-from collections.abc import Awaitable, Callable
 import secrets
+from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from typing import Any, Literal
+
 import httpx
-from oko.collection.rss import RSSHTTP, feed_title, normalized
+
+from oko.application.reader_queries import reader_queries
+from oko.application.subscription_service import subscription_service
 from oko.collection.contracts import SourceError
+from oko.collection.rss import RSSHTTP, feed_title, normalized
 from oko.collection.sources import FeedRuntime
-from oko.processing.llamacpp import LlamaCpp
+from oko.collection.telegram.http import TelegramHTTP
+from oko.diagnostics import Journal, diagnostic_source, record_caught
+from oko.execution import ActionError, Execution, _ExternalCheck
+from oko.processing.codex import CodexClient
+from oko.processing.codex import status as codex_status
 from oko.processing.config import ProcessorConfig
 from oko.processing.contracts import ProcessingError
 from oko.processing.execution import CodexSettings
-from oko.processing.codex import CodexClient, status as codex_status
-from oko.collection.telegram.http import TelegramHTTP
-from oko.storage.store import Store
-from oko.storage.youtube import readable_timestamp
-from oko.subscriptions.subscriptions import AddFeed, FeedURL, Overrides, FeedPatch, FolderConflict, identify
-from oko.subscriptions.history import InitialHistory
-from oko.diagnostics import Journal, diagnostic_source, record_caught
-from oko.execution import Execution, ActionError, _ExternalCheck
-from oko.workers.control import JobControl
-from oko.storage.transaction import transaction, read_snapshot
-from oko.application.subscription_service import subscription_service
-from oko.application.reader_queries import reader_queries
-from oko.services.reading import ReadingService
-from oko.storage.reading_mutations import ReadingMutations
-from oko.storage.reader_facts import ReaderFacts
+from oko.processing.llamacpp import LlamaCpp
 from oko.services.connections import ConnectionService
-from oko.storage.connection_repositories import TelegramConnections, ProcessorConnections
-from oko.services.commands import CommandJournal
-
-
-@dataclass(frozen=True)
-class StatusSnapshot:
-    state: dict[str, Any]
-    bindings: dict[str, dict[str, Any]]
+from oko.services.reading import ReadingService
+from oko.storage.connection_repositories import ProcessorConnections, TelegramConnections
+from oko.storage.reading import reading_snapshot
+from oko.storage.reading_mutations import ReadingMutations
+from oko.storage.store import Store
+from oko.storage.transaction import read_snapshot, transaction
+from oko.storage.youtube import readable_timestamp
+from oko.subscriptions.history import InitialHistory
+from oko.subscriptions.subscriptions import AddFeed, FeedPatch, FeedURL, FolderConflict, Overrides, identify
+from oko.workers.control import JobControl
 
 
 class ReaderApplication:
@@ -74,12 +68,6 @@ class ReaderApplication:
             telegram=lambda: TelegramConnections(execution.require_store()),
             processor=lambda: ProcessorConnections(execution.require_store()),
             youtube=lambda: execution.require_store().youtube,
-        )
-        self.commands = CommandJournal(
-            access=lambda: execution.require_store().db.access_lock,
-            records=lambda: execution.require_store().problems,
-            facts=ReaderFacts(execution.require_store),
-            clock=wall_clock,
         )
         self.final_queries = reader_queries(execution.retained_store)
         self._actions, self._clock, self._wall_clock = execution._actions, clock, wall_clock
@@ -128,12 +116,12 @@ class ReaderApplication:
         self.execution.reader_finish = value
 
     @property
-    def reader_advance(self) -> Callable[[], None] | None:
-        return self.execution.reader_advance
+    def check_storage(self) -> Callable[[], None] | None:
+        return self.execution.check_storage
 
-    @reader_advance.setter
-    def reader_advance(self, value: Callable[[], None]) -> None:
-        self.execution.reader_advance = value
+    @check_storage.setter
+    def check_storage(self, value: Callable[[], None]) -> None:
+        self.execution.check_storage = value
 
     def _live(self) -> bool:
         return self.execution._live()
@@ -181,16 +169,10 @@ class ReaderApplication:
             sources=self._clean_collection(sources),
         )
 
-    def status_snapshot(self) -> StatusSnapshot:
+    def status_snapshot(self) -> dict[str, Any]:
         database_snapshot = read_snapshot(self._store.db) if self._store else nullcontext()
         with database_snapshot, reading_snapshot():
-            bindings = (
-                self._store.subscriptions.telegram.bindings([f['id'] for f in self._store.subscriptions.feeds()])
-                if self._store and not self.stopped
-                else {}
-            )
-            state = self._status()
-        return StatusSnapshot(state, bindings)
+            return self._status()
 
     def _status(self) -> dict[str, Any]:
         state: dict[str, Any] = {}
@@ -239,38 +221,6 @@ class ReaderApplication:
             total_sources=sum(feed in names for feed in self._sources),
         )
 
-    async def action_started(
-        self, identity: str, context: dict[str, Any], *, restart: bool = False, expected_identity: str | None = None
-    ) -> None:
-        async with self._actions:
-            if self.has_storage and not self.stopped:
-                with transaction(self.require_store().db):
-                    self.commands.started(identity, context, restart, expected_identity)
-
-    async def action_failed(self, identity: str, error_json: str) -> None:
-        async with self._actions:
-            if self.has_storage and not self.stopped:
-                with transaction(self.require_store().db):
-                    self.commands.failed(identity, error_json)
-
-    async def action_finished(self, identity: str, succeeded: bool) -> None:
-        async with self._actions:
-            if self.has_storage and not self.stopped:
-                with transaction(self.require_store().db):
-                    self.commands.finished(identity, succeeded)
-
-    async def report_action(self, identity: str, context: dict[str, Any], result: str) -> str:
-        async with self._actions:
-            with transaction(self.require_store().db):
-                return self.commands.report(identity, context, result)
-
-    async def abandon_problem(
-        self, identity: str, validate_context: Callable[[Any, str, Any], bool] | None = None
-    ) -> None:
-        async with self._actions:
-            with transaction(self.require_store().db):
-                self.commands.abandon(identity, validate_context)
-
     async def collect(self, feed: str | None = None, *, folder: str | None = None) -> None:
         async with self._actions:
             self.require_work()
@@ -282,9 +232,7 @@ class ReaderApplication:
             if folder is not None and not any(f['id'] == folder for f in self.queries.folders()):
                 raise ActionError('missing', 'Папка недоступна')
             selected = {f['id'] for f in self.queries.feeds() if folder is None or f['folder_id'] == folder}
-            for source_feed in selected:
-                if feed is None or feed == source_feed:
-                    self.jobs.refresh_feed(source_feed)
+            self.jobs.refresh_feeds([name for name in selected if feed is None or name == feed])
 
     def _require_visible_material(self, item: str) -> None:
         row = self.queries.item(item)
@@ -328,6 +276,7 @@ class ReaderApplication:
                 raise ActionError(
                     'invalid',
                     'Некорректные настройки прокси: нужен HTTP/HTTPS-адрес без учётных данных, пути и параметров',
+                    code='source_connection_invalid',
                     expected=True,
                 ) from None
             await self.jobs.cancel(invalidate=False)
@@ -381,13 +330,13 @@ class ReaderApplication:
                     if selection is None:
                         self.jobs.cancel_history(identity)
                     self.jobs.invalidate()
+                    current.jobs.enqueue_discovery(identity)
             except LookupError as error:
                 raise ActionError('missing', str(error)) from None
             except ValueError as error:
                 raise ActionError('conflict', str(error), expected=True) from None
             await self.jobs.cancel(invalidate=False)
             self._sync_sources()
-            self.jobs.enqueue_discovery(identity)
             return result
 
     async def rename_folder(self, identity: str, title: str) -> dict[str, Any]:
@@ -420,7 +369,7 @@ class ReaderApplication:
                         self.jobs.invalidate({identity})
             except LookupError as error:
                 record_caught('runtime.patch_feed')
-                raise ActionError('missing', str(error)) from None
+                raise ActionError('invalid', str(error)) from None
             except ValueError as error:
                 record_caught('runtime.patch_feed')
                 raise ActionError('invalid', str(error)) from None
@@ -438,7 +387,12 @@ class ReaderApplication:
             try:
                 current = self.require_store()
                 if not self._live():
-                    raise ActionError('conflict', 'Откройте читатель для добавления фида', expected=True)
+                    raise ActionError(
+                        'conflict',
+                        'Откройте читатель для добавления фида',
+                        expected=True,
+                        code='source_connection_invalid',
+                    )
                 url = normalized(body.url)
                 if self._feed_checks.get(body.verification) != url:
                     raise ActionError(
@@ -448,14 +402,14 @@ class ReaderApplication:
                     return self.subscriptions.add_feed(body.model_copy(update={'url': url}))
             except ValueError as error:
                 record_caught('runtime.add_feed')
-                raise ActionError('invalid', str(error)) from error
+                raise ActionError('invalid', str(error), code='source_connection_invalid') from error
 
     async def verify_feed(self, body: FeedURL) -> dict[str, Any]:
         async with self._actions:
             self.require_work()
             current = self.require_store()
             if not self._live():
-                raise ActionError('conflict', 'Откройте читатель для проверки фида')
+                raise ActionError('conflict', 'Откройте читатель для проверки фида', code='source_connection_invalid')
             check = _ExternalCheck(self.execution, current)
             try:
                 url = normalized(body.url)
@@ -465,7 +419,11 @@ class ReaderApplication:
                 diagnostic_source.set('Проверка фида · ' + url)
                 existing = self.subscriptions.existing_feed(url)
             except (ValueError, SourceError) as error:
-                raise ActionError('invalid', error.label if isinstance(error, SourceError) else str(error)) from error
+                raise ActionError(
+                    'invalid',
+                    error.label if isinstance(error, SourceError) else str(error),
+                    code='source_connection_invalid',
+                ) from error
 
             async def download_title() -> str:
                 async with asyncio.timeout(25):
@@ -479,7 +437,12 @@ class ReaderApplication:
             caller = asyncio.current_task()
             if caller and caller.cancelling():
                 raise
-            raise ActionError('conflict', 'Проверка фида прервана; повторите действие', expected=True) from None
+            raise ActionError(
+                'conflict',
+                'Проверка фида прервана; повторите действие',
+                expected=True,
+                code='source_connection_invalid',
+            ) from None
         except (SourceError, TimeoutError, httpx.InvalidURL) as error:
             raise ActionError(
                 'invalid',
@@ -488,7 +451,9 @@ class ReaderApplication:
                 else 'Неверный URL фида'
                 if isinstance(error, httpx.InvalidURL)
                 else 'Проверка фида не завершилась за 25 секунд',
-                code='source_unavailable' if isinstance(error, (SourceError, TimeoutError)) else None,
+                code='source_unavailable'
+                if isinstance(error, (SourceError, TimeoutError))
+                else 'source_connection_invalid',
             ) from error
         async with check.accept() as current:
             verification = secrets.token_urlsafe(24)
@@ -533,19 +498,19 @@ class ReaderApplication:
             self.require_work()
             current = self.require_store()
             if not self._live():
-                raise ActionError('conflict', 'Откройте читатель для подключения')
+                raise ActionError('conflict', 'Откройте читатель для подключения', code='processor_unavailable')
             config = self.queries.processor_config()
             if not config:
-                raise ActionError('conflict', 'llama.cpp не настроен')
+                raise ActionError('conflict', 'llama.cpp не настроен', code='processor_unavailable')
             check = _ExternalCheck(self.execution, current)
             pending = check.start(LlamaCpp(config, self._ai_transport).check())
         try:
             result = await pending
         except ProcessingError as error:
             record_caught('runtime.check_processor')
-            raise ActionError('conflict', error.label) from None
+            raise ActionError('conflict', error.label, code='processor_unavailable') from None
         except asyncio.CancelledError:
-            raise ActionError('conflict', 'Проверка прервана', expected=True) from None
+            raise ActionError('conflict', 'Проверка прервана', expected=True, code='processor_unavailable') from None
         async with check.accept():
             return result
 
@@ -559,15 +524,17 @@ class ReaderApplication:
             self.require_work()
             current = self.require_store()
             if not self._live():
-                raise ActionError('conflict', 'Откройте читатель для подключения')
+                raise ActionError('conflict', 'Откройте читатель для подключения', code='processor_unavailable')
             check = _ExternalCheck(self.execution, current)
             pending = check.start(self._codex_client.catalog())
         try:
             result = await pending
         except ProcessingError as error:
-            raise ActionError('conflict', error.label) from None
+            raise ActionError('conflict', error.label, code='processor_unavailable') from None
         except asyncio.CancelledError:
-            raise ActionError('conflict', 'Загрузка каталога прервана', expected=True) from None
+            raise ActionError(
+                'conflict', 'Загрузка каталога прервана', expected=True, code='processor_unavailable'
+            ) from None
         async with check.accept():
             return result
 
@@ -579,10 +546,12 @@ class ReaderApplication:
         try:
             config.validate_catalog(models)
         except ProcessingError as error:
-            raise ActionError('invalid', error.label) from None
+            raise ActionError('invalid', error.label, code='processor_choice_invalid') from None
         async with self._actions:
             if self._store is not current or not self._live():
-                raise ActionError('conflict', 'Сохранение настроек прервано', expected=True)
+                raise ActionError(
+                    'conflict', 'Сохранение настроек прервано', expected=True, code='processor_unavailable'
+                )
             with transaction(current.db):
                 self.connections.configure_codex(config)
 
@@ -591,13 +560,15 @@ class ReaderApplication:
             self.require_work()
             current = self.require_store()
             if not self._live():
-                raise ActionError('conflict', 'Откройте читатель для подключения')
+                raise ActionError('conflict', 'Откройте читатель для подключения', code='processor_unavailable')
             check = _ExternalCheck(self.execution, current)
             pending = check.start(self._codex_client.check())
         try:
             result = await pending
         except asyncio.CancelledError:
-            raise ActionError('conflict', 'Проверка Codex прервана', expected=True) from None
+            raise ActionError(
+                'conflict', 'Проверка Codex прервана', expected=True, code='processor_unavailable'
+            ) from None
         async with check.accept():
             self._codex_status = result
             if self.jobs.metrics:
@@ -632,7 +603,7 @@ class ReaderApplication:
     async def connect_telegram_binding(
         self, source: str, folder: str, history: InitialHistory | None, feed_id: str | None = None
     ) -> dict[str, Any]:
-        from oko.subscriptions.telegram import locator, TelegramConflict
+        from oko.subscriptions.telegram import TelegramConflict, locator
 
         kind, address = locator(source)
         async with self._actions:

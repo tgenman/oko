@@ -18,9 +18,7 @@ def test_create_and_move_preserves_identity_content_settings_and_survives_restar
         before = client.get('/api/v3/subscriptions').json()
         alpha, beta = before['feeds']
         client.patch('/api/v3/settings/feed/' + alpha['id'], json={'prompt_filters': 'Keep this'})
-        response = client.patch(
-            '/api/v3/feeds/' + alpha['id'], json={'new_folder': '  Cosmos  '}, headers={'X-Oko-Action': 'create-move'}
-        )
+        response = client.patch('/api/v3/feeds/' + alpha['id'], json={'new_folder': '  Cosmos  '})
         assert response.status_code == 200, response.text
         spec = json.loads((Path(__file__).resolve().parents[2] / 'oko/reader/generated/openapi.json').read_text())
         schema = spec['paths']['/api/v3/feeds/{identity}']['patch']['responses']['200']['content']['application/json'][
@@ -33,9 +31,6 @@ def test_create_and_move_preserves_identity_content_settings_and_survives_restar
         assert next(f for f in after['feeds'] if f['id'] == beta['id']) == beta
         assert all(f in after['folders'] for f in before['folders'])
         assert client.get('/api/v3/settings/feed/' + alpha['id']).json()['overrides']['prompt_filters'] == 'Keep this'
-        receipt = client.get('/api/v3/commands/create-move').json()
-        assert receipt['outcome'] == 'succeeded'
-        assert receipt['context'] == {'operation': 'feed_patch', 'feed_id': alpha['id'], 'fields': ['new_folder']}
     with TestClient(create_app(tmp_path, token='test-token'), headers=HEADERS) as client:
         assert client.get('/api/v3/subscriptions').json() == after
 

@@ -1,23 +1,22 @@
-from oko.execution import read_locked
+from oko.execution import ActionError, read_locked
 
 """Versioned HTTP boundary; domain execution remains owned by ReaderApplication.
 
 Execution policy, neutral client presence and migrated domain families share
 this boundary. Remaining operations migrate with their domain consumers.
 """
-from datetime import datetime, timezone
 import hashlib
 import json
-from typing import Literal
+from datetime import UTC, datetime
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
+from oko.application.reader import ReaderApplication
 from oko.diagnostics import Journal
 from oko.reader import projection_v3 as project
 from oko.reader import snapshots as facts
 from oko.reader.generated import models as wire
-from oko.application.reader import ReaderApplication
 from oko.storage.reading import stable_reader_time
 
 
@@ -27,70 +26,66 @@ class ApiError(Exception):
 
 
 def timestamp(value: float) -> wire.Timestamp:
-    return wire.Timestamp(datetime.fromtimestamp(value, timezone.utc).isoformat().replace('+00:00', 'Z'))
+    return wire.Timestamp(datetime.fromtimestamp(value, UTC).isoformat().replace('+00:00', 'Z'))
 
 
-def invalid(location: Literal['header', 'path', 'body', 'query'], segment: str) -> wire.ErrorEnvelope:
-    # Do not echo values, pydantic input/ctx, credentials or header contents.
-    return wire.ErrorEnvelope(
-        wire.RequestInvalidError(
-            code='request_invalid',
-            message='Некорректный запрос',
-            diagnostic_id=None,
-            command_id=None,
-            details=wire.RequestInvalidErrorDetails(
-                violations=[
-                    wire.FieldViolation(
-                        location=location,
-                        segments=[segment] if segment else [],
-                        code='invalid_value',
-                        message='Недопустимое значение',
-                    )
-                ]
-            ),
+def invalid() -> wire.ErrorEnvelope:
+    return wire.ErrorEnvelope(code='request_invalid', message='Некорректный запрос', details=None, diagnostic_id=None)
+
+
+_ACTION_FAILURES = {
+    'storage_unavailable': 503,
+    'folder_name_conflict': 409,
+    'folder_not_empty': 409,
+    'verification_expired': 409,
+    'source_connection_invalid': 400,
+    'processor_choice_invalid': 400,
+    'processor_unavailable': 503,
+    'source_unavailable': 503,
+    'resource_not_found': 404,
+}
+
+
+def action_error(error: ActionError, stopped: bool) -> JSONResponse:
+    if error.code == 'runtime_disabled':
+        failure = disabled_error()
+        return error_response(failure.status, failure.value)
+    if stopped:
+        return error_response(
+            409, wire.ErrorEnvelope(code='runtime_stopped', message='Око остановлено', details=None, diagnostic_id=None)
         )
+    code = error.code or ('storage_unavailable' if error.kind == 'unavailable' else 'action_invalid')
+    if code in _ACTION_FAILURES:
+        status = _ACTION_FAILURES[code]
+    elif error.kind == 'missing':
+        status, code = 404, 'resource_not_found'
+    else:
+        status, code = 400, 'action_invalid'
+    return error_response(
+        status,
+        wire.ErrorEnvelope.model_validate(dict(code=code, message=str(error.detail), details=None, diagnostic_id=None)),
     )
 
 
 def security_error(code: str) -> wire.ErrorEnvelope:
     if code == 'host_not_allowed':
         return wire.ErrorEnvelope(
-            wire.HostNotAllowedError(
-                code='host_not_allowed', message='Недопустимый адрес', details=None, diagnostic_id=None, command_id=None
-            )
+            code='host_not_allowed', message='Недопустимый адрес', diagnostic_id=None, details=None
         )
     if code == 'origin_not_allowed':
         return wire.ErrorEnvelope(
-            wire.OriginNotAllowedError(
-                code='origin_not_allowed',
-                message='Посторонняя страница',
-                details=None,
-                diagnostic_id=None,
-                command_id=None,
-            )
+            code='origin_not_allowed', message='Посторонняя страница', diagnostic_id=None, details=None
         )
     return wire.ErrorEnvelope(
-        wire.SessionRequiredError(
-            code='session_required',
-            message='Требуется локальная сессия',
-            details=None,
-            diagnostic_id=None,
-            command_id=None,
-        )
+        code='session_required', message='Требуется локальная сессия', diagnostic_id=None, details=None
     )
 
 
-def disabled_error(command_id: str | None = None) -> ApiError:
+def disabled_error() -> ApiError:
     return ApiError(
         409,
         wire.ErrorEnvelope(
-            wire.RuntimeDisabledError(
-                code='runtime_disabled',
-                message='Око выключено; сначала включите Око',
-                details=None,
-                diagnostic_id=None,
-                command_id=wire.CommandId(command_id) if command_id else None,
-            )
+            code='runtime_disabled', message='Око выключено; сначала включите Око', diagnostic_id=None, details=None
         ),
     )
 
@@ -100,16 +95,22 @@ def error_response(status: int, value: wire.ErrorEnvelope) -> JSONResponse:
 
 
 def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None:
-    from oko.reader import settings_v3, commands_v3, processors_v3, diagnostics_v3, reading_v3, connections_v3
-    from oko.reader import telegram_v3
-    from oko.reader import collection_v3
+    from oko.reader import (
+        collection_v3,
+        connections_v3,
+        diagnostics_v3,
+        processors_v3,
+        reading_v3,
+        settings_v3,
+        telegram_v3,
+    )
 
     collection_v3.register(app, runtime)
     telegram_v3.register(app, runtime)
     connections_v3.register(app, runtime)
     reading_v3.register(app, runtime)
     settings_v3.register(app, runtime)
-    commands_v3.register(app, runtime)
+
     processors_v3.register(app, runtime)
     diagnostics_v3.register(app, runtime, journal)
 
@@ -209,12 +210,8 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
     def status_data() -> wire.RuntimeStatus:
         if final_status is not None and runtime.stopped:
             return final_status
-        snapshot = runtime.status_snapshot()
-        old = facts.Status.model_validate(snapshot.state)
+        old = facts.Status.model_validate(runtime.status_snapshot())
         current = runtime.queries if runtime.has_storage and not runtime.stopped else None
-        bindings = {
-            identity: wire.TelegramAccess.model_validate(binding) for identity, binding in snapshot.bindings.items()
-        }
         identities = {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'material'}
         material_feeds = current.material_feeds(identities) if current else {}
         feed_ids = {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'feed'}
@@ -263,7 +260,7 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
             else project.work(current.work_summary() if current else []),
             sources=[
                 wire.SourceState(
-                    feed_id=wire.FeedId(value.feed_id),
+                    feed_id=wire.OpaqueId(value.feed_id),
                     title=value.title,
                     state='unavailable' if isinstance(value.error, str) and value.error else 'ready',
                     reason=wire.WaitingReason('source_unavailable')
@@ -281,7 +278,7 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
             initial_histories=[project.history(value) for value in old.initial_histories]
             if isinstance(old.initial_histories, list)
             else [],
-            problems=project.problems(problems, bindings, material_feeds, hidden_materials),
+            problems=project.problems(problems, material_feeds, hidden_materials),
             diagnostic_count=len(journal.records),
             diagnostic_persistence_error=journal.persistence_error or None,
         )
@@ -302,14 +299,14 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
             lifetime='explicit',
         )
 
-    runtime.reader_advance = lambda: runtime.queries.versions.advance()
+    runtime.check_storage = lambda: runtime.queries.versions.check_connection()
 
     async def finish_status() -> None:
         nonlocal final_status, status_storage
         if runtime.has_storage:
             queries = runtime.final_queries
             status_storage = queries.versions.identity
-            queries.versions.advance()
+            queries.versions.check_connection()
             final_status = status_data()
             version = queries.versions.version('status', 'runtime')
             if version is not None:
@@ -317,21 +314,18 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
 
     runtime.reader_finish = finish_status
 
-    @app.put('/api/v3/power', response_model=wire.CommandAcknowledgement)
-    async def power(request: Request, body: wire.PowerRequest) -> wire.CommandAcknowledgement:
-        from oko.reader.commands_v3 import track
+    @app.put('/api/v3/power', response_model=wire.Acknowledgement)
+    async def power(request: Request, body: wire.PowerRequest) -> wire.Acknowledgement:
 
         no_query(request)
-        async with track(
-            runtime, request, wire.CommandContext(wire.CommandPower(operation='power', enabled=body.enabled))
-        ):
-            await runtime.set_power(body.enabled)
-        return wire.CommandAcknowledgement(ok=True, command_id=wire.CommandId(request.state.command_id))
+        await runtime.set_power(body.enabled)
+        return wire.Acknowledgement(ok=True)
 
-    @app.post('/api/v3/stop', response_model=wire.CommandAcknowledgement)
-    async def stop(request: Request) -> wire.CommandAcknowledgement:
+    @app.post('/api/v3/stop', response_model=wire.Acknowledgement)
+    async def stop(request: Request) -> wire.Acknowledgement:
+        no_query(request)
         await runtime.stop()
-        return wire.CommandAcknowledgement(ok=True, command_id=wire.CommandId(request.state.command_id))
+        return wire.Acknowledgement(ok=True)
 
 
 def scalar_boolean(request: Request, name: str, *, default: bool = False) -> bool:
@@ -340,10 +334,10 @@ def scalar_boolean(request: Request, name: str, *, default: bool = False) -> boo
     if not values:
         return default
     if len(values) != 1 or values[0] not in ('true', 'false'):
-        raise ApiError(422, invalid('query', name))
+        raise ApiError(422, invalid())
     return values[0] == 'true'
 
 
 def no_query(request: Request) -> None:
     if request.query_params:
-        raise ApiError(422, invalid('query', next(iter(request.query_params))))
+        raise ApiError(422, invalid())

@@ -3,11 +3,12 @@ from oko.execution import read_locked
 """Read-only collection progress boundary. Diagnostics are loaded per source."""
 from collections import Counter
 from typing import Any
-from oko.reader.http_schemas import SchemaRoute
 
 from fastapi import APIRouter, Depends, FastAPI
-from oko.reader.generated import models as wire
+
 from oko.application.reader import ReaderApplication
+from oko.reader.generated import models as wire
+from oko.reader.http_schemas import SchemaRoute
 from oko.storage.collection_status import timestamp
 
 
@@ -66,7 +67,7 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         if row is None:
             from oko.reader.reading_v3 import missing
 
-            raise missing(wire.AffectedResource(wire.FeedResource(kind='feed', feed_id=wire.FeedId(feed_id))))
+            raise missing()
         last_error = row['last_error']
         if last_error and any(
             op['last_error'] and op['last_error']['attempt_id'] == last_error['attempt_id'] for op in row['operations']

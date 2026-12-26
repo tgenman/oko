@@ -35,8 +35,6 @@ function changedComposition(error: unknown): CompletionPreview | null {
   return {token: preview.token, cards_count: preview.cards_count, publications_count: preview.publications_count};
 }
 
-// A confirmation owns its presentation lifetime; pending commands survive closing
-// and reopening it. Command outcomes still belong to the existing action tracker.
 export function createCompletion({
   readerApi,
   isStopped,
@@ -88,13 +86,9 @@ export function createCompletion({
     update({message: ''});
     try {
       if (target.scope === 'feed') {
-        await readerApi.command({operation: 'complete_feed', feed_id: target.id}, (headers) =>
-          completeFeed({client: readerApi.client, headers, path: {feed: target.id}, body: {token: preview.token}}),
-        );
+        await completeFeed({client: readerApi.client, path: {feed: target.id}, body: {token: preview.token}});
       } else {
-        await readerApi.command({operation: 'complete_folder', folder_id: target.id}, (headers) =>
-          completeFolder({client: readerApi.client, headers, path: {folder: target.id}, body: {token: preview.token}}),
-        );
+        await completeFolder({client: readerApi.client, path: {folder: target.id}, body: {token: preview.token}});
       }
       if (active(stamp)) {
         close();
@@ -107,9 +101,7 @@ export function createCompletion({
         const unknown = !(error instanceof ReaderError) || !error.confirmed;
         update({
           preview: changed || (unknown ? null : preview),
-          message: unknown
-            ? 'Action outcome unknown. Check Status. Close and reopen to confirm the current items; this action will not be retried.'
-            : errorMessage(error),
+          message: errorMessage(error),
         });
       }
     } finally {

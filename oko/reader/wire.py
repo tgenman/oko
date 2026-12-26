@@ -1,7 +1,7 @@
 """Wire model configuration, separate from domain validation and execution."""
 
-from datetime import date, datetime, timezone
 import re
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, AnyUrl, BaseModel, ConfigDict, PlainSerializer, Strict, TypeAdapter
@@ -23,9 +23,7 @@ def timestamp_text(value: str) -> str:
 
 
 def timestamp_utc(value: str) -> str:
-    return (
-        datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
-    )
+    return datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(UTC).isoformat().replace('+00:00', 'Z')
 
 
 def date_text(value: str) -> str:

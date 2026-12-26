@@ -82,9 +82,7 @@ class TelegramOwner {
         folder: (this.folder || this.newFolder).trim(),
         initial_history: history,
       };
-      const {data} = await this.owner.api.command({operation: 'telegram_connect'}, (headers) =>
-        sdk.telegramConnect({headers, client: this.owner.api.client, body: {...body, access: {kind: 'web'}}}),
-      );
+      const {data} = await sdk.telegramConnect({client: this.owner.api.client, body: {...body, access: {kind: 'web'}}});
       if (this.peer === sent.peer) this.peer = '';
       if (this.newFolder === sent.newFolder) this.newFolder = '';
       if (this.folder === sent.folder) this.folder = '';

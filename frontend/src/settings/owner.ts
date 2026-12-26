@@ -23,7 +23,6 @@ import {createOperations, type Operation} from './operations';
 type SettingsScope = SettingsTarget['scope'];
 export type DialogName = 'add' | 'feeds' | 'settings';
 export type Draft = Record<string, string | boolean>;
-export type Discard = (path: string, field: string, method?: string) => Promise<unknown> | undefined;
 export const message = (error: unknown) => (error instanceof Error ? errorMessage(error) : 'Action failed');
 export class MenusOwner {
   private navigationRevision = 0;
@@ -83,7 +82,6 @@ export class MenusOwner {
   constructor(
     readonly api: ReaderApi,
     readonly onChanged: () => void,
-    readonly discard: Discard = () => undefined,
     readonly fetchMedia?: (path: string, signal?: AbortSignal) => Promise<Response>,
   ) {}
   draft(path: string) {
@@ -327,22 +325,8 @@ export class MenusOwner {
     const action = this.operations.begin('field/' + field);
     const [level, owner] = path.split('/');
     const scope: SettingsScope = level === 'folder' ? 'folder' : level === 'feed' ? 'feed' : 'oko';
-    const target = scope === 'oko' ? {scope, owner: 'global' as const} : {scope, owner: owner!};
     try {
-      await this.api.command(
-        {
-          operation: 'settings_patch',
-          target,
-          keys:
-            field === 'feed_refresh_minutes' ||
-            field === 'telegram_http_rps' ||
-            field === 'retry_initial_seconds' ||
-            field === 'retry_max_seconds'
-              ? []
-              : [field],
-        },
-        (headers) => settings.settingsPatch({client: this.api.client, path: {scope, owner: owner!}, body, headers}),
-      );
+      await settings.settingsPatch({client: this.api.client, path: {scope, owner: owner!}, body});
       const values = this.draft(path);
       if (values[draftKey] === submitted && this.draftRevisions.get(path + '/' + draftKey) === revision)
         delete values[draftKey];
@@ -363,17 +347,11 @@ export class MenusOwner {
     }
   }
   async discardField(path: string, field: string) {
-    const action = this.operations.begin('discard/' + field);
+    const key = path + '/setting-' + field;
+    this.draftRevisions.set(key, (this.draftRevisions.get(key) ?? 0) + 1);
     delete this.draft(path)['setting-' + field];
+    this.settingsMessage = '';
     this.changed();
-    try {
-      await this.discard('settings/' + path, field);
-    } catch (error) {
-      action.commit(() => {
-        this.settingsMessage = message(error);
-        this.changed();
-      });
-    }
   }
   async saveFeed(feed: {id: string}, patch: FeedPatch, draftKeys?: string[]) {
     const path = 'feed/' + feed.id,
@@ -391,18 +369,7 @@ export class MenusOwner {
     this.settingsMessage = 'Saving…';
     this.changed();
     try {
-      await this.api.command(
-        {
-          operation: 'feed_patch',
-          feed_id: feed.id,
-          fields: Object.keys(patch)
-            .sort()
-            .filter((key): key is keyof FeedPatch =>
-              ['title', 'folder_id', 'new_folder', 'importance', 'public_ai', 'transport'].includes(key),
-            ),
-        },
-        (headers) => settings.feedPatch({client: this.api.client, path: {identity: feed.id}, body: patch, headers}),
-      );
+      await settings.feedPatch({client: this.api.client, path: {identity: feed.id}, body: patch});
       for (const {key, value, revision} of submitted)
         if (values[key] === value && this.draftRevisions.get(path + '/' + key) === revision) delete values[key];
       this.onChanged();
@@ -434,17 +401,12 @@ export class MenusOwner {
     this.changed();
     try {
       const options = {client: this.api.client, path: {identity: feed.id}};
-      const {data} = await this.api.command(
-        {operation: method === 'stop' ? 'history_cancel' : 'history_start', feed_id: feed.id},
-        (headers) =>
-          method === 'stop'
-            ? settings.historyCancel({...options, headers})
-            : settings.historyStart({
-                ...options,
-                headers,
-                body: typeof value === 'string' ? {mode: 'count', count: value} : value!,
-              }),
-      );
+      const {data} = await (method === 'stop'
+        ? settings.historyCancel({...options})
+        : settings.historyStart({
+            ...options,
+            body: typeof value === 'string' ? {mode: 'count', count: value} : value!,
+          }));
       if (method === 'start' && typeof value === 'string' && this.draft(path).youtubeHistoryCount === String(value))
         delete this.draft(path).youtubeHistoryCount;
       this.onChanged();
@@ -517,11 +479,7 @@ export class MenusOwner {
     this.changed();
     let result: RemoveFeedResult;
     try {
-      result = (
-        await this.api.command({operation: 'remove_feed', feed_id: feed.id}, (headers) =>
-          settings.removeFeed({headers, client: this.api.client, path: {identity: feed.id}}),
-        )
-      ).data;
+      result = (await settings.removeFeed({client: this.api.client, path: {identity: feed.id}})).data;
     } catch (error) {
       this.deletions.delete(feed.id);
       context.commit(() => {

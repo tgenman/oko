@@ -10,12 +10,11 @@ import {createFolderMenu} from './folder-menu';
 import {createFolderActions} from './folder-actions';
 import {createReaderSession, type ReaderMessage} from '../reader-session';
 import {reportError, type createDebugPanel} from '../status/debug';
-import {errorMessage} from '../api/errors';
+import {ReaderError, errorMessage} from '../api/errors';
 import type {ReaderApi} from '../api/reader';
 import type {AffectedResource, RuntimeStatus} from '../api/generated/types.gen';
 import type {createMenus} from '../settings/menus';
 import type {createStatusPanel} from '../status/panel';
-import type {createReaderActions} from '../status/actions';
 import type {createTransport} from '../api/transport';
 
 type Options = {
@@ -24,7 +23,6 @@ type Options = {
   debug: ReturnType<typeof createDebugPanel>;
   menus: ReturnType<typeof createMenus>;
   statusPanel: ReturnType<typeof createStatusPanel>;
-  actions: ReturnType<typeof createReaderActions>;
   progress: (text: string) => void;
   onCollectionPoll: () => void;
   onStopped: () => void;
@@ -39,7 +37,6 @@ export function createReadingCoordination({
   debug,
   menus,
   statusPanel,
-  actions,
   progress,
   onCollectionPoll,
   onStopped,
@@ -132,7 +129,7 @@ export function createReadingCoordination({
           if (epoch === contentEpoch) await refresh();
         } catch (error) {
           if (epoch === contentEpoch && !controller.signal.aborted) {
-            if (error instanceof Error && error.message === 'cursor_expired') {
+            if (error instanceof ReaderError && error.code === 'cursor_expired') {
               pages.reset(options);
               list.clear();
               await refresh();
@@ -352,7 +349,6 @@ export function createReadingCoordination({
         detailsFailed = false;
         settingsAppliedRevision = undefined;
         settingsAppliedDetails = undefined;
-        actions.reset();
         statusPanel.reset();
         pages.clear();
         list.clear();
@@ -382,8 +378,6 @@ export function createReadingCoordination({
         statusPanel.summary(state);
         menus.sources(state.sources || []);
       }
-      // Receipt reconciliation remains independent of the details panel.
-      void actions.flush();
       const navigation = resources.navigation();
       if (!navigation) throw new Error('Reading navigation temporarily unavailable');
       const navigationChanged = recovered || accepted.changed.has('navigation') || accepted.changed.has('feed');
@@ -418,7 +412,7 @@ export function createReadingCoordination({
       }
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (error instanceof Error && error.message === 'cursor_expired' && currentOptions) {
+      if (error instanceof ReaderError && error.code === 'cursor_expired' && currentOptions) {
         pages.reset(currentOptions);
         list.clear();
         void refresh();
@@ -472,9 +466,7 @@ export function createReadingCoordination({
         ? list.title(resource.material_id)
         : resource.kind === 'feed'
           ? readingCatalog.feeds.find((feed) => feed.id === resource.feed_id)?.title
-          : resource.kind === 'folder'
-            ? readingCatalog.folders.find((folder) => folder.id === resource.folder_id)?.title
-            : undefined,
+          : undefined,
     async setPower(enabled: boolean) {
       try {
         await readerApi.setPower(enabled);

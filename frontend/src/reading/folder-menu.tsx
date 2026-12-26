@@ -83,14 +83,8 @@ export function createFolderMenu({
     pending.add(id);
     store.set({...state, busy: true, message: ''});
     try {
-      if (removed)
-        await readerApi.command({operation: 'remove_folder', folder_id: id}, (headers) =>
-          removeFolder({client: readerApi.client, path: {folder: id}, headers}),
-        );
-      else
-        await readerApi.command({operation: 'rename_folder', folder_id: id}, (headers) =>
-          renameFolder({client: readerApi.client, path: {folder: id}, body: {title}, headers}),
-        );
+      if (removed) await removeFolder({client: readerApi.client, path: {folder: id}});
+      else await renameFolder({client: readerApi.client, path: {folder: id}, body: {title}});
       // Reconcile the accepted write even if its dialog has since been closed.
       await onChanged(id, removed);
       if (current(state)) close();

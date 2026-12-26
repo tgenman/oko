@@ -3,7 +3,7 @@ import type {ReaderApi} from '../api/reader';
 import type {RuntimeStatus, SourceState, RecoveryIntent, AffectedResource} from '../api/generated/types.gen';
 import {Models} from './models';
 import {YouTubeSettings, YouTubeSummary} from './youtube';
-import {MenusOwner, type DialogName, type Discard} from './owner';
+import {MenusOwner, type DialogName} from './owner';
 import {Editor, useOwner} from './editor';
 import {RSS} from './connections';
 import {Telegram} from './telegram';
@@ -197,16 +197,14 @@ function Add({owner}: {owner: MenusOwner}) {
 }
 export function createMenus({
   readerApi,
-  api,
   onChanged,
   fetchMedia,
 }: {
   readerApi: ReaderApi;
   fetchMedia?: (path: string, signal?: AbortSignal) => Promise<Response>;
-  api: {discardDraft: Discard};
   onChanged: () => void;
 }) {
-  const owner = new MenusOwner(readerApi, onChanged, api.discardDraft, fetchMedia);
+  const owner = new MenusOwner(readerApi, onChanged, fetchMedia);
   document.getElementById('settings-editor')?.remove();
   mountSurface(document.getElementById('global-settings')!, <ActiveEditor owner={owner} name="settings" />);
   for (const name of ['settings', 'feeds'] as const)
@@ -252,6 +250,13 @@ export function createMenus({
     });
   }
   return {
+    reload: async () => {
+      if (owner.active) {
+        const activePath = owner.currentPath;
+        await owner.refresh();
+        if (activePath && activePath === owner.currentPath) await owner.loadSettings();
+      }
+    },
     isOpen: () => owner.active !== null,
     openFolder: (id: string, trigger?: HTMLElement) => owner.open('feeds', trigger, 'folder/' + id),
     folderChanged: (id: string, removed = false) => owner.folderChanged(id, removed),
@@ -271,21 +276,12 @@ export function createMenus({
     },
     openFeed: (id: string, trigger?: HTMLElement) => owner.open('feeds', trigger, 'feed/' + id),
     async openStatus(target: RecoveryIntent | AffectedResource, trigger?: HTMLElement) {
-      if (target.kind === 'connect_source') {
-        const intent = await owner.open('add', trigger);
-        if (!intent?.current) return;
-        owner.tab = target.source_kind === 'telegram' ? 'telegram' : 'rss';
-        owner.changed();
-        for (const callback of owner.onTabChange) callback(owner.tab);
-        return;
-      }
       let path: string | undefined,
         page = 'home';
       if (target.kind === 'feed') {
         path = 'feed/' + target.feed_id;
         page = 'feed-connection';
-      } else if (target.kind === 'folder') path = 'folder/' + target.folder_id;
-      else if (target.kind === 'change_setting' || target.kind === 'settings') {
+      } else if (target.kind === 'change_setting') {
         const settings = target.target;
         if (settings.scope !== 'oko') path = settings.scope + '/' + settings.owner;
         if (target.kind === 'change_setting' && target.keys.length === 1) page = 'field/' + target.keys[0];

@@ -672,20 +672,13 @@ export function createOpenedMaterial({
     if (session) void load(session);
   }
   const operations = {regenerate, retryMaterial, retryTheses, retryFilter};
-  const intents = {
-    regenerate: 'regenerate',
-    retryMaterial: 'retry_material',
-    retryTheses: 'retry_theses',
-    retryFilter: 'retry_filter',
-  } as const;
+
   async function action(kind: keyof typeof operations, changed = false) {
     if (store.get().pending || !store.get().workAllowed) return;
     const session = store.get().session;
     if (!session || session.detached || !store.get().material) return;
     try {
-      await readerApi.command({operation: intents[kind], material_id: session.id}, (headers) =>
-        operations[kind]({client: readerApi.client, headers, path: {item: session.id}}),
-      );
+      await operations[kind]({client: readerApi.client, path: {item: session.id}});
       if (active(session)) onChanged(changed);
     } catch (error) {
       reportError(error, 'Opened item');
@@ -707,9 +700,7 @@ export function createOpenedMaterial({
     const session = store.get().session;
     if (!session || session.detached || !store.get().material) return;
     try {
-      await readerApi.command({operation: 'viewed', material_id: session.id}, (headers) =>
-        viewed({client: readerApi.client, headers, path: {item: session.id}}),
-      );
+      await viewed({client: readerApi.client, path: {item: session.id}});
       onViewed(session.id);
     } catch (error) {
       reportError(error, 'Opened item');

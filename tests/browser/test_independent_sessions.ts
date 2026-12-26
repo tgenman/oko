@@ -20,9 +20,7 @@ test(
           origin: location.origin,
           fetch: async (path, options) => {
             methods.push(options?.method || 'GET');
-            return Response.json(
-              String(path).endsWith('/status') ? {api_version: version} : {ok: true, command_id: 'compatible'},
-            );
+            return Response.json(String(path).endsWith('/status') ? {api_version: version} : {ok: true});
           },
         });
         let error = '';

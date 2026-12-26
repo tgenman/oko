@@ -1,13 +1,13 @@
 """Feed completion at HTTP: exact scope, captured members and Telegram rules."""
 
-from tests.support.publications import filter_state
-from tests.support.cards import read_all_cards
 from fastapi.testclient import TestClient
-import httpx
+
 from tests.support.app import create_app
-from tests.support.reader import HEADERS, wait_for
+from tests.support.cards import read_all_cards
+from tests.support.filters import FilterSource, setup_filters, transport
 from tests.support.presence import presence
-from tests.support.filters import FilterSource, transport, setup_filters
+from tests.support.publications import filter_state
+from tests.support.reader import HEADERS, wait_for
 from tests.support.sources import LateSource
 
 
@@ -29,15 +29,11 @@ def test_feed_completion_includes_hidden_and_preserves_subscription(tmp_path):
         response = client.post(
             '/api/v3/feeds/fixture/completion',
             json={'token': preview['token']},
-            headers={'X-Oko-Action': 'complete-demo'},
         )
         assert response.status_code == 200, response.text
         assert read_all_cards(client, '/api/v3/cards?show_hidden=true') == []
         assert client.get('/api/v3/subscriptions').json()['feeds'][0]['id'] == 'fixture'
         assert not client.get('/api/v3/reading-composition').json()['feeds'][0]['has_unviewed']
-        receipt = client.get('/api/v3/commands/complete-demo').json()
-        assert receipt['context'] == {'operation': 'complete_feed', 'feed_id': 'fixture'}
-        assert receipt['outcome'] == 'succeeded'
         assert client.post('/api/v3/feeds/fixture/completion', json={'token': preview['token']}).status_code == 200
 
 

@@ -1,20 +1,15 @@
-import {openAdmin, openReading} from './admin-navigation';
+import {openReading} from './admin-navigation';
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader.ts';
 import {artifactPath} from './artifacts.ts';
 
-test('lost v3 settings response is reconciled without replay and keeps a newer draft', {timeout: 20000}, async (t) => {
+test('lost settings response reloads saved state once and keeps a newer draft', {timeout: 20000}, async (t) => {
   const {page, origin, token} = await productionReader(t);
-  let sent = 0,
-    online = false;
+  let sent = 0;
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
-  });
-  await page.route('**/api/v3/command-observations', async (route) => {
-    if (online) await route.continue();
-    else await route.abort();
   });
   await page.route('**/api/v3/settings/oko/global', async (route) => {
     if (route.request().method() !== 'PATCH') return route.continue();
@@ -35,22 +30,10 @@ test('lost v3 settings response is reconciled without replay and keeps a newer d
   release();
   await expect(page.locator('#setting-save-prompt_theses')).toBeEnabled();
   await expect(page.locator('#setting-prompt_theses')).toHaveValue('Более новый черновик');
-  await page.locator('#settings-close').click();
-  await openAdmin(page);
-  await page.locator('#status-toggle').click();
-  await expect(page.locator('#status-panel')).toContainText('Action outcome unknown');
+  await expect(page.locator('.reader-failure')).toContainText('Connection to Oko lost');
   const screenshot = artifactPath('settings-v3-desktop.png');
   await page.screenshot({path: screenshot, fullPage: true});
   console.log('Settings desktop screenshot: ' + screenshot);
-  // Consume the changed server status while observations are still offline.
-  // Recovery must also retry after a confirmed *unchanged* status frame.
-  for (let i = 0; i < 2; i++)
-    await page.waitForResponse(async (response) => {
-      return response.url().endsWith('/api/v3/status') && response.status() === 304;
-    });
-  online = true;
-  await expect(page.locator('#status-panel')).not.toContainText('Action outcome unknown', {timeout: 8000});
-  await expect(page.locator('#status-toggle')).toHaveText('Problems · 0');
   expect(sent).toBe(1);
   const response = await page.request.get(origin + '/api/v3/settings/oko/global', {
     headers: {Authorization: 'Bearer ' + token},

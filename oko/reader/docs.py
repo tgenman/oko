@@ -1,9 +1,11 @@
 """Embedded API documentation: no reader lease or implicit authentication."""
 
-from pathlib import Path
 from collections.abc import Awaitable, Callable
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+
 from oko.reader.static import validate_frontend
 
 
