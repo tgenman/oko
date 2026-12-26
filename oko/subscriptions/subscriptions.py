@@ -46,7 +46,6 @@ class FeedPatch(BaseModel):
     folder_id: str | None = None
     new_folder: str | None = Field(default=None, min_length=1, max_length=200, pattern=r'\S')
     importance: Literal['normal', 'elevated', 'high'] | None = None
-    initial_days: int | None = Field(default=None, ge=1, le=3650)
     public_ai: bool | None = None
     transport: Literal['rss', 'youtube'] | None = None
 

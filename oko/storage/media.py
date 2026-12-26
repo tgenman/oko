@@ -1,5 +1,6 @@
 """Individual local files: job ownership, durable acceptance and reader projection."""
 
+from oko.storage.reader_status import changed as status_changed
 from oko.storage.publication_document import stored_content
 from oko.storage.reading import saved_content
 import asyncio
@@ -289,11 +290,7 @@ class MediaFiles:
                 download.publication_id,
             ),
         )
-        from oko.storage.history_publication import loaded as history_loaded
-
-        store.subscriptions.history.saved(
-            download.publication_id, history_loaded(store.db, store.root, download.publication_id)
-        )
+        status_changed(store.db)
         if subtitles:
             store.processing.reconcile_accepted_item(download.publication_id)
         publication_links.notify_parents(store, download.publication_id)
@@ -436,7 +433,7 @@ class MediaFiles:
                 'UPDATE publications SET content = %s WHERE id = %s',
                 (json.dumps(stored_content(content), ensure_ascii=False), owner),
             )
-            store.subscriptions.history.saved(owner, False)
+            status_changed(store.db)
             if subtitles:
                 store.processing.reconcile_accepted_item(owner)
             publication_links.notify_parents(store, owner)

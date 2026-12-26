@@ -398,9 +398,7 @@ export class MenusOwner {
           fields: Object.keys(patch)
             .sort()
             .filter((key): key is keyof FeedPatch =>
-              ['title', 'folder_id', 'new_folder', 'importance', 'initial_days', 'public_ai', 'transport'].includes(
-                key,
-              ),
+              ['title', 'folder_id', 'new_folder', 'importance', 'public_ai', 'transport'].includes(key),
             ),
         },
         (headers) => settings.feedPatch({client: this.api.client, path: {identity: feed.id}, body: patch, headers}),

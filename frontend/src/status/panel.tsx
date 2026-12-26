@@ -180,9 +180,7 @@ export function createStatusPanel({
   const panel = byId('status-panel'),
     toggle = byId('status-toggle'),
     body = byId('status-body');
-  const dismissed = new Set<string>(),
-    deleted = new Set<string>(),
-    owners = new Map<string, string>();
+  const owners = new Map<string, string>();
   let snapshot = empty,
     online: boolean | null = null,
     stopped = false,
@@ -243,10 +241,7 @@ export function createStatusPanel({
   function render() {
     const shown = actions.merge(snapshot);
     const count = summaryState
-      ? new Set([
-          ...summaryState.problems.filter((p) => !dismissed.has(p.id)).map((p) => p.id),
-          ...actions.merge(empty).current.map((p) => p.id),
-        ]).size
+      ? new Set([...summaryState.problems.map((p) => p.id), ...actions.merge(empty).current.map((p) => p.id)]).size
       : shown.count;
     const all = shown.current,
       wanted = new Set(all.map((p) => p.id));
@@ -370,19 +365,6 @@ export function createStatusPanel({
   new ResizeObserver(() =>
     panel.style.setProperty('--reader-header-height', header.getBoundingClientRect().height + 'px'),
   ).observe(header);
-  /** A local change can remove every affected item before the server confirms it. */
-  function prune(current: ProblemSnapshot['current']): ProblemSnapshot['current'] {
-    return current.flatMap((p) => {
-      const affected = p.affected.filter((r) => r.kind !== 'material' || !deleted.has(r.material_id));
-      if (p.affected.length && !affected.length) return [];
-      const recovery = p.recovery.flatMap<RecoveryIntent>((r) => {
-        if (!('material_ids' in r)) return [r];
-        const material_ids = r.material_ids.filter((id) => !deleted.has(id));
-        return material_ids.length ? [{...r, material_ids}] : [];
-      });
-      return [{...p, affected, recovery}];
-    });
-  }
   render();
   return {
     reset() {
@@ -390,8 +372,6 @@ export function createStatusPanel({
       summaryState = undefined;
       detailError = '';
       observedAt = 0;
-      deleted.clear();
-      dismissed.clear();
       owners.clear();
       commandsAllowed = false;
       online = null;
@@ -399,8 +379,6 @@ export function createStatusPanel({
     },
     isOpen: () => !panel.hidden,
     summary(value: StatusSummary) {
-      // A new occurrence can reuse a resolved group's ID.
-      for (const id of dismissed) if (!value.problems.some((p) => p.id === id)) dismissed.delete(id);
       summaryState = value;
       observedAt = Date.now();
       online = true;
@@ -414,25 +392,10 @@ export function createStatusPanel({
     open,
     close: () => close(false),
     redraw: render,
-    forgetMaterials(ids: string[]) {
-      for (const p of snapshot.current)
-        if (
-          p.affected.length &&
-          p.affected.every((r) => r.kind === 'material' && (ids.includes(r.material_id) || deleted.has(r.material_id)))
-        )
-          dismissed.add(p.id);
-      actions.forgetMaterials(ids);
-      ids.forEach((id) => deleted.add(id));
-      const current = prune(snapshot.current);
-      snapshot = {...snapshot, current, count: current.length};
-      render();
-    },
     discardDraft: (path: string, field: string, _method?: string) => actions.discard(path, field, snapshot),
     update(value: ProblemSnapshot, state: RuntimeStatus) {
       detailError = '';
-      const current = prune(value.current);
-      for (const problem of current) dismissed.delete(problem.id);
-      snapshot = {...value, current, count: current.length};
+      snapshot = value;
       work = workText(state);
       if (work === 'Done') work = '';
       render();

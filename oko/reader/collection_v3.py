@@ -8,7 +8,6 @@ from oko.reader.http_schemas import SchemaRoute
 from fastapi import APIRouter, Depends, FastAPI
 from oko.reader.generated import models as wire
 from oko.application.reader import ReaderApplication
-from oko.execution import ActionError
 from oko.storage.collection_status import timestamp
 
 
@@ -18,13 +17,7 @@ def source(value: dict[str, Any]) -> dict[str, Any]:
         row['operation'] = dict(row['operation'], last_error=None)
     history = row['history']
     row['history'] = (
-        (
-            'Saved history needs attention'
-            if history.get('damaged')
-            else f'History · loaded {history.get("loaded", 0)} · viewed {history.get("viewed", 0)}'
-        )
-        if history
-        else None
+        f'History · loaded {history.get("loaded", 0)} · viewed {history.get("viewed", 0)}' if history else None
     )
     return row
 

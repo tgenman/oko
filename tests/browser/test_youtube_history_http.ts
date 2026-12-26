@@ -31,7 +31,7 @@ test(
       .poll(
         async () => {
           const value = await history();
-          return value.state === 'absent' || value.state === 'damaged' ? 0 : value.progress.loaded;
+          return value.state === 'absent' ? 0 : value.progress.loaded;
         },
         {timeout: 20000},
       )
@@ -73,11 +73,7 @@ test(
         async () => {
           const value = await history();
           return [
-            value.state === 'absent' || value.state === 'damaged'
-              ? null
-              : value.selection.mode === 'count'
-                ? value.selection.count
-                : null,
+            value.state === 'absent' ? null : value.selection.mode === 'count' ? value.selection.count : null,
             value.state,
           ];
         },
@@ -85,7 +81,7 @@ test(
       )
       .toEqual(['2', 'complete']);
     const finalHistory = await history();
-    expect(finalHistory.state !== 'absent' && finalHistory.state !== 'damaged' && finalHistory.progress.viewed).toBe(0);
+    expect(finalHistory.state !== 'absent' && finalHistory.progress.viewed).toBe(0);
     expect((await api('cards')).items.length).toBe(2);
     const shown = await page.request.get(origin + '/api/v3/cards?show_read=true', {
       headers: {Authorization: 'Bearer ' + token},

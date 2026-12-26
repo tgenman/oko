@@ -332,7 +332,7 @@ class CollectionStatus:
                     last_success_at=timestamp(result.get('success_at')),
                     last_success_seconds=result.get('duration'),
                     has_details=bool(operations or result.get('last_error')),
-                    history={'damaged': True} if feed.get('initial_history_invalid') else feed.get('initial_history'),
+                    history=feed.get('initial_history'),
                     operations=operations,
                     last_error=result.get('last_error'),
                 )

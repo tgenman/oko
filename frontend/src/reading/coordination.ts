@@ -380,8 +380,6 @@ export function createReadingCoordination({
         menus.workAllowed(state.work_allowed);
         opened.workAllowed(state.work_allowed);
         statusPanel.summary(state);
-        debug.forgetMaterials(state.viewed_ids || []);
-        statusPanel.forgetMaterials(state.viewed_ids || []);
         menus.sources(state.sources || []);
       }
       // Receipt reconciliation remains independent of the details panel.

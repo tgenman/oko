@@ -1243,7 +1243,6 @@ paths:
                 sources: []
                 diagnostic_count: 0
                 diagnostic_persistence_error: null
-                viewed_ids: []
                 enabled: true
                 collection:
                   state: idle
@@ -1457,7 +1456,6 @@ paths:
                   updated_at: '2026-10-15T10:00:00Z'
                 diagnostic_count: 0
                 diagnostic_persistence_error: null
-                viewed_ids: []
           headers:
             X-Oko-Instance:
               description: Process identity; an open browser must reload before further commands when this changes.
@@ -4525,6 +4523,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/CommandId'
               description: Tracked mutation identity when applicable.
+        '409':
+          description: The current storage identity differs from the supplied precondition.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageChangedError'
+              example:
+                code: storage_changed
+                message: Storage changed
+                details: null
+                diagnostic_id: null
+                command_id: null
         '403':
           description: Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
           content:
@@ -4676,7 +4686,6 @@ paths:
                 identity: example
                 original_urls: []
                 importance: normal
-                initial_days: 1
                 public_ai: null
                 history:
                   state: absent
@@ -6481,7 +6490,6 @@ paths:
                 identity: example
                 original_urls: []
                 importance: normal
-                initial_days: 1
                 public_ai: null
                 history:
                   state: absent
@@ -11580,10 +11588,6 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-        viewed_ids:
-          type: array
-          items:
-            $ref: '#/components/schemas/MaterialId'
         enabled:
           type: boolean
         collection:
@@ -11602,7 +11606,6 @@ components:
       - sources
       - diagnostic_count
       - diagnostic_persistence_error
-      - viewed_ids
       - enabled
       - collection
       - processing
@@ -11616,7 +11619,6 @@ components:
         sources: []
         diagnostic_count: 0
         diagnostic_persistence_error: null
-        viewed_ids: []
         enabled: true
         collection:
           state: idle
@@ -12154,7 +12156,6 @@ components:
       - new_folder
       - folder_id
       - importance
-      - initial_days
       - public_ai
       - read_history
       - auto_read
@@ -12199,18 +12200,6 @@ components:
       additionalProperties: false
       examples:
       - state: absent
-    HistoryDamaged:
-      type: object
-      properties:
-        state:
-          type: string
-          const: damaged
-      required:
-      - state
-      additionalProperties: false
-      description: Saved initial history cannot be read; its data are retained.
-      examples:
-      - state: damaged
     HistoryNotStarted:
       type: object
       properties:
@@ -12631,7 +12620,6 @@ components:
     HistoryState:
       oneOf:
       - $ref: '#/components/schemas/HistoryAbsent'
-      - $ref: '#/components/schemas/HistoryDamaged'
       - $ref: '#/components/schemas/HistoryNotStarted'
       - $ref: '#/components/schemas/HistoryDiscovering'
       - $ref: '#/components/schemas/HistoryFetching'
@@ -12643,7 +12631,6 @@ components:
         propertyName: state
         mapping:
           absent: '#/components/schemas/HistoryAbsent'
-          damaged: '#/components/schemas/HistoryDamaged'
           not_started: '#/components/schemas/HistoryNotStarted'
           discovering: '#/components/schemas/HistoryDiscovering'
           fetching: '#/components/schemas/HistoryFetching'
@@ -12751,10 +12738,6 @@ components:
             $ref: '#/components/schemas/SourceLocator'
         importance:
           $ref: '#/components/schemas/Importance'
-        initial_days:
-          type: integer
-          minimum: 1
-          maximum: 3650
         public_ai:
           anyOf:
           - type: boolean
@@ -12777,7 +12760,6 @@ components:
       - identity
       - original_urls
       - importance
-      - initial_days
       - public_ai
       - history
       - kind
@@ -12791,7 +12773,6 @@ components:
         identity: example
         original_urls: []
         importance: normal
-        initial_days: 1
         public_ai: null
         history:
           state: absent
@@ -12906,10 +12887,6 @@ components:
             $ref: '#/components/schemas/SourceLocator'
         importance:
           $ref: '#/components/schemas/Importance'
-        initial_days:
-          type: integer
-          minimum: 1
-          maximum: 3650
         public_ai:
           anyOf:
           - type: boolean
@@ -12939,7 +12916,6 @@ components:
       - identity
       - original_urls
       - importance
-      - initial_days
       - public_ai
       - history
       - kind
@@ -12953,7 +12929,6 @@ components:
         identity: example
         original_urls: []
         importance: normal
-        initial_days: 1
         public_ai: null
         history:
           state: absent
@@ -12978,10 +12953,6 @@ components:
             $ref: '#/components/schemas/SourceLocator'
         importance:
           $ref: '#/components/schemas/Importance'
-        initial_days:
-          type: integer
-          minimum: 1
-          maximum: 3650
         public_ai:
           anyOf:
           - type: boolean
@@ -13011,7 +12982,6 @@ components:
       - identity
       - original_urls
       - importance
-      - initial_days
       - public_ai
       - history
       - kind
@@ -13025,7 +12995,6 @@ components:
         identity: example
         original_urls: []
         importance: normal
-        initial_days: 1
         public_ai: null
         history:
           state: absent
@@ -13050,10 +13019,6 @@ components:
             $ref: '#/components/schemas/SourceLocator'
         importance:
           $ref: '#/components/schemas/Importance'
-        initial_days:
-          type: integer
-          minimum: 1
-          maximum: 3650
         public_ai:
           anyOf:
           - type: boolean
@@ -13083,7 +13048,6 @@ components:
       - identity
       - original_urls
       - importance
-      - initial_days
       - public_ai
       - history
       - kind
@@ -13097,7 +13061,6 @@ components:
         identity: example
         original_urls: []
         importance: normal
-        initial_days: 1
         public_ai: null
         history:
           state: absent
@@ -13124,10 +13087,6 @@ components:
             $ref: '#/components/schemas/SourceLocator'
         importance:
           $ref: '#/components/schemas/Importance'
-        initial_days:
-          type: integer
-          minimum: 1
-          maximum: 3650
         public_ai:
           anyOf:
           - type: boolean
@@ -13152,7 +13111,6 @@ components:
       - identity
       - original_urls
       - importance
-      - initial_days
       - public_ai
       - history
       - kind
@@ -13166,7 +13124,6 @@ components:
         identity: example
         original_urls: []
         importance: normal
-        initial_days: 1
         public_ai: null
         history:
           state: absent
@@ -13190,7 +13147,6 @@ components:
         identity: example
         original_urls: []
         importance: normal
-        initial_days: 1
         public_ai: null
         history:
           state: absent
@@ -13223,7 +13179,6 @@ components:
           identity: example
           original_urls: []
           importance: normal
-          initial_days: 1
           public_ai: null
           history:
             state: absent
@@ -13341,10 +13296,6 @@ components:
           $ref: '#/components/schemas/FolderId'
         importance:
           $ref: '#/components/schemas/Importance'
-        initial_days:
-          type: integer
-          minimum: 1
-          maximum: 3650
         public_ai:
           type: boolean
         transport:
@@ -13473,7 +13424,6 @@ components:
           identity: example
           original_urls: []
           importance: normal
-          initial_days: 1
           public_ai: null
           history:
             state: absent
@@ -14063,7 +14013,6 @@ components:
           identity: example
           original_urls: []
           importance: normal
-          initial_days: 1
           public_ai: null
           history:
             state: absent
@@ -15101,7 +15050,6 @@ components:
     ProblemCode:
       type: string
       enum:
-      - history_invalid
       - processor_not_configured
       - processor_configuration_invalid
       - public_ai_not_allowed
@@ -17813,10 +17761,6 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-        viewed_ids:
-          type: array
-          items:
-            $ref: '#/components/schemas/MaterialId'
       required:
       - api_version
       - runtime_state
@@ -17831,7 +17775,6 @@ components:
       - problems
       - diagnostic_count
       - diagnostic_persistence_error
-      - viewed_ids
       additionalProperties: false
       examples:
       - api_version: 3.0.0
@@ -17859,7 +17802,6 @@ components:
           updated_at: '2026-10-15T10:00:00Z'
         diagnostic_count: 0
         diagnostic_persistence_error: null
-        viewed_ids: []
     AuthorizationErrors:
       oneOf:
       - $ref: '#/components/schemas/SessionRequiredError'

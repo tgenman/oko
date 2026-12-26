@@ -12,7 +12,6 @@ from oko.domain.initial_history import (
     History as History,
     HistoryError as HistoryError,
     InitialHistoryStatus as InitialHistoryStatus,
-    DamagedHistoryStatus as DamagedHistoryStatus,
 )
 from oko.reader.wire import WireModel
 
@@ -208,19 +207,15 @@ class ProblemSnapshot(WireModel):
 class Status(WireModel):
     model_config = ConfigDict(extra='forbid')
     error: StrictStr | None | MISSING = Field(default=MISSING, title='Error')
-    initial_histories: list[InitialHistoryStatus | DamagedHistoryStatus] | MISSING = Field(
-        default=MISSING, title='Initial Histories'
-    )
+    initial_histories: list[InitialHistoryStatus] | MISSING = Field(default=MISSING, title='Initial Histories')
     problems: ProblemSnapshot
     ready_sources: StrictInt = Field(..., title='Ready Sources')
     sources: list[SourceStatus] = Field(..., title='Sources')
     total_sources: StrictInt = Field(..., title='Total Sources')
-    viewed_ids: list[StrictStr] | MISSING = Field(default=MISSING, title='Viewed Ids')
     youtube: YouTube | None | MISSING = MISSING
 
 
 class SubscriptionFeed(WireModel):
-    initial_history_invalid: StrictBool | MISSING = MISSING
     avatar_url: StrictStr | MISSING = MISSING
     model_config = ConfigDict(extra='forbid')
     connection: StrictStr | MISSING = Field(default=MISSING, title='Connection')
@@ -228,7 +223,6 @@ class SubscriptionFeed(WireModel):
     id: StrictStr = Field(..., title='Id')
     identity: StrictStr | MISSING = Field(default=MISSING, title='Identity')
     importance: Literal['normal', 'elevated', 'high'] | MISSING = Field(default=MISSING, title='Importance')
-    initial_days: StrictInt | MISSING = Field(default=MISSING, title='Initial Days')
     initial_history: History | None | MISSING = MISSING
     kind: Literal['rss', 'telegram', 'youtube', 'unresolved'] = Field(..., title='Kind')
     original_urls: list[StrictStr] | MISSING = Field(default=MISSING, title='Original Urls')
@@ -247,7 +241,6 @@ class EffectiveSettings(WireModel):
 
 
 class Feed(WireModel):
-    initial_history_invalid: StrictBool | MISSING = MISSING
     has_unviewed: StrictBool
     avatar_url: StrictStr | MISSING = MISSING
     model_config = ConfigDict(extra='forbid')
@@ -257,7 +250,6 @@ class Feed(WireModel):
     id: StrictStr = Field(..., title='Id')
     identity: StrictStr | MISSING = Field(default=MISSING, title='Identity')
     importance: Literal['normal', 'elevated', 'high'] | MISSING = Field(default=MISSING, title='Importance')
-    initial_days: StrictInt | MISSING = Field(default=MISSING, title='Initial Days')
     initial_history: History | None | MISSING = MISSING
     kind: Literal['rss', 'telegram', 'youtube', 'unresolved'] = Field(..., title='Kind')
     original_urls: list[StrictStr] | MISSING = Field(default=MISSING, title='Original Urls')

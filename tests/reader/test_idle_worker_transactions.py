@@ -16,7 +16,6 @@ def test_idle_collection_and_processing_do_not_open_write_transactions(tmp_path)
         collection = collection_worker(tmp_path, store, StructuredSource(SyntheticSource()))
         collection._started = True
         collection._source_revision = collection.service.source_revision()
-        collection._history_revision = collection.service.history_revision()
         collection._collection_interval = 10**9
         collection._last_collection = collection._clock()
         collection._last_media_cleanup = collection._clock()

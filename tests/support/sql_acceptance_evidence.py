@@ -45,6 +45,7 @@ def archive_evidence():
                 "INSERT INTO jobs ( kind , item , status ) VALUES ( 'fetch' , %s , 'done' )",
                 [(f'archive-{n}',) for n in range(20000)],
             )
+            s.db.execute("INSERT INTO initial_history(feed,requested) VALUES ('fixture',20000)")
             s.db.executemany(
                 "INSERT INTO history_members ( feed , item ) VALUES ( 'fixture' , %s )",
                 [(f'archive-{n}',) for n in range(20000)],

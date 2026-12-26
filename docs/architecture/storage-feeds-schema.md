@@ -338,7 +338,6 @@ CREATE INDEX jobs_discovery_schedule
 | `telegram_avatars` | avatar_image/mime/digest | Проверить размер, MIME и digest; не читать bytes при каждом списочном запросе |
 | `telegram_peer`, `telegram_username`, `telegram_account` и JSON-дубли binding | Внешняя идентичность, claims, binding/profile | Переносить только подтверждённую личность, сохранить конфликты и alias evidence |
 | `read_history`, `auto_read` | Telegram binding | Сохранить значения и nullable-смысл; не менять фактическую границу прочитанного |
-| `initial_days` | Проверенный переход на initial_history | Не терять активное старое окно, если оно ещё имеет смысл; непереносимое состояние блокирует переключение |
 | `filter_config`, `summary_config` и settings | Одни overrides в settings | Сверить фактические effective settings рабочего пути; не предпочитать механически JSON-дубль |
 | `settings(scope, owner, field, value TEXT)` | folder_id/feed_id/field/value JSONB | Проверить существование владельца, область, тип; прежний null-reset становится отсутствием строки |
 

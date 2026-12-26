@@ -12,7 +12,6 @@ const stopReasons: Record<HistoryStopReason, string> = {
 };
 export function historyProgress(history: HistoryState | null | undefined) {
   if (!history || history.state === 'absent') return '';
-  if (history.state === 'damaged') return 'Saved history needs attention';
   const {selection, progress: counts} = history;
   const progress = `${counts.stop_reason ? `Found ${counts.available} of ${selection.count} · ` : ''}Loaded ${counts.loaded} of ${selection.count}`;
   const state =

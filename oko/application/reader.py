@@ -215,7 +215,6 @@ class ReaderApplication:
         elif self._store:
             current = self._store.problems.current(now)
         state['problems'] = dict(current=current, updated_at=now)
-        state['viewed_ids'] = []
         source_states = self._store.source_statuses() if self._store else []
         names = {f['id']: f['title'] for f in self._store.subscriptions.feeds()} if self._store else {}
         source_states = [
@@ -226,11 +225,9 @@ class ReaderApplication:
         return dict(
             **state,
             initial_histories=[
-                dict(feed_id=f['id'], state='damaged')
-                if f.get('initial_history_invalid')
-                else dict(feed_id=f['id'], **f['initial_history'])
+                dict(feed_id=f['id'], **f['initial_history'])
                 for f in self._store.subscriptions.feeds_with_history()
-                if f['initial_history'] or f.get('initial_history_invalid')
+                if f['initial_history']
             ]
             if self._store
             else [],
