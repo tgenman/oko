@@ -181,8 +181,16 @@ def test_permission_change_invalidates_late_output_and_keeps_one_ai_request(tmp_
             assert late is None
             result = wait_for(client, lambda: summary(client.get('/api/v3/publication/' + item).json()))
             assert result
-            requests = [json.loads(r.content) for r in held.requests if r.url.path == '/v1/chat/completions']
-            assert any('Новый промпт' in r['messages'][0]['content'] for r in requests)
+            # The started attempt keeps its own prompt, and it may belong to this
+            # very item. The new prompt reaches the publications processed next.
+            assert wait_for(
+                client,
+                lambda: any(
+                    'Новый промпт' in json.loads(r.content)['messages'][0]['content']
+                    for r in held.requests
+                    if r.url.path == '/v1/chat/completions'
+                ),
+            )
 
         finally:
             held.release.set()
