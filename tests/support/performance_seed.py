@@ -40,7 +40,7 @@ def saved_library(root: Path, per_feed: int) -> dict[str, object]:
                     ),
                 )['id']
             )
-            subscription_action(store, 'patch_feed', feeds[-1], FeedPatch(public_ai=True))
+            storage_action(store.effects, 'patch_feed', feeds[-1], FeedPatch(public_ai=True))
         subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=False, prompt_filters=''))
         with transaction(store.db):
             store.collection_jobs.enqueue_discovery(feeds[0])
