@@ -151,7 +151,7 @@ def clone_database(source: Path, destination: Path) -> None:
         target_row = target.execute('SELECT current_schema()').fetchone()
         assert target_row is not None
         target_schema = target_row[0]
-        tables = dict(
+        tables: dict[str, list[str]] = dict(
             target.execute("""SELECT table_name,array_agg(column_name::text ORDER BY ordinal_position)
             FROM information_schema.columns WHERE table_schema=current_schema()
                 AND table_name<>'oko_schema_migrations' AND is_generated='NEVER' GROUP BY table_name""").fetchall()
