@@ -176,9 +176,7 @@ async def discover_telegram(
             )
         if 'adapter_cursor' not in state:
             metadata = await adapter.resolve_feed(feed.url)
-            state = dict(
-                adapter_cursor=metadata.latest_cursor, locating=selection.get('mode') == 'count', since=0, run=run
-            )
+            state = dict(adapter_cursor=metadata.latest_cursor, locating=bool(selection.get('count')), since=0, run=run)
             complete = not metadata.latest_cursor
             publications: tuple[PublicationContent, ...] = ()
         elif previous and selection.get('paused') and not previous.selection.scan_complete:

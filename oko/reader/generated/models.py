@@ -316,7 +316,6 @@ class FeedField(
             "new_folder",
             "folder_id",
             "importance",
-            "initial_days",
             "public_ai",
             "read_history",
             "auto_read",
@@ -330,7 +329,6 @@ class FeedField(
         "new_folder",
         "folder_id",
         "importance",
-        "initial_days",
         "public_ai",
         "read_history",
         "auto_read",
@@ -423,11 +421,6 @@ class FolderSettingsTarget(WireModel):
 class HistoryAbsent(WireModel):
     model_config = ConfigDict(extra="forbid")
     state: Literal["absent"]
-
-
-class HistoryDamaged(WireModel):
-    model_config = ConfigDict(extra="forbid")
-    state: Literal["damaged"]
 
 
 class HistoryStopReason(
@@ -601,7 +594,6 @@ class PowerRequest(WireModel):
 class ProblemCode(
     RootModel[
         Literal[
-            "history_invalid",
             "processor_not_configured",
             "processor_configuration_invalid",
             "public_ai_not_allowed",
@@ -627,7 +619,6 @@ class ProblemCode(
 ):
     model_config = ConfigDict(allow_inf_nan=False)
     root: Literal[
-        "history_invalid",
         "processor_not_configured",
         "processor_configuration_invalid",
         "public_ai_not_allowed",
@@ -1614,7 +1605,6 @@ class FeedPatchRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
     folder_id: FolderId | MISSING = MISSING
     importance: Importance | MISSING = MISSING
-    initial_days: StrictInt | MISSING = Field(default=MISSING, ge=1, le=3650)
     new_folder: StrictStr | MISSING = Field(
         default=MISSING,
         description="Trimmed before saving; case-sensitive uniqueness.",
@@ -2077,7 +2067,6 @@ class StatusSummary(WireModel):
     processing: StatusProgress
     runtime_state: Literal["running", "disabled", "stopping", "stopped", "unavailable"]
     sources: list[SourceState]
-    viewed_ids: list[MaterialId]
     work_allowed: StrictBool
 
 
@@ -2531,7 +2520,6 @@ class HistoryPaused(WireModel):
 class HistoryState(
     RootModel[
         HistoryAbsent
-        | HistoryDamaged
         | HistoryNotStarted
         | HistoryDiscovering
         | HistoryFetching
@@ -2544,7 +2532,6 @@ class HistoryState(
     model_config = ConfigDict(allow_inf_nan=False)
     root: (
         HistoryAbsent
-        | HistoryDamaged
         | HistoryNotStarted
         | HistoryDiscovering
         | HistoryFetching
@@ -2630,7 +2617,6 @@ class RssSubscriptionFeed(WireModel):
     id: FeedId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
-    initial_days: StrictInt = Field(..., ge=1, le=3650)
     kind: Literal["rss"]
     original_urls: list[SourceLocator]
     public_ai: StrictBool | None
@@ -2706,7 +2692,6 @@ class TelegramUnconfiguredSubscriptionFeed(WireModel):
     id: FeedId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
-    initial_days: StrictInt = Field(..., ge=1, le=3650)
     kind: Literal["telegram"]
     original_urls: list[SourceLocator]
     public_ai: StrictBool | None
@@ -2723,7 +2708,6 @@ class TelegramWebSubscriptionFeed(WireModel):
     id: FeedId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
-    initial_days: StrictInt = Field(..., ge=1, le=3650)
     kind: Literal["telegram"]
     original_urls: list[SourceLocator]
     public_ai: StrictBool | None
@@ -2741,7 +2725,6 @@ class UnresolvedSubscriptionFeed(WireModel):
     id: FeedId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
-    initial_days: StrictInt = Field(..., ge=1, le=3650)
     kind: Literal["unresolved"]
     original_urls: list[SourceLocator]
     public_ai: StrictBool | None
@@ -2767,7 +2750,6 @@ class YoutubeSubscriptionFeed(WireModel):
     id: FeedId
     identity: StrictStr = Field(..., min_length=1)
     importance: Importance
-    initial_days: StrictInt = Field(..., ge=1, le=3650)
     kind: Literal["youtube"]
     original_urls: list[SourceLocator]
     public_ai: StrictBool | None
@@ -2967,7 +2949,6 @@ class SubscriptionFeed(
                 "id": "example",
                 "identity": "example",
                 "importance": "normal",
-                "initial_days": 1,
                 "kind": "rss",
                 "original_urls": [],
                 "public_ai": None,
@@ -3144,7 +3125,6 @@ class RuntimeStatus(WireModel):
     runtime_state: Literal["running", "disabled", "stopping", "stopped", "unavailable"]
     sources: list[SourceState]
     total_sources: StrictInt = Field(..., ge=0, le=9007199254740991)
-    viewed_ids: list[MaterialId]
     work: list[WorkEntry]
     work_allowed: StrictBool
     youtube: YouTubeState

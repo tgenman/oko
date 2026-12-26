@@ -45,8 +45,9 @@ def test_v3_exact_history_and_absence_are_distinct():
 def test_settings_reset_is_not_feed_patch_null():
     for payload in [{}, {'theses': False}, {'theses': None}]:
         assert accepts('SettingsPatch', payload)
-    for key in ['folder_id', 'importance', 'initial_days', 'public_ai']:
+    for key in ['folder_id', 'importance', 'public_ai']:
         assert not accepts('FeedPatchRequest', {key: None})
+    assert not accepts('FeedPatchRequest', {'initial_days': 7})
     assert not accepts('SettingsPatch', {'theses': 'false'})
     assert not accepts('SettingsPatch', {'events': True})
 

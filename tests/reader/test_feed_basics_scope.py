@@ -51,11 +51,9 @@ def test_navigation_omits_history_reads_and_other_views_keep_history(tmp_path):
         assert feeds[0] not in [item['id'] for item in client.get('/api/v3/subscriptions').json()['feeds']]
 
 
-def test_refresh_skips_damaged_history_but_continues_other_work(tmp_path):
-    from unittest.mock import patch
+def test_refresh_resumes_paused_history_and_continues_other_work(tmp_path):
     from oko.services.feed_refresh import FeedRefresh
     from oko.storage.transaction import transaction
-    from oko.subscriptions.history import InvalidHistoryError
 
     feeds, _ = library(tmp_path, [1, 1])
     app = traced_app(tmp_path)
@@ -83,49 +81,16 @@ def test_refresh_skips_damaged_history_but_continues_other_work(tmp_path):
                 def retry_feed_processing(self, feed):
                     calls.append(('processing', feed))
 
-            history = store.subscriptions.history
-            original = history.status
-
-            def status(feed):
-                if feed == feeds[0]:
-                    raise InvalidHistoryError('synthetic damaged history')
-                return original(feed)
-
-            with transaction(store.db), patch.object(history, 'status', side_effect=status):
+            with transaction(store.db):
+                store.subscriptions.history.pause(feeds[0], True)
                 for feed in feeds:
                     FeedRefresh(Media(), store.subscriptions, Jobs()).refresh(feed)
+            assert not store.subscriptions.history.status(feeds[0])['paused']
             return calls
 
         calls = client.portal.call(refresh)
-        assert ('discovery', feeds[0]) not in calls
-        assert ('discovery', feeds[1]) in calls
         for feed in feeds:
+            assert ('discovery', feed) in calls
             assert ('media', feed + '-publication', False) in calls
             assert ('fetch', feed) in calls
             assert ('processing', feed) in calls
-
-
-def test_full_feed_marks_invalid_history_without_mutating_basic_feed(tmp_path):
-    from unittest.mock import patch
-    from oko.storage.reading import reading_snapshot
-    from oko.subscriptions.history import InvalidHistory
-
-    feeds, _ = library(tmp_path, [1])
-    app = traced_app(tmp_path)
-    with TestClient(app, headers=HEADERS) as client:
-        wait_for_recovery(app)
-
-        def read():
-            subscriptions = app.state.host.require_store().subscriptions
-            with (
-                reading_snapshot(),
-                patch.object(subscriptions.history, 'statuses', return_value={feeds[0]: InvalidHistory(feeds[0])}),
-            ):
-                basic = subscriptions.feeds(feeds[0])[0]
-                full = subscriptions.feeds_with_history(feeds[0])[0]
-                return basic, full
-
-        basic, full = client.portal.call(read)
-        assert 'initial_history' not in basic
-        assert full['initial_history'] is None
-        assert full['initial_history_invalid'] is True

@@ -257,7 +257,6 @@ async function reader() {
             },
             diagnostic_count: v.debug_count || 0,
             diagnostic_persistence_error: v.debug_persistence_error || null,
-            viewed_ids: v.viewed_ids || [],
           };
         }
         if (url === '/api/v3/youtube' && body && typeof body === 'object' && !('admission' in body))

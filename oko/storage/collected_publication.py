@@ -1,7 +1,6 @@
 """Persist one collected publication in the caller's transaction."""
 
 from collections.abc import Callable
-from pathlib import Path
 
 from oko.collection.adapters import PublicationContent
 from oko.collection.contracts import SourceError
@@ -10,7 +9,6 @@ from oko.storage.collection_diagnostics import CollectionDiagnostics
 from oko.storage.collection_effects import CollectionEffectCapture
 from oko.storage.database import Connection, expect_row
 from oko.storage import memberships as membership_graph
-from oko.storage.reader_status import changed as status_changed
 from oko.storage.media import MediaFiles
 from oko.storage.publications import Publications
 
@@ -20,15 +18,13 @@ class CollectedPublicationRepository:
         self,
         *,
         db: Connection,
-        root: Path,
         publications: Publications,
         media: MediaFiles,
         capture: CollectionEffectCapture,
-        collection_history: Callable[[str, bool, bool], None],
         fault: Callable[[str], None],
     ) -> None:
-        self._db, self._root, self._publications, self._media = db, root, publications, media
-        self._capture, self._collection_history, self._fault = capture, collection_history, fault
+        self._db, self._publications, self._media = db, publications, media
+        self._capture, self._fault = capture, fault
 
     def _unviewed(self, item: str) -> bool:
         return self._db.execute('SELECT 1 FROM publications WHERE id=%s', (item,)).fetchone() is not None
@@ -75,7 +71,6 @@ class CollectedPublicationRepository:
             return None, self._capture.finish(effects, operation='fetch', target=item)
         self._publications.identify(item, value.metadata.reference, effects=effects)
         previous = expect_row(self._db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone())
-        first = 'blocks' not in previous['content']
         old_text = [
             block.get('text', '')
             for block in previous['content'].get('blocks', [])
@@ -92,11 +87,7 @@ class CollectedPublicationRepository:
         if error or value.needs_fetch:
             self._db.execute("UPDATE publications SET status='pending_collection' WHERE id=%s", (item,))
         self._fault('collection_after_publication_write')
-        if first:
-            status_changed(self._db)
         effects.parent_notifications[item] = item in effects.title_only_changes
-        external = any(block.get('type') == 'external_media' for block in value.content.get('blocks', []))
-        self._collection_history(item, not value.needs_fetch and not value.media and not external, bool(error))
         effects.processing_items.add(item)
         effects.sync_processing = True
         effects.refresh_status.add(item)

@@ -45,10 +45,6 @@ class VersionQueries:
         return self._subscriptions().source_revision()
 
     @repository_access
-    def history_versions(self) -> list[Any]:
-        return self._versions().history_versions()
-
-    @repository_access
     def time_boundaries(self) -> tuple[Any, ...]:
         return self._versions().time_boundaries()
 

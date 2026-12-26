@@ -2,8 +2,6 @@
 
 from tests.support.subscription_action import subscription_action
 from tests.support.presence import presence
-import json
-from datetime import date, timedelta
 from pathlib import Path
 
 
@@ -58,7 +56,6 @@ def configured_sources(root: Path, rows, *, history=True):
         if not history:
             with store.db:
                 store.db.execute('DELETE FROM initial_history')
-                store.db.execute('UPDATE feeds SET initial_history_expected=false,initial_history_run=NULL')
         from oko.storage.transaction import transaction
 
         with transaction(store.db):

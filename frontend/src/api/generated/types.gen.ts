@@ -999,7 +999,7 @@ export type FeedCollectionTarget = {
 
 export type FeedConnectionUrl = string;
 
-export type FeedField = 'title' | 'new_folder' | 'folder_id' | 'importance' | 'initial_days' | 'public_ai' | 'read_history' | 'auto_read' | 'transport';
+export type FeedField = 'title' | 'new_folder' | 'folder_id' | 'importance' | 'public_ai' | 'read_history' | 'auto_read' | 'transport';
 
 export type FeedHistoryState = {
     feed_id: FeedId;
@@ -1014,7 +1014,6 @@ export type FeedId = string;
 export type FeedPatchRequest = {
     folder_id?: FolderId;
     importance?: Importance;
-    initial_days?: number;
     /**
      * Trimmed before saving; case-sensitive uniqueness.
      */
@@ -1161,13 +1160,6 @@ export type HistoryCountSelection = {
     mode: 'count';
 };
 
-/**
- * Saved initial history cannot be read; its data are retained.
- */
-export type HistoryDamaged = {
-    state: 'damaged';
-};
-
 export type HistoryDiscovering = {
     progress: HistoryProgress;
     run: string;
@@ -1244,8 +1236,6 @@ export type HistoryStart409Errors = ({
 export type HistoryState = ({
     state: 'absent';
 } & HistoryAbsent) | ({
-    state: 'damaged';
-} & HistoryDamaged) | ({
     state: 'not_started';
 } & HistoryNotStarted) | ({
     state: 'discovering';
@@ -1447,7 +1437,7 @@ export type PowerRequest = {
 
 export type Problem = CurrentProblem | RetryingProblem;
 
-export type ProblemCode = 'history_invalid' | 'processor_not_configured' | 'processor_configuration_invalid' | 'public_ai_not_allowed' | 'source_reconnect_required' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'command_failed' | 'command_outcome_unknown' | 'material_save_failed' | 'material_read_failed' | 'profile_not_configured' | 'profile_unavailable' | 'account_identity_mismatch' | 'source_identity_conflict' | 'duplicate_source' | 'profile_in_use' | 'profile_account_conflict';
+export type ProblemCode = 'processor_not_configured' | 'processor_configuration_invalid' | 'public_ai_not_allowed' | 'source_reconnect_required' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'command_failed' | 'command_outcome_unknown' | 'material_save_failed' | 'material_read_failed' | 'profile_not_configured' | 'profile_unavailable' | 'account_identity_mismatch' | 'source_identity_conflict' | 'duplicate_source' | 'profile_in_use' | 'profile_account_conflict';
 
 export type ProblemId = string;
 
@@ -1840,7 +1830,6 @@ export type RssSubscriptionFeed = {
     id: FeedId;
     identity: string;
     importance: Importance;
-    initial_days: number;
     kind: 'rss';
     original_urls: Array<SourceLocator>;
     public_ai: boolean | null;
@@ -1871,7 +1860,6 @@ export type RuntimeStatus = {
     runtime_state: 'running' | 'disabled' | 'stopping' | 'stopped' | 'unavailable';
     sources: Array<SourceState>;
     total_sources: number;
-    viewed_ids: Array<MaterialId>;
     work: Array<WorkEntry>;
     work_allowed: boolean;
     youtube: YouTubeState;
@@ -2037,7 +2025,6 @@ export type StatusSummary = {
     processing: StatusProgress;
     runtime_state: 'running' | 'disabled' | 'stopping' | 'stopped' | 'unavailable';
     sources: Array<SourceState>;
-    viewed_ids: Array<MaterialId>;
     work_allowed: boolean;
 };
 
@@ -2146,7 +2133,6 @@ export type TelegramUnconfiguredSubscriptionFeed = {
     id: FeedId;
     identity: string;
     importance: Importance;
-    initial_days: number;
     kind: 'telegram';
     original_urls: Array<SourceLocator>;
     public_ai: boolean | null;
@@ -2186,7 +2172,6 @@ export type TelegramWebSubscriptionFeed = {
     id: FeedId;
     identity: string;
     importance: Importance;
-    initial_days: number;
     kind: 'telegram';
     original_urls: Array<SourceLocator>;
     public_ai: boolean | null;
@@ -2208,7 +2193,6 @@ export type UnresolvedSubscriptionFeed = {
     id: FeedId;
     identity: string;
     importance: Importance;
-    initial_days: number;
     kind: 'unresolved';
     original_urls: Array<SourceLocator>;
     public_ai: boolean | null;
@@ -2306,7 +2290,6 @@ export type YoutubeSubscriptionFeed = {
     id: FeedId;
     identity: string;
     importance: Importance;
-    initial_days: number;
     kind: 'youtube';
     original_urls: Array<SourceLocator>;
     public_ai: boolean | null;
@@ -4929,6 +4912,10 @@ export type SubscriptionListErrors = {
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */
     403: AuthorizationErrors;
+    /**
+     * The current storage identity differs from the supplied precondition.
+     */
+    409: StorageChangedError;
     /**
      * Operation-specific typed error. No raw submitted values, secret context or stack traces are returned.
      */

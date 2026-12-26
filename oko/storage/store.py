@@ -116,18 +116,15 @@ class Store:
                 subscriptions=self.subscriptions,
                 versions=self.read_versions,
                 effects=effects,
-                root=self.root,
                 unviewed=self.unviewed_set,
                 clock=self.wall_clock,
                 fault=self.fault,
             )
             self.collected_publication = CollectedPublicationRepository(
                 db=self.db,
-                root=self.root,
                 publications=self.publications,
                 media=self.media,
                 capture=effects,
-                collection_history=self.collection_history,
                 fault=self.fault,
             )
             self.processing.background = defer_recovery
@@ -267,10 +264,6 @@ class Store:
             )[0]
         )
 
-    def collection_history(self, item: str, full: bool, error: bool) -> None:
-        if not error or not self.subscriptions.history.member(item):
-            self.subscriptions.history.saved(item, full)
-
     def folder_contents(self, folder: str) -> FolderContents:
         return self.reading.folder_contents(folder)
 
@@ -291,7 +284,6 @@ class Store:
         changed = [row['id'] for row in rows if not row['viewed']]
         if changed:
             self.db.execute('UPDATE publications SET viewed=true WHERE id=ANY(%s)', (changed,))
-            self.subscriptions.history.viewed_many(changed)
             for feed in {row['feed_id'] for row in rows if not row['viewed'] and row['feed_id'] is not None}:
                 self.subscriptions.details.record(feed, 'marked_read')
             self.read_versions.memberships_changed(changed)

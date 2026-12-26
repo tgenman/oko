@@ -1,4 +1,4 @@
-"""Validated saved initial-history facts shared by collection and reader."""
+"""Initial-history progress projected from persisted source facts."""
 
 from __future__ import annotations
 from typing import Literal
@@ -24,14 +24,12 @@ class History(BaseModel):
     frozen: StrictBool = Field(..., title='Frozen')
     incomplete: StrictInt = Field(..., ge=0, le=9007199254740991, title='Incomplete')
     loaded: StrictInt = Field(..., ge=0, le=9007199254740991, title='Loaded')
-    mode: Literal['count'] = Field(..., title='Mode')
     paused: StrictBool = Field(..., title='Paused')
     requests: StrictInt | MISSING = Field(default=MISSING, ge=0, le=9007199254740991, title='Requests')
     resume: StrictInt | MISSING = Field(default=MISSING, title='Resume')
     retrying: StrictInt = Field(..., ge=0, le=9007199254740991, title='Retrying')
     run: StrictStr | MISSING = Field(default=MISSING, title='Run')
     scan_complete: StrictBool = Field(..., title='Scan Complete')
-    since: StrictFloat | None = Field(..., title='Since')
     stop_reason: StrictStr | None | MISSING = MISSING
     state: Literal['pending', 'loading', 'done', 'selecting', 'paused', 'waiting', 'cancelled'] = Field(
         ..., title='State'
@@ -44,9 +42,3 @@ class History(BaseModel):
 
 class InitialHistoryStatus(History):
     feed_id: StrictStr = Field(..., title='Feed Id')
-
-
-class DamagedHistoryStatus(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    feed_id: StrictStr = Field(..., title='Feed Id')
-    state: Literal['damaged'] = 'damaged'

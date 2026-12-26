@@ -280,3 +280,142 @@ def test_problem_start_survives_the_removal_of_saved_problems(connections):
         assert db.execute("SELECT to_regclass('reader_problems')").fetchone() == (None,)
         assert dict(db.execute('SELECT key,value FROM state').fetchall()) == original
         assert db.execute('SELECT result FROM reader_action_results').fetchone() == ('unknown',)
+
+
+def test_typed_history_preserves_populated_release_and_rejects_invalid_writes(connections):
+    from psycopg.rows import dict_row
+    from oko.storage.postgres_schema import MIGRATIONS
+    from oko.subscriptions.history import History
+
+    with connections() as db:
+        migrate(db, MIGRATIONS[:-1])
+        db.execute("""INSERT INTO feeds(id,initial_history_expected,initial_history_run)
+            SELECT 'feed-'||n,true,'run-'||n FROM generate_series(1,189) n""")
+        db.execute("""INSERT INTO initial_history(feed,selection,frozen,paused,scan_complete)
+            SELECT id,jsonb_build_object('mode','count','count',5,'date',NULL,'timezone','UTC','since',NULL,
+                'run',initial_history_run,'resume',17,'restore_unread',id='feed-1','warnings','[]'::jsonb,
+                'discovery_error',NULL,'discovery_retry_at',NULL,'waiting',false)::text,1,0,1 FROM feeds""")
+        # Match the release inventory. Physical cleanup removed 806 loaded,
+        # 72 incomplete and all 22 viewed publications of completed scans.
+        db.execute("""INSERT INTO history_members(feed,item,outcome)
+            SELECT 'feed-'||(1+n%189),'post-'||n,CASE WHEN n<=1415 THEN 'loaded'
+                WHEN n<=1530 THEN 'incomplete' ELSE 'viewed' END FROM generate_series(1,1552) n""")
+        db.execute("""INSERT INTO publications(id,platform,external_id,feed_id,content)
+            SELECT 'post-'||n,'rss',n::text,'feed-'||(1+n%189),'{"blocks":[]}'::jsonb
+            FROM generate_series(1,1530) n WHERE n<=609 OR n BETWEEN 1416 AND 1458""")
+        db.execute("""INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status)
+            SELECT 'media-'||id,id,id,id,id,'pending_download' FROM publications
+            WHERE external_id::int BETWEEN 1416 AND 1458""")
+        db.execute("""UPDATE initial_history SET selection=(selection::jsonb ||
+            '{"warnings":["shortfall"],"discovery_error":"retry","discovery_retry_at":1234.5,
+              "requests":4,"stop_reason":"archive_end","waiting":true}'::jsonb)::text WHERE feed='feed-1'""")
+        db.execute("""INSERT INTO history_deferred_events(feed,item,transitions)
+            VALUES ('feed-1','post-189','{}')""")
+        with pytest.raises(psycopg.errors.RaiseException, match='deferred'):
+            migrate(db, MIGRATIONS)
+        assert db.execute('SELECT count(*) FROM history_deferred_events').fetchone() == (1,)
+        db.execute('DELETE FROM history_deferred_events')
+        db.execute("UPDATE history_members SET outcome='unsupported' WHERE item='post-1'")
+        with pytest.raises(psycopg.errors.RaiseException, match='outcome'):
+            migrate(db, MIGRATIONS)
+        db.execute("UPDATE history_members SET outcome='loaded' WHERE item='post-1'")
+        saved = db.execute("SELECT selection FROM initial_history WHERE feed='feed-2'").fetchone()[0]
+        for bad in (
+            {'mode': 'date'},
+            {'mode': None},
+            {'date': '2026-12-25'},
+            {'since': 12.5},
+            {'timezone': 'Europe/Berlin'},
+            {'unknown': 1},
+            {'count': True},
+            {'run': 'other'},
+            {'warnings': [{}]},
+        ):
+            db.execute(
+                "UPDATE initial_history SET selection=(%s::jsonb || %s::jsonb)::text WHERE feed='feed-2'",
+                (saved, json.dumps(bad)),
+            )
+            with pytest.raises(psycopg.Error, match='134|warnings'):
+                migrate(db, MIGRATIONS)
+        db.execute("UPDATE initial_history SET selection=%s WHERE feed='feed-2'", (saved,))
+        migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS)
+        assert db.execute("""SELECT count(*) FROM initial_history WHERE requested=5 AND resume=17
+            AND frozen=1 AND paused=0 AND scan_complete=1""").fetchone() == (189,)
+        assert db.execute("""SELECT run,restore_unread,warnings,discovery_error,discovery_retry_at,requests,stop_reason,waiting
+            FROM initial_history WHERE feed='feed-1'""").fetchone() == (
+            'run-1',
+            True,
+            ['shortfall'],
+            'retry',
+            1234.5,
+            4,
+            'archive_end',
+            True,
+        )
+        assert db.execute('SELECT count(*) FROM history_members').fetchone() == (652,)
+        assert db.execute('SELECT count(*) FROM publications').fetchone() == (652,)
+        assert db.execute("""SELECT count(*) FROM history_members m JOIN publications p ON p.id=m.item
+            WHERE m.feed=p.feed_id""").fetchone() == (652,)
+        assert db.execute("""SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema()
+            AND ((table_name='initial_history' AND column_name IN ('mode','since','boundary_date','timezone'))
+            OR (table_name='history_members' AND column_name NOT IN ('feed','item')))""").fetchone() == (0,)
+        # Read progress through the release repository in the same isolated schema.
+        with db.cursor(row_factory=dict_row) as cursor:
+            histories = History(cursor).statuses(['feed-' + str(n) for n in range(1, 190)])
+        assert len(histories) == 189
+        assert all(history['state'] == 'done' for history in histories.values())
+        assert sum(history['loaded'] for history in histories.values()) == 652
+        assert sum(history['incomplete'] for history in histories.values()) == 43
+        assert sum(history['viewed'] for history in histories.values()) == 0
+        assert sum(history['loaded'] - history['incomplete'] for history in histories.values()) == 609
+
+        for statement in (
+            'UPDATE initial_history SET requested=NULL',
+            'UPDATE initial_history SET requested=0',
+            'UPDATE initial_history SET requested=1.2',
+            "UPDATE initial_history SET warnings='{}'",
+            "UPDATE initial_history SET warnings='[1]'",
+            "UPDATE initial_history SET warnings='[null]'",
+            "UPDATE initial_history SET warnings='[[]]'",
+            'UPDATE initial_history SET cancelled=true',
+            'UPDATE initial_history SET run=NULL',
+            "UPDATE initial_history SET discovery_retry_at='NaN'",
+            "UPDATE initial_history SET stop_reason='other'",
+            'UPDATE initial_history SET paused=2',
+            'UPDATE initial_history SET resume=-1',
+            'UPDATE initial_history SET requests=-1',
+            "UPDATE initial_history SET run=''",
+            "INSERT INTO initial_history(feed,requested) VALUES ('missing',2)",
+            "INSERT INTO history_members(feed,item) VALUES ('missing','post-1')",
+            "INSERT INTO history_members(feed,item) VALUES ('feed-1','missing')",
+            "DELETE FROM initial_history WHERE feed='feed-1'",
+        ):
+            with pytest.raises(psycopg.IntegrityError), db.transaction():
+                db.execute(statement)
+
+
+@pytest.mark.parametrize('frozen,complete', [(0, 0), (1, 0), (0, 1)])
+def test_typed_history_rejects_unfinished_or_ownerless_missing_publications_atomically(connections, frozen, complete):
+    from oko.storage.postgres_schema import MIGRATIONS
+
+    with connections() as db:
+        migrate(db, MIGRATIONS[:-1])
+        db.execute("INSERT INTO feeds(id,initial_history_expected) VALUES ('finished',true), ('inflight',true)")
+        db.execute("""INSERT INTO initial_history(feed,selection,frozen,scan_complete)
+            SELECT id,'{"mode":"count","count":5}',1,1 FROM feeds""")
+        db.execute("""INSERT INTO history_members(feed,item,outcome) VALUES
+            ('finished','old','viewed'),('inflight','missing','loaded'),('orphan','lost','incomplete')""")
+        with pytest.raises(psycopg.errors.RaiseException, match='without its history'):
+            migrate(db, MIGRATIONS)
+        assert db.execute('SELECT count(*) FROM history_members').fetchone() == (3,)
+        db.execute("DELETE FROM history_members WHERE feed='orphan'")
+        db.execute("UPDATE initial_history SET frozen=%s,scan_complete=%s WHERE feed='inflight'", (frozen, complete))
+        with pytest.raises(psycopg.errors.RaiseException, match='unfinished.*inflight'):
+            migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS[:-1])
+        assert db.execute('SELECT item,outcome FROM history_members ORDER BY item').fetchall() == [
+            ('missing', 'loaded'),
+            ('old', 'viewed'),
+        ]
+        assert db.execute('SELECT count(selection) FROM initial_history').fetchone() == (2,)

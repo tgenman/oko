@@ -32,11 +32,12 @@ def test_cancelling_history_does_not_mark_failed_fetch_successful(tmp_path, post
             store.db.execute(
                 "INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('article','other_web','article','feed')"
             )
-            store.db.execute("INSERT INTO history_members(feed,item,outcome) VALUES ('feed','article','pending')")
+            store.db.execute("INSERT INTO initial_history(feed,requested) VALUES ('feed',2)")
+            store.db.execute("INSERT INTO history_members(feed,item) VALUES ('feed','article')")
             store.db.execute(
                 "INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('saved','other_web','saved','feed')"
             )
-            store.db.execute("INSERT INTO history_members(feed,item,outcome) VALUES ('feed','saved','saved')")
+            store.db.execute("INSERT INTO history_members(feed,item) VALUES ('feed','saved')")
             store.db.execute("INSERT INTO jobs(kind,item,status,generation) VALUES ('fetch','saved','done',1)")
             job = store.db.execute(
                 "INSERT INTO jobs(kind,item,status,generation,reason_code,reason_message) VALUES ('fetch','article','failed',1,'fetch-failed','Unavailable') RETURNING id"

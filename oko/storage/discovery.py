@@ -1,7 +1,6 @@
 """Persistence of a discovered publication page in the caller's transaction."""
 
 from collections.abc import Callable, Sequence
-from pathlib import Path
 import json
 
 from oko.collection.adapters import PublicationContent
@@ -15,7 +14,6 @@ from oko.storage.publications import Publications
 from oko.storage.subscriptions import SubscriptionRepository
 from oko.storage.reader_versions import ReaderVersions
 from oko.storage.collection_effects import CollectionEffectCapture
-from oko.storage.history_publication import loaded as history_loaded
 
 
 class DiscoveryRepository:
@@ -27,14 +25,13 @@ class DiscoveryRepository:
         subscriptions: SubscriptionRepository,
         versions: ReaderVersions,
         effects: CollectionEffectCapture,
-        root: Path,
         unviewed: Callable[[list[str]], None],
         clock: Callable[[], float],
         fault: Callable[[str], None],
     ) -> None:
         self._db, self._publications, self._subscriptions = db, publications, subscriptions
         self._versions, self._effects = versions, effects
-        self._root, self._clock, self._fault, self._unviewed = root, clock, fault, unviewed
+        self._clock, self._fault, self._unviewed = clock, fault, unviewed
 
     def accept(
         self,
@@ -73,13 +70,12 @@ class DiscoveryRepository:
         added_memberships: list[str] = []
         completed_links: set[str] = set()
         envelope = HistoryEnvelope.decode(cursor, adapter='web') if namespace == 'telegram-web' else None
-        selection = json.loads(cursor) if not envelope and self._subscriptions.history.status(feed) else {}
-        history_row = self._db.execute('SELECT selection FROM initial_history WHERE feed=%s', (feed,)).fetchone()
-        saved_selection = json.loads(history_row['selection']) if history_row else {}
-        result_run = envelope.position.get('run') if envelope else selection.get('run')
-        stale_history = bool(
-            saved_selection.get('restore_unread') and result_run and result_run != saved_selection.get('run')
-        )
+        history_row = self._db.execute(
+            'SELECT run,restore_unread FROM initial_history WHERE feed=%s', (feed,)
+        ).fetchone()
+        selection = json.loads(cursor) if not envelope and history_row else {}
+        result_run = envelope.position.get('run', 'initial') if envelope else selection.get('run')
+        stale_history = bool(history_row and result_run and result_run != history_row['run'])
         enrolled = set(envelope.selection.enrolled_ids) if envelope else set(selection.get('history_enroll', []))
         if stale_history:
             enrolled.clear()
@@ -127,7 +123,6 @@ class DiscoveryRepository:
                 effects.invalidated_fetch.add(item)
                 if needs_fetch:
                     self._db.execute("UPDATE publications SET status='pending_collection' WHERE id=%s", (item,))
-                item_status_changed |= completed
                 if completed:
                     completed_links.add(item)
                 saved_items.add(item)
@@ -158,8 +153,8 @@ class DiscoveryRepository:
         if item_status_changed:
             status_changed(self._db)
         self._versions.memberships_changed(added_memberships)
-        if not stale_history and (envelope or 'history_enroll' in selection):
-            if saved_selection.get('restore_unread') and history_items:
+        if history_row and not stale_history and (envelope or 'history_enroll' in selection):
+            if history_row['restore_unread'] and history_items:
                 enrolled_before = {
                     row[0]
                     for row in self._db.execute(
@@ -172,10 +167,6 @@ class DiscoveryRepository:
             )
             if envelope:
                 self._subscriptions.history.telegram_state(feed, envelope.selection)
-            for item in history_items:
-                row = expect_row(self._db.execute('SELECT content FROM publications WHERE id = %s', (item,)).fetchone())
-                if 'blocks' in row['content']:
-                    self._subscriptions.history.saved(item, history_loaded(self._db, self._root, item))
         if selection and not stale_history:
             self._subscriptions.history.discovery_state(feed, selection)
         effects.processing_items.update(saved_items)

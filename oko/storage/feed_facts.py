@@ -16,7 +16,6 @@ _FIELDS = (
     'connection',
     'transport',
     'importance',
-    'initial_days',
     'public_ai',
     'telegram_peer',
     'telegram_username',

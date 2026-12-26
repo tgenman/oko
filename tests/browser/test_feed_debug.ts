@@ -17,7 +17,6 @@ test('add URL uses one form and automatically shows YouTube connection', async (
         folder_id: 'f',
         original_urls: ['https://www.youtube.com/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw'],
         importance: 'normal',
-        initial_days: 1,
       };
       t.replies.set('/api/v3/subscriptions', {body: {folders: [{id: 'f', title: 'Учёба'}], feeds: [feed]}});
       t.replies.set('/api/v3/feeds', {body: feed});
@@ -145,7 +144,6 @@ test('changing URL rejects late verification, errors retry and duplicate opens e
         kind: 'rss',
         transport: 'rss',
         importance: 'high',
-        initial_days: 7,
         folder_id: 'f',
       };
       readerTransport.replies.set('/api/v3/feeds/verify', {body: {existing: feed}});

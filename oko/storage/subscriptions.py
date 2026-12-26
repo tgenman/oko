@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
-from oko.subscriptions.history import History, InvalidHistory, InvalidHistoryError
+from oko.subscriptions.history import History
 from oko.subscriptions.telegram import TelegramAccess
 from oko.subscriptions.details import FeedDetails
 from oko.subscriptions.subscriptions import (
@@ -184,9 +184,7 @@ class SubscriptionRepository:
         return self._history_feed(self._feed_base(row), self.history.statuses([identity]).get(identity))
 
     @staticmethod
-    def _history_feed(feed: dict[str, Any], history: dict[str, Any] | InvalidHistory | None) -> dict[str, Any]:
-        if isinstance(history, InvalidHistory):
-            return dict(feed, initial_history=None, initial_history_invalid=True)
+    def _history_feed(feed: dict[str, Any], history: dict[str, Any] | None) -> dict[str, Any]:
         return dict(feed, initial_history=history)
 
     @staticmethod
@@ -231,10 +229,6 @@ class SubscriptionRepository:
         ).rowcount:
             raise ValueError('Фид уже восстановлен')
         self.history.start(identity, history, restore=True)
-        self.db.execute(
-            "UPDATE initial_history SET selection=jsonb_set(selection::jsonb,'{restore_unread}','true'::jsonb)::text WHERE feed=%s",
-            (identity,),
-        )
         self.restore_discovery(identity)
         source_changed(self.db)
         return self.feeds_with_history(identity)[0]
@@ -265,17 +259,11 @@ class SubscriptionRepository:
     def feed_refresh_minutes(self) -> int:
         return int(self._settings('oko', 'global').get('feed_refresh_minutes', DEFAULT_FEED_REFRESH_MINUTES))
 
-    def resume_history(self, feed: str) -> bool:
+    def resume_history(self, feed: str) -> None:
         if not self.db.transaction_depth:
             raise RuntimeError('History changes require an owning transaction')
         memberships.lock_graph(self.db)
-        try:
-            history = self.history.status(feed)
-        except InvalidHistoryError:
-            return False
-        if history and not history.get('cancelled'):
-            self.history.pause(feed, False)
-        return True
+        self.history.pause(feed, False)
 
     def telegram_http_settings(self) -> dict[str, Any]:
         values = self._settings('oko', 'global')
@@ -430,7 +418,6 @@ class SubscriptionRepository:
             'connection',
             'transport',
             'importance',
-            'initial_days',
             'public_ai',
             'telegram_peer',
             'telegram_username',

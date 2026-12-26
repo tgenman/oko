@@ -368,6 +368,7 @@ class Publications:
         from oko.storage.publication_document import stored_content
 
         persisted = stored_content(content)
+        status_changed(store.db)
         store.db.execute(
             'UPDATE publications SET content = %s , media_ids = %s , title = %s , status = %s WHERE id = %s',
             (

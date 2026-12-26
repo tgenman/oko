@@ -46,8 +46,6 @@ export function reportError(error: unknown, source = 'Browser', newOccurrence = 
 export function createDebugPanel({token, readerApi}: {token: string | null; readerApi: ReaderApi}) {
   const panel = byId('debug-panel');
   const seen = new WeakSet<object>();
-  const deleted = new Set<string>();
-  const retained = (entry: DiagnosticEntry | Pending) => !(entry.material_ids || []).some((id) => deleted.has(id));
   const streamId = randomId();
   let sequence = 0;
   let remote: DiagnosticEntry[] = [],
@@ -148,7 +146,7 @@ export function createDebugPanel({token, readerApi}: {token: string | null; read
         entry.sealed = true;
         const {sealed, ...body} = entry;
         const result = (await debugBrowser({client: readerApi.client, body})).data;
-        if (result.state === 'accepted' && retained(result.entry)) {
+        if (result.state === 'accepted') {
           const received = result.entry;
           remote = remote.filter((group) => group.id !== received.id);
           remote.push(received);
@@ -222,7 +220,7 @@ export function createDebugPanel({token, readerApi}: {token: string | null; read
       const groups = result.groups;
       if (!Array.isArray(groups)) throw new Error('Invalid journal response');
       if (stamp === revision) {
-        remote = groups.filter(retained);
+        remote = groups;
         serverCount = groups.length;
         storageError = result.persistence_error || '';
         transportError = '';
@@ -280,14 +278,6 @@ export function createDebugPanel({token, readerApi}: {token: string | null; read
   window.addEventListener('pagehide', () => clearInterval(timer), {once: true});
   return {
     refresh,
-    forgetMaterials(ids: string[]) {
-      ids.forEach((id) => deleted.add(id));
-      if (remote.some((entry) => !retained(entry)) || pending.some((entry) => !retained(entry))) {
-        remote = remote.filter(retained);
-        pending = pending.filter(retained);
-        render();
-      }
-    },
     show(open: boolean) {
       visible = open;
       panel.hidden = !open;

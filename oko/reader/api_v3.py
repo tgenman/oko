@@ -135,7 +135,6 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
             metadata(),
             queries.versions.time_boundaries() if queries else None,
             queries.versions.source_revision() if queries else None,
-            queries.versions.history_versions() if queries else None,
         )
         stamp = json.dumps(
             [status_storage, status_version, details, *inputs], sort_keys=True, separators=(',', ':')
@@ -174,7 +173,6 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
                     'sources',
                     'diagnostic_count',
                     'diagnostic_persistence_error',
-                    'viewed_ids',
                 )
             }
             summary.update(
@@ -286,7 +284,6 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
             problems=project.problems(problems, bindings, material_feeds, hidden_materials),
             diagnostic_count=len(journal.records),
             diagnostic_persistence_error=journal.persistence_error or None,
-            viewed_ids=[wire.MaterialId(value) for value in old.viewed_ids] if isinstance(old.viewed_ids, list) else [],
         )
 
     from oko.reader import publication_v3

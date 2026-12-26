@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
 from oko.collection.adapters import ExternalKey, ExternalReference, Platform, PublicationContent
@@ -21,7 +21,6 @@ class SourceConfiguration:
     revision: int
     settings: list[SourceSettings]
     dependencies: list[str]
-    invalid_history: list[str] = field(default_factory=list)
 
 
 class CollectionRepository:
@@ -58,13 +57,10 @@ class CollectionRepository:
         return self.store.subscriptions.source_revision()
 
     @repository_access
-    def history_revision(self) -> list[Any]:
-        return self.store.read_versions.history_versions()
-
-    @repository_access
     def configuration(self) -> SourceConfiguration:
         store = self.store
-        feeds = store.subscriptions.feeds_with_history(include_deleted=True)
+        feeds = store.subscriptions.feeds(include_deleted=True)
+        selections = store.subscriptions.history.selections([feed['id'] for feed in feeds])
         bindings = store.subscriptions.telegram.bindings()
         settings = []
         dependencies = []
@@ -81,7 +77,7 @@ class CollectionRepository:
                     feed['id'],
                     feed['transport'],
                     (feed['original_urls'] or [''])[0],
-                    feed['initial_history'],
+                    selections.get(feed['id']),
                     access,
                     store.subscriptions.youtube_theses(feed['id']) if feed['transport'] == 'youtube' else False,
                 )
@@ -90,7 +86,6 @@ class CollectionRepository:
             store.subscriptions.source_revision(),
             settings,
             dependencies,
-            [feed['id'] for feed in feeds if feed.get('initial_history_invalid')],
         )
 
     @repository_access

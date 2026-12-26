@@ -140,7 +140,6 @@ class Problems:
         youtube = self.store.youtube.status(now)
         jobs = self._job_rows()
         result = [
-            *self._history(),
             *self._codex_choice(),
             *self._jobs(jobs, youtube, now),
             *self._incomplete({row['affected'] for row in jobs}, youtube),
@@ -324,21 +323,6 @@ class Problems:
                     )
                 ]
         return []
-
-    def _history(self) -> list[dict[str, Any]]:
-        return [
-            _problem(
-                'history-invalid',
-                'status',
-                feed['id'],
-                title='Повреждена история фида',
-                consequence='Новые публикации этого фида не собираются; сохранённые данные остаются доступными.',
-                next_step='Проверьте сохранённую историю фида.',
-                objects=[dict(kind='feed', id=feed['id'])],
-            )
-            for feed in self.store.subscriptions.feeds_with_history()
-            if feed.get('initial_history_invalid')
-        ]
 
     def _actions(self) -> list[dict[str, Any]]:
         """The latest attempt of each command is a problem while it failed or its outcome is unknown."""

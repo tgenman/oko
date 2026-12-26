@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 import secrets
 from typing import Any
 
@@ -84,12 +84,6 @@ class CollectionWorker:
         self._captions_active: 'CaptionAttempt | None' = None
         self._started = False
         self._source_revision: int | None = None
-        self._history_revision: list[Any] | None = None
-        self._next_history_revision_check = float('-inf')
-        self._invalid_history: set[str] = set()
-        self._next_history_replay_check = float('-inf')
-        self._history_replay_after = ''
-        self._force_history_sync = False
         self._dependency_feeds: list[str] = []
         self._source, self._clock, self._fault = source, clock, fault
         self._source_feed = source_feed
@@ -171,35 +165,19 @@ class CollectionWorker:
         if not self.execution._store:
             return
         revision = self.service.source_revision()
-        now = self._clock()
-        history_revision = self._history_revision
-        if now >= self._next_history_revision_check or revision != self._source_revision:
-            history_revision = self.service.history_revision()
-            self._next_history_revision_check = now + 5
-        current = self.execution._store
-        if self._replay_history(current, now):
-            self._force_history_sync = True
-        if (
-            revision == self._source_revision
-            and history_revision == self._history_revision
-            and not self._force_history_sync
-        ):
+        if revision == self._source_revision:
             return
+        current = self.execution._store
         with current.jobs.transaction(self._live):
             snapshot = self.service.configuration()
-        self._force_history_sync = False
-        self._history_revision = history_revision
-        repaired = self._invalid_history - set(snapshot.invalid_history)
-        self._invalid_history = set(snapshot.invalid_history)
         self._dependency_feeds = snapshot.dependencies
         settings = [
             setting for setting in snapshot.settings if not (setting.feed == self._source_feed and self._source)
         ]
         updates = self._collection.configure(settings)
-        scheduled = set(updates.created) | (repaired & self._sources.keys())
-        if scheduled:
+        if updates.created:
             with current.jobs.transaction(self._live):
-                for identity in sorted(scheduled - self._invalid_history):
+                for identity in sorted(updates.created):
                     current.jobs.enqueue_discovery(identity)
         if updates.captions:
             with current.jobs.transaction(self._live):
@@ -209,25 +187,6 @@ class CollectionWorker:
             setting.feed for setting in snapshot.settings if setting.telegram and setting.feed in self._sources
         }
         self._source_revision = snapshot.revision
-
-    def _replay_history(self, current: Store, now: float) -> bool:
-        """Replay one feed at a time and rotate past blocked feeds."""
-        if now < self._next_history_replay_check:
-            return False
-        query = 'SELECT e.feed FROM history_deferred_events e JOIN feeds f ON f.id=e.feed AND NOT f.deleted WHERE e.feed>%s GROUP BY e.feed ORDER BY e.feed LIMIT 1'
-        row = current.db.execute(query, (self._history_replay_after,)).fetchone()
-        if row is None and self._history_replay_after:
-            row = current.db.execute(query, ('',)).fetchone()
-        if row is None:
-            self._history_replay_after = ''
-            self._next_history_replay_check = now + 5
-            return False
-        feed = str(row[0])
-        with current.jobs.transaction(self._live):
-            consumed, _pending = current.subscriptions.history.replay_deferred(feed)
-        self._history_replay_after = feed
-        self._next_history_replay_check = now + (1 if consumed else 5)
-        return consumed
 
     @property
     def stopped(self) -> bool:
@@ -278,14 +237,6 @@ class CollectionWorker:
 
         current.jobs.after_commit(committed)
 
-    def _defer_discovery(self, current: Store, job: Job, feed: str, *, damaged: bool) -> None:
-        """Release a stale discovery attempt without changing its retry outcome."""
-        if damaged:
-            self._invalid_history.add(feed)
-        self._source_revision = None
-        self._next_history_revision_check = float('-inf')
-        self._defer_collection_attempt(current, job)
-
     def _defer_collection_attempt(self, current: Store, job: Job) -> None:
         changed = job_write(
             current.db,
@@ -300,55 +251,35 @@ class CollectionWorker:
                 )
 
     def _defer_paused_fetch(self, current: Store, job: Job) -> bool:
-        """Honor current valid history even if the damaged-feed cache is stale."""
         from oko.storage import memberships
 
         memberships.lock_graph(current.db)
-        feeds = [
-            row[0]
-            for row in current.db.execute(
-                'SELECT feed FROM history_members WHERE item=%s ORDER BY feed FOR UPDATE', (job.item,)
-            )
-        ]
-        history = current.subscriptions.history
-        invalid = history.invalid_feeds(feeds, lock=True, require_rows=True, allow_deferred=True)
-        valid = sorted(set(feeds) - invalid)
-        if (
-            valid
-            and current.db.execute(
-                'SELECT 1 FROM initial_history WHERE feed=ANY(%s) AND (paused=1 OR scan_complete=0) LIMIT 1', (valid,)
-            ).fetchone()
-        ):
+        if current.db.execute(
+            """SELECT 1 FROM history_members m JOIN initial_history h ON h.feed=m.feed
+               WHERE m.item=%s AND (h.paused=1 OR h.scan_complete=0) FOR UPDATE OF m,h""",
+            (job.item,),
+        ).fetchone():
             self._defer_collection_attempt(current, job)
             return True
         return False
 
     def _admit_discovery_result(self, current: Store, job: Job, feed: str, revision: object) -> bool:
-        """Revalidate inside the acceptance transaction, including saved errors."""
         from oko.storage import memberships
-        from oko.subscriptions.history import InvalidHistoryError
 
         memberships.lock_graph(current.db)
-        try:
-            saved, current_revision = current.subscriptions.history.admission(feed, lock=True)
-        except InvalidHistoryError:
-            self._defer_discovery(current, job, feed, damaged=True)
-            return False
-        if revision is _HISTORY_UNCAPTURED:
+        if revision is _HISTORY_UNCAPTURED or current.subscriptions.history.discovery_token(feed) == revision:
             return True
-        if current_revision != revision:
-            # Re-add keeps an already running discovery intentionally. Its
-            # old run is interpreted by DiscoveryRepository.restore_unread.
-            row = current.db.execute(
-                """SELECT (j.payload->>'restore_discover')='true' AND
-                COALESCE((h.selection::jsonb->>'restore_unread')='true',false) AS restoring
-                FROM jobs j LEFT JOIN initial_history h ON h.feed=%s WHERE j.id=%s""",
-                (feed, job.id),
-            ).fetchone()
-            if not row or not row['restoring']:
-                self._defer_discovery(current, job, feed, damaged=False)
-                return False
-        return True
+        # A re-add may still accept ordinary publications from a running
+        # discovery. DiscoveryRepository keeps its page out of the new run.
+        if current.db.execute(
+            """SELECT 1 FROM jobs j JOIN initial_history h ON h.feed=%s
+               WHERE j.id=%s AND j.payload->>'restore_discover'='true' AND h.restore_unread""",
+            (feed, job.id),
+        ).fetchone():
+            return True
+        self._source_revision = None
+        self._defer_collection_attempt(current, job)
+        return False
 
     async def _execute(self, job: Job) -> None:
         capture = Capture()
@@ -367,7 +298,7 @@ class CollectionWorker:
         current: Store | None = None
         feed = ''
         collection_error: BaseException | None = None
-        history_revision: object = _HISTORY_UNCAPTURED
+        discovery_token: object = _HISTORY_UNCAPTURED
         try:
             async with self.execution._actions:
                 current = self.execution._store
@@ -388,21 +319,17 @@ class CollectionWorker:
                 linked = job.kind == 'fetch' and self.service.feedless(job.item)
                 source = self._sources.get(feed)
                 if job.kind == 'discover':
-                    from oko.subscriptions.history import InvalidHistoryError
                     from oko.storage import memberships
 
                     with current.jobs.transaction(self._live):
                         memberships.lock_graph(current.db)
-                        try:
-                            history_saved, history_revision = current.subscriptions.history.admission(feed, lock=True)
-                        except InvalidHistoryError:
-                            self._defer_discovery(current, job, feed, damaged=True)
-                            return
+                        discovery_token = current.subscriptions.history.discovery_token(feed)
                         if source is not None and source.kind != 'injected':
-                            configured = source.settings.initial_history or {}
-                            keys = ('mode', 'count', 'run', 'paused', 'cancelled', 'resume')
-                            if any(configured.get(key) != (history_saved or {}).get(key) for key in keys):
-                                self._defer_discovery(current, job, feed, damaged=False)
+                            configured = source.settings.initial_history
+                            source_token = {k: v for k, v in configured.items() if k != 'count'} if configured else None
+                            if source_token != discovery_token:
+                                self._source_revision = None
+                                self._defer_collection_attempt(current, job)
                                 return
                 publication = self.service.reference(job.item) if job.kind == 'fetch' else None
                 revision = self.service.revision(job.item) if job.kind == 'fetch' else ''
@@ -452,7 +379,7 @@ class CollectionWorker:
                         with current.jobs.transaction(self._live):
                             if not self._live() or not current.jobs.valid(job):
                                 return
-                            if not self._admit_discovery_result(current, job, feed, history_revision):
+                            if not self._admit_discovery_result(current, job, feed, discovery_token):
                                 return
                             if outcome.observation.identity:
                                 self.service.refresh_identity(feed, outcome.observation.identity.as_info())
@@ -607,7 +534,7 @@ class CollectionWorker:
                         if job.kind == 'fetch' and self._defer_paused_fetch(current, job):
                             return
                         if job.kind == 'discover' and not self._admit_discovery_result(
-                            current, job, feed, history_revision
+                            current, job, feed, discovery_token
                         ):
                             return
                         current.jobs.retry(
@@ -1004,8 +931,7 @@ class CollectionWorker:
             if now - self._last_collection >= self._collection_interval:
                 with self.execution._store.jobs.transaction(self._live):
                     for feed in self._sources:
-                        if feed not in self._invalid_history:
-                            self.execution._store.jobs.enqueue_discovery(feed)
+                        self.execution._store.jobs.enqueue_discovery(feed)
                 self._last_collection = now
             caption_feeds = self._collection.caption_feeds()
             for lane in ('common', 'media', 'captions'):
@@ -1046,7 +972,6 @@ class CollectionWorker:
                     media_only=media_lane,
                     captions_only=lane == 'captions',
                     dependency_feeds=dependencies,
-                    invalid_history_feeds=sorted(self._invalid_history),
                 )
                 if not self.execution._store.jobs.has_due_job(now, **options):
                     continue

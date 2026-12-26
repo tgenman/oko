@@ -238,7 +238,6 @@ export type Feed = {
   /**
    * Initial Days
    */
-  initial_days?: number;
   initial_history?: History | null;
   /**
    * Kind
@@ -948,7 +947,6 @@ export type Status = {
   /**
    * Viewed Ids
    */
-  viewed_ids?: Array<string>;
   youtube?: YouTube | null;
 };
 
@@ -979,7 +977,6 @@ export type SubscriptionFeed = {
   /**
    * Initial Days
    */
-  initial_days?: number;
   initial_history?: History | null;
   /**
    * Kind

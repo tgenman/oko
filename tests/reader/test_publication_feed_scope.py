@@ -13,14 +13,6 @@ def test_publication_and_conditional_read_skip_history_but_hide_deleted_feed(tmp
         wait_for_recovery(app)
         tracing(client, app)
 
-        # Fault injection affects only the disposable synthetic schema.
-        def damage():
-            store = app.state.host.require_store()
-            with store.db:
-                store.db.execute('UPDATE initial_history SET selection=%s WHERE feed=%s', ('{broken', feeds[0]))
-
-        client.portal.call(damage)
-
         first = client.get('/api/v3/publication/' + items[0])
         assert first.status_code == 200, first.text
         assert first.json()['id'] == items[0]

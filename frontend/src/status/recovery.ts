@@ -7,7 +7,6 @@ import type {
 } from '../api/generated/types.gen';
 export type Section = 'action' | 'wait' | 'object';
 const presentation: Record<Problem['code'], {section: Section; title: string}> = {
-  history_invalid: {section: 'action', title: 'Saved History Needs Attention'},
   processor_not_configured: {section: 'action', title: 'No Model Selected'},
   processor_configuration_invalid: {section: 'action', title: 'Check Model Settings'},
   public_ai_not_allowed: {section: 'action', title: 'Processing Not Allowed'},

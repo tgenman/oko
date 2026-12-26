@@ -23,7 +23,6 @@ test('finite history warning and unknown date are visible in settings and materi
         folder_id: 'f',
         original_urls: ['https://source.test/feed'],
         importance: 'normal' as const,
-        initial_days: 1,
         initial_history: window.readerFixtures.history({
           mode: 'count',
           count: 100,

@@ -82,12 +82,6 @@ export function createReaderActions({readerApi, onChanged}: {readerApi: ReaderAp
       latest.clear();
       sequence++;
     },
-    forgetMaterials(ids: string[]) {
-      const removed = new Set(ids);
-      for (const [key, entry] of pending)
-        if (entry.problem.affected.some((r) => r.kind === 'material' && removed.has(r.material_id)))
-          pending.delete(key);
-    },
     failed(request: Request | null, error: unknown) {
       if (!request || latest.get(request.key) !== request.sequence) return;
       request.result =

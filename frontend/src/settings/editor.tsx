@@ -439,8 +439,7 @@ function FeedOptions({owner, feed}: {owner: MenusOwner; feed: SubscriptionFeed |
   const edit = (name: string, value: string | boolean) => owner.edit('feed/' + feed.id, 'feed-' + name, value);
   const storedHistory = owner.getHistory(feed);
   const history = storedHistory?.state === 'absent' ? undefined : storedHistory;
-  const damaged = history?.state === 'damaged';
-  const active = history && !['complete', 'cancelled', 'damaged'].includes(history.state);
+  const active = history && !['complete', 'cancelled'].includes(history.state);
   const help = owner.sources.find((source) => source.feed_id === feed.id)?.changes;
   const connection =
     feed.kind === 'telegram'
@@ -474,7 +473,7 @@ function FeedOptions({owner, feed}: {owner: MenusOwner; feed: SubscriptionFeed |
         </>
       )}
       {transport === 'rss' && (
-        <RSSHistoryControls owner={owner} feed={feed} active={Boolean(active)} damaged={damaged} busy={historyBusy} />
+        <RSSHistoryControls owner={owner} feed={feed} active={Boolean(active)} busy={historyBusy} />
       )}
       {feed.kind === 'youtube' && transport === 'youtube' && (
         <>
@@ -496,7 +495,7 @@ function FeedOptions({owner, feed}: {owner: MenusOwner; feed: SubscriptionFeed |
           </label>
           <button
             id="youtube-history-start"
-            disabled={!owner.workAllowed || historyBusy || Boolean(active) || damaged}
+            disabled={!owner.workAllowed || historyBusy || Boolean(active)}
             onClick={() => {
               const input = document.getElementById('youtube-history-count') as HTMLInputElement;
               input.setCustomValidity(/^\d+$/.test(count) ? '' : 'Enter a whole number, at least 1');
@@ -629,13 +628,11 @@ function RSSHistoryControls({
   owner,
   feed,
   active,
-  damaged,
   busy,
 }: {
   owner: MenusOwner;
   feed: SubscriptionFeed;
   active: boolean;
-  damaged: boolean;
   busy: boolean;
 }) {
   const path = 'feed/' + feed.id,
@@ -654,7 +651,7 @@ function RSSHistoryControls({
       <HistoryFields
         prefix="rss-load"
         value={value}
-        disabled={!owner.workAllowed || damaged}
+        disabled={!owner.workAllowed}
         onChange={(next) => {
           owner.edit(path, 'rssHistoryCount', next.count);
         }}
@@ -662,7 +659,7 @@ function RSSHistoryControls({
       <p>History follows continuation links supplied by the source. The requested number may be unavailable.</p>
       <button
         id="rss-load-history-start"
-        disabled={!owner.workAllowed || busy || active || damaged}
+        disabled={!owner.workAllowed || busy || active}
         onClick={() => {
           const chosen = selection(value, 'rss-load');
           if (chosen) void owner.history(feed, 'start', chosen);
