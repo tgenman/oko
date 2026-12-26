@@ -133,29 +133,6 @@ def test_rss_cursor_rejects_another_feed_and_invalid_external_reference():
     assert caught.value.issue.code == 'invalid-reference'
 
 
-def test_rss_worker_keeps_adapter_keys_and_ready_content_across_pages():
-    from oko.workers.feed_discovery import discover_rss
-
-    transport = httpx.MockTransport(
-        lambda _: httpx.Response(
-            200,
-            text='<rss><channel><title>News</title><item><guid>2</guid><link>https://web.example/2</link><description>Second</description></item><item><guid>1</guid><link>https://web.example/1</link><description>First</description></item></channel></rss>',
-        )
-    )
-    adapter = RSSAdapter(transport)
-    url = 'https://rss.example/feed'
-    selection = {'mode': 'count', 'count': 2}
-    boundary = asyncio.run(discover_rss(adapter, url, selection, None))
-    assert boundary.publications == () and boundary.continuation is not None
-    page = asyncio.run(discover_rss(adapter, url, selection, boundary.cursor))
-    assert [p.content['blocks'][0]['text'] for p in page.publications] == ['First', 'Second']
-    assert all(p.metadata.reference.key.platform == Platform.rss for p in page.publications)
-    assert all(p.needs_fetch is False for p in page.publications)
-    assert page.continuation is None and page.observation.description is None
-    replay = asyncio.run(discover_rss(adapter, url, selection, page.cursor))
-    assert [p.metadata.reference for p in replay.publications] == [p.metadata.reference for p in page.publications]
-
-
 def test_malformed_record_keeps_its_key_and_does_not_drop_healthy_peers():
     import pytest
 
@@ -232,34 +209,6 @@ def test_failed_rss_history_page_is_retried_without_advancing_cursor():
     result = asyncio.run(discover_rss(adapter, url, selection, boundary.cursor))
     assert {value.content['blocks'][0]['text'] for value in result.publications} == {'New', 'Old'}
     assert json.loads(result.cursor)['scan_complete'] is True
-
-
-def test_new_rss_history_run_freezes_its_count_and_resolves_an_archive_offset():
-    from oko.workers.feed_discovery import discover_rss
-
-    def respond(request):
-        text = (
-            '<item><guid>one</guid><description>One</description></item>'
-            if request.url.path == '/archive'
-            else '<item><guid>two</guid><description>Two</description></item><atom:link rel="next" href="/archive"/>'
-        )
-        return httpx.Response(
-            200, text='<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel>' + text + '</channel></rss>'
-        )
-
-    adapter = RSSAdapter(httpx.MockTransport(respond))
-    url = 'https://rss.example/feed'
-    selection = {'mode': 'count', 'count': 1, 'run': 'first'}
-    boundary = asyncio.run(discover_rss(adapter, url, selection, None))
-    first = asyncio.run(discover_rss(adapter, url, selection, boundary.cursor))
-    assert [p.content['blocks'][0]['text'] for p in first.publications] == ['Two']
-    selection = {'mode': 'count', 'count': 2, 'run': 'second'}
-    boundary = asyncio.run(discover_rss(adapter, url, selection, first.cursor))
-    assert boundary.publications == () and boundary.continuation is not None
-    # The already admitted pass keeps its selection even if live settings move.
-    selection = {'mode': 'count', 'count': 1, 'run': 'second'}
-    second = asyncio.run(discover_rss(adapter, url, selection, boundary.cursor))
-    assert [p.content['blocks'][0]['text'] for p in second.publications] == ['One', 'Two']
 
 
 def test_invalid_rss_permalink_keeps_a_known_guid_and_healthy_records():

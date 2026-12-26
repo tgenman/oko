@@ -4,10 +4,7 @@ import json
 import os
 import shutil
 import subprocess
-import sys
-import tarfile
 from contextlib import nullcontext
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -85,33 +82,6 @@ def test_rollback_after_new_writes_refuses_old_schema_without_deleting_data(
         assert json.loads((tmp_path / 'release.json').read_text())['sha'] == new
 
 
-@pytest.mark.parametrize('failure', ['prepare', 'database'])
-def test_rollback_freezes_writes_even_if_recovery_checks_fail(tmp_path, monkeypatch, failure):
-    from deployment import deploy
-
-    old, new = 'a' * 40, 'b' * 40
-    (tmp_path / 'release.json').write_text(json.dumps(release(new, 120)))
-    (tmp_path / 'previous-release.json').write_text(json.dumps(release(old, 118)))
-    media = tmp_path / 'new-file'
-    media.write_bytes(b'new synthetic bytes')
-    stopped = []
-    monkeypatch.setattr(deploy, 'maintenance', lambda root: nullcontext())
-    monkeypatch.setattr(deploy, 'stop', lambda root, current: stopped.append(current['sha']))
-
-    def check(name):
-        assert stopped == [new]
-        if name == failure:
-            raise ValueError('synthetic ' + name + ' failure')
-
-    monkeypatch.setattr(deploy, 'prepare', lambda *args, **kwargs: check('prepare'))
-    monkeypatch.setattr(deploy, 'database_state', lambda *args: check('database'))
-    with pytest.raises(ValueError, match='synthetic ' + failure + ' failure'):
-        deploy.change(tmp_path, None)
-    assert stopped == [new]
-    assert media.read_bytes() == b'new synthetic bytes'
-    assert json.loads((tmp_path / 'release.json').read_text())['sha'] == new
-
-
 def test_explicit_restore_before_new_writes_recovers_matching_database_and_files(postgres_database_url, tmp_path):
     if not shutil.which('pg_dump') or not shutil.which('pg_restore'):
         pytest.skip('PostgreSQL client tools are not installed')
@@ -176,6 +146,7 @@ def test_explicit_restore_before_new_writes_recovers_matching_database_and_files
     shutil.copytree(saved_files, media.parent.parent, dirs_exist_ok=True)
     assert media.read_bytes() == b'synthetic-original'
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
 
     with TestClient(

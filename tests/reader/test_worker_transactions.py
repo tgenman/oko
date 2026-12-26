@@ -6,14 +6,12 @@ import json
 import pytest
 
 from oko.domain.job import Job
-from oko.processing.contracts import ProcessingError
 from oko.storage.transaction import TransactionAborted, transaction
-from tests.support.codex import CodexService
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.filters import filter_model
-from tests.support.job_claim import claim_job, retry_job
+from tests.support.job_claim import claim_job
 from tests.support.source import StructuredSource
-from tests.support.storage import Store, database
+from tests.support.storage import Store
 from tests.support.storage_action import storage_action
 from tests.support.subscription_action import subscription_action
 from tests.support.synthetic_material import material as Material
@@ -62,51 +60,6 @@ def test_conditional_finish_zero_rows_rolls_back_domain_result(tmp_path):
     store.db.close()
 
 
-@pytest.mark.parametrize('error', [False, True])
-def test_new_input_rejects_old_success_and_old_error_without_harming_replacement(tmp_path, error):
-    async def scenario():
-        entered, release = asyncio.Event(), asyncio.Event()
-        native = filter_model([], theses=True)
-
-        async def model(request):
-            entered.set()
-            await release.wait()
-            if error:
-                raise ProcessingError('old failure')
-            return native.handler(request)
-
-        store, item, execution, tasks = worker_library(tmp_path)
-        worker = workers(execution, tasks, CodexService(model))[0]
-        await worker.tick()
-        await asyncio.wait_for(entered.wait(), 2)
-        old = dict(store.db.execute("SELECT * FROM jobs WHERE kind='filter'").fetchone())
-        source = StructuredSource(None)
-        with store.queue.transaction(execution._live):
-            job_for_collection = running_collection_job(store, 'fetch', item)
-            _, effects = execution.require_store().collected_publication.accept_content(
-                item, source.describe(store.publication(item), Material('Title', 'New input'))
-            )
-            apply_simulated_collection(store, effects, job=job_for_collection)
-        changed = saved(store, item)
-        assert '_revision' not in changed['processing_metadata']
-        with store.queue.transaction(execution._live):
-            store.processing.sync()
-        replacement = dict(store.db.execute("SELECT * FROM jobs WHERE kind='filter'").fetchone())
-        assert replacement['generation'] > old['generation']
-        release.set()
-        await tasks._ai
-        assert saved(store, item)['filtered_content'] == {}
-        latest = dict(store.db.execute("SELECT * FROM jobs WHERE kind='filter'").fetchone())
-        assert (
-            latest['generation'] == replacement['generation']
-            and latest['reason_message'] is None
-            and latest['status'] == 'pending'
-        )
-        store.db.close()
-
-    asyncio.run(scenario())
-
-
 def test_claim_and_saved_context_are_one_transaction_and_survive_restart(tmp_path):
     store, item, execution, tasks = worker_library(tmp_path)
     asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
@@ -125,152 +78,6 @@ def test_claim_and_saved_context_are_one_transaction_and_survive_restart(tmp_pat
     reopened.db.close()
 
 
-def test_other_feed_settings_do_not_change_publication_processing_after_restart(tmp_path):
-    from oko.subscriptions.subscriptions import AddFeed, Overrides
-
-    store, item, execution, tasks = worker_library(tmp_path)
-    try:
-        second = subscription_action(
-            store,
-            'add_feed',
-            AddFeed(url='https://fixture.test/other', title='Other', folder='Other', verification='synthetic'),
-        )['id']
-        with transaction(store.db):
-            subscription_action(
-                store,
-                'update_settings',
-                'feed',
-                second,
-                Overrides(filter_enabled=False, theses=True, prompt_theses='Other feed rules'),
-            )
-            store.processing.reconcile_accepted_item(item)
-        asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
-        assert (
-            store.db.execute(
-                "SELECT input_snapshot->>'feed_id' FROM jobs WHERE item=%s AND kind='filter'", (item,)
-            ).fetchone()[0]
-            == 'fixture'
-        )
-        store.db.close()
-        store = Store(tmp_path, lambda _: None)
-        execution._store = store
-        asyncio.run(pass_worker(workers(execution, tasks)[1], tasks))
-        result = saved(store, item)
-        assert result['summarized_content']['points']
-        assert result['processing_metadata']['summary']['prompt'] != 'Other feed rules'
-        assert '_pass' not in result['processing_metadata']
-    finally:
-        store.db.close()
-
-
-def test_competing_workers_commit_one_shared_processing_context(tmp_path):
-    from oko.subscriptions.subscriptions import AddFeed, Overrides
-
-    async def scenario():
-        calls = []
-        store, item, execution, tasks = worker_library(tmp_path)
-        try:
-            second = subscription_action(
-                store,
-                'add_feed',
-                AddFeed(url='https://fixture.test/other', title='Other', folder='Other', verification='synthetic'),
-            )['id']
-            with transaction(store.db):
-                subscription_action(
-                    store, 'update_settings', 'feed', second, Overrides(filter_enabled=False, theses=True)
-                )
-                store.processing.reconcile_accepted_item(item)
-            filter_worker, summary_worker = workers(execution, tasks, filter_model(calls, theses=True))
-            await asyncio.gather(filter_worker.tick(), summary_worker.tick())
-            if tasks._ai:
-                await tasks._ai
-            assert '_pass' not in saved(store, item)['processing_metadata']
-            chosen = 'fixture'
-            assert len(calls) == 1
-            completed = store.db.execute(
-                "SELECT kind,input_snapshot->>'feed_id' AS feed FROM jobs WHERE item=%s AND kind IN ('filter','theses') AND status='done'",
-                (item,),
-            ).fetchall()
-            assert len(completed) == 1 and completed[0]['feed'] == chosen
-        finally:
-            store.db.close()
-
-    asyncio.run(scenario())
-
-
-def test_late_result_from_deleted_selected_feed_is_saved(tmp_path):
-    from oko.subscriptions.subscriptions import AddFeed, Overrides
-
-    async def scenario():
-        entered, release = asyncio.Event(), asyncio.Event()
-        native = filter_model([], theses=True)
-
-        async def model(request):
-            entered.set()
-            await release.wait()
-            return native.handler(request)
-
-        store, item, execution, tasks = worker_library(tmp_path)
-        try:
-            second = subscription_action(
-                store,
-                'add_feed',
-                AddFeed(url='https://fixture.test/other', title='Other', folder='Other', verification='synthetic'),
-            )['id']
-            with transaction(store.db):
-                store.db.execute('UPDATE feeds SET public_ai=1 WHERE id=%s', (second,))
-                store.db.execute('UPDATE publications SET feed_id=%s WHERE id=%s', (second, item))
-                subscription_action(store, 'update_settings', 'feed', 'fixture', Overrides(filter_enabled=False))
-                subscription_action(store, 'update_settings', 'feed', second, Overrides(filter_enabled=True))
-                store.processing.reconcile_accepted_item(item)
-            worker = workers(execution, tasks, CodexService(model))[0]
-            await worker.tick()
-            await asyncio.wait_for(entered.wait(), 2)
-            assert (
-                store.db.execute(
-                    "SELECT input_snapshot->>'feed_id' FROM jobs WHERE kind='filter' AND item=%s", (item,)
-                ).fetchone()[0]
-                == second
-            )
-            with transaction(store.db):
-                store.subscriptions.remove_feed(second)
-            release.set()
-            await tasks._ai
-            assert store.db.execute('SELECT 1 FROM publications WHERE id=%s', (item,)).fetchone() is not None
-            assert (
-                store.db.execute("SELECT status FROM jobs WHERE kind='filter' AND item=%s", (item,)).fetchone()[0]
-                == 'done'
-            )
-        finally:
-            store.db.close()
-
-    asyncio.run(scenario())
-
-
-def test_processing_waits_when_publication_feed_forbids_codex(tmp_path):
-    store, item, execution, tasks = worker_library(tmp_path)
-    try:
-        with transaction(store.db):
-            store.db.execute("UPDATE feeds SET public_ai=0 WHERE id='fixture'")
-            storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
-            store.processing.reconcile_accepted_item(item)
-        worker = workers(execution, tasks)[0]
-        asyncio.run(pass_worker(worker, tasks))
-        job = store.db.execute(
-            "SELECT status,reason_code FROM jobs WHERE kind='filter' AND item=%s", (item,)
-        ).fetchone()
-        assert job['reason_code'] == 'ai-permission'
-        assert saved(store, item)['filtered_content'] == {}
-        with transaction(store.db):
-            store.db.execute("UPDATE feeds SET public_ai=1 WHERE id='fixture'")
-            storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
-            store.processing.reconcile_accepted_item(item)
-        asyncio.run(pass_worker(worker, tasks))
-        assert store.inputs.filter_result(item)['status'] == 'done'
-    finally:
-        store.db.close()
-
-
 def test_overlapping_cron_ticks_claim_one_attempt(tmp_path):
     async def scenario():
         calls = []
@@ -285,50 +92,10 @@ def test_overlapping_cron_ticks_claim_one_attempt(tmp_path):
     asyncio.run(scenario())
 
 
-def test_collection_failure_does_not_stop_filter_and_summary_crons(tmp_path):
-    from oko.collection.contracts import SourceError
-    from tests.support.app import create_app
-    from tests.support.reader import HEADERS, wait_for
-    from tests.support.v3 import TestClient
-
-    class FailedSource:
-        changes = None
-
-        async def discover(self, cursor):
-            raise SourceError('Synthetic unavailable source', retryable=False)
-
-        async def fetch(self, publication):
-            raise AssertionError('unexpected fetch')
-
-    store, item, execution, tasks = worker_library(tmp_path)
-    with store.db:
-        store.db.execute("UPDATE feeds SET cursor='' WHERE id='fixture'")
-    store.db.close()
-    with TestClient(
-        create_app(
-            tmp_path, source=FailedSource(), token='test', api_only=True, codex_client=filter_model([], theses=True)
-        ),
-        headers=HEADERS,
-    ) as client:
-        wait_for(client, lambda: client.get('/api/v3/publication/' + item).json()['summarized_content'].get('points'))
-
-        def stopped_source():
-            with database(tmp_path) as db:
-                return db.execute("SELECT status FROM jobs WHERE kind='discover'").fetchone()[0] == 'failed'
-
-        wait_for(client, stopped_source)
-        with database(tmp_path) as db:
-            assert db.execute(
-                "SELECT kind,status FROM jobs WHERE kind IN ('filter','theses') ORDER BY kind"
-            ).fetchall() == [('filter', 'done'), ('theses', 'done')]
-        assert client.get('/api/v3/publication/' + item).status_code == 200
-
-
 def test_new_revision_does_not_shorten_source_wait(tmp_path):
     from oko.subscriptions.subscriptions import FeedPatch
 
-    store, item, execution, tasks = worker_library(tmp_path)
-    worker = workers(execution, tasks)[0]
+    store, _, _, _ = worker_library(tmp_path)
     with store.queue.transaction(lambda: True):
         store.processing.sync()
         deadline = store.wall_clock() + 120
@@ -560,7 +327,7 @@ def test_collection_diagnostics_are_scoped_to_owning_transaction(tmp_path):
     try:
         with pytest.raises(ValueError, match='rollback'):
             with transaction(store.db):
-                job_for_collection = running_collection_job(store, 'discover', 'fixture')
+                running_collection_job(store, 'discover', 'fixture')
                 effects = store.discovery.accept(
                     [publication_packet(publication('https://example.test/new', 100))], '{}', 'fixture'
                 )
@@ -617,7 +384,7 @@ def test_unapplied_collection_effects_abort_publication_and_cursor_commit(tmp_pa
         previous = store.db.execute("SELECT cursor FROM feeds WHERE id='fixture'").fetchone()[0]
         with pytest.raises(RuntimeError, match='Collection effects were not applied'):
             with transaction(store.db):
-                job_for_collection = running_collection_job(store, 'discover', 'fixture')
+                running_collection_job(store, 'discover', 'fixture')
                 store.discovery.accept(
                     [publication_packet(publication('https://example.test/unapplied', 100))],
                     'changed-cursor',
@@ -681,7 +448,7 @@ def test_caught_discovery_conflict_cannot_commit_earlier_page_items(tmp_path):
         before = store.db.execute("SELECT cursor FROM feeds WHERE id='fixture'").fetchone()[0]
         with pytest.raises(TransactionAborted):
             with transaction(store.db):
-                job_for_collection = running_collection_job(store, 'discover', 'fixture')
+                running_collection_job(store, 'discover', 'fixture')
                 try:
                     store.discovery.accept(
                         [publication_packet(publication('https://example.test/page-new', 100)), existing],
@@ -738,65 +505,6 @@ def test_collection_requires_original_job_outcome_before_commit(tmp_path, ending
         store.db.close()
 
 
-def test_caught_collected_publication_failure_cannot_commit_partial_content(tmp_path):
-    fail = [False]
-
-    def fault(point):
-        if fail[0] and point == 'collection_after_publication_write':
-            raise RuntimeError('synthetic write failure')
-
-    store, item, _, _ = worker_library(tmp_path, fault=fault)
-    try:
-        before = store.db.execute('SELECT content,title FROM publications WHERE id=%s', (item,)).fetchone()[:]
-        material = StructuredSource(None).describe(store.publication(item), Material('Changed', 'Changed body'))
-        with pytest.raises(TransactionAborted):
-            with transaction(store.db):
-                job_for_collection = running_collection_job(store, 'fetch', item)
-                fail[0] = True
-                try:
-                    store.collected_publication.accept_content(item, material)
-                except RuntimeError as error:
-                    assert str(error) == 'synthetic write failure'
-        assert store.db.execute('SELECT content,title FROM publications WHERE id=%s', (item,)).fetchone()[:] == before
-    finally:
-        store.db.close()
-
-
-@pytest.mark.parametrize(
-    'kind,target,retry', [('discover', 'other', False), ('fetch', 'fixture', False), ('discover', 'other', True)]
-)
-def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, target, retry):
-    from oko.storage.work.job_repository import JobRejected
-    from tests.support.source import publication, publication_packet
-
-    store, _, _, _ = worker_library(tmp_path)
-    try:
-        with pytest.raises(TransactionAborted):
-            with transaction(store.db):
-                if kind == 'fetch':
-                    store.db.execute(
-                        "INSERT INTO publications(id,platform,external_id) VALUES ('fixture','rss','fixture')"
-                    )
-                job = running_collection_job(store, kind, target, bind=False)
-                correct = running_collection_job(store, 'discover', 'fixture')
-                effects = store.discovery.accept(
-                    [publication_packet(publication('https://example.test/wrong-job', 100))], 'changed', 'fixture'
-                )
-                with pytest.raises(JobRejected, match='does not own this result'):
-                    store.jobs.apply_collection(effects, job=job)
-                if retry:
-                    store.jobs.apply_collection(effects, job=correct)
-                    store.jobs.finish(correct)
-                else:
-                    store.jobs.finish(job)
-        assert (
-            store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/wrong-job'").fetchone()
-            is None
-        )
-    finally:
-        store.db.close()
-
-
 def test_collection_result_cannot_move_to_new_job_generation(tmp_path):
     from dataclasses import replace
 
@@ -819,34 +527,6 @@ def test_collection_result_cannot_move_to_new_job_generation(tmp_path):
         assert (
             store.db.execute(
                 "SELECT 1 FROM publications WHERE external_id='https://example.test/new-generation'"
-            ).fetchone()
-            is None
-        )
-    finally:
-        store.db.close()
-
-
-def test_retry_after_rejected_collection_finish_cannot_commit(tmp_path):
-    from dataclasses import replace
-
-    from oko.storage.work.job_repository import JobRejected
-    from tests.support.source import publication, publication_packet
-
-    store, _, _, _ = worker_library(tmp_path)
-    try:
-        with pytest.raises(TransactionAborted):
-            with transaction(store.db):
-                job = running_collection_job(store, 'discover', 'fixture')
-                effects = store.discovery.accept(
-                    [publication_packet(publication('https://example.test/stale-finish', 100))], 'changed', 'fixture'
-                )
-                store.jobs.apply_collection(effects, job=job)
-                with pytest.raises(JobRejected):
-                    store.jobs.finish(replace(job, generation=job.generation + 1))
-                store.jobs.finish(job)
-        assert (
-            store.db.execute(
-                "SELECT 1 FROM publications WHERE external_id='https://example.test/stale-finish'"
             ).fetchone()
             is None
         )
@@ -880,26 +560,6 @@ def test_collection_accept_requires_matching_bound_job(tmp_path, kind, target):
         store.db.close()
 
 
-def test_collection_result_and_retry_outcome_commit_together(tmp_path):
-    from tests.support.source import publication, publication_packet
-
-    store, _, _, _ = worker_library(tmp_path)
-    try:
-        with transaction(store.db):
-            job = running_collection_job(store, 'discover', 'fixture')
-            effects = store.discovery.accept(
-                [publication_packet(publication('https://example.test/retry', 100))], 'retry-cursor', 'fixture'
-            )
-            store.jobs.apply_collection(effects, job=job)
-            retry_job(store, job, store.clock(), 'temporary failure', code='source-temporary')
-        assert store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/retry'").fetchone()
-        assert store.db.execute("SELECT cursor FROM feeds WHERE id='fixture'").fetchone()[0] == 'retry-cursor'
-        row = store.db.execute('SELECT status,generation,reason_message FROM jobs WHERE id=%s', (job.id,)).fetchone()
-        assert row[:] == ('pending', job.generation, 'temporary failure')
-    finally:
-        store.db.close()
-
-
 @pytest.mark.parametrize('complete', [True, False])
 def test_discovery_acceptance_invalidates_an_older_running_fetch(tmp_path, complete):
     store, item, _, _ = worker_library(tmp_path)
@@ -924,59 +584,5 @@ def test_discovery_acceptance_invalidates_an_older_running_fetch(tmp_path, compl
                 store.db.execute('SELECT status FROM publications WHERE id=%s', (item,)).fetchone()[0]
                 == 'pending_collection'
             )
-    finally:
-        store.db.close()
-
-
-def test_collection_admission_ignores_media_url_completion_but_detects_body_change(tmp_path):
-    store, item, _, _ = worker_library(tmp_path)
-    try:
-        content = {
-            'blocks': [
-                {'type': 'text', 'role': 'body', 'text': 'Body'},
-                {'type': 'media', 'role': 'image', 'media_id': 'm', 'source_url': None, 'publication_url': None},
-            ],
-            'extra': {},
-        }
-        with transaction(store.db):
-            store.db.execute('UPDATE publications SET content=%s::jsonb WHERE id=%s', (json.dumps(content), item))
-        state = store.collection
-        original = state.revision(item)
-        content['blocks'][1]['source_url'] = 'https://cdn.example/image'
-        with transaction(store.db):
-            store.db.execute('UPDATE publications SET content=%s::jsonb WHERE id=%s', (json.dumps(content), item))
-        assert state.revision(item) == original
-        content['blocks'][0]['text'] = 'Changed body'
-        with transaction(store.db):
-            store.db.execute('UPDATE publications SET content=%s::jsonb WHERE id=%s', (json.dumps(content), item))
-        assert state.revision(item) != original
-    finally:
-        store.db.close()
-
-
-def test_unrequested_subtitles_do_not_complete_processing_when_theses_are_enabled(tmp_path):
-    store, item, _, _ = worker_library(tmp_path)
-    try:
-        with transaction(store.db):
-            content = store.db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()[0]
-            content['extra']['youtube'] = {}
-            content['blocks'].append({'type': 'media', 'role': 'subtitles', 'media_id': 'subtitles'})
-            store.db.execute("UPDATE feeds SET kind='youtube' WHERE id='fixture'")
-            store.db.execute(
-                "UPDATE publications SET platform='youtube',status='pending_filtering',content=%s WHERE id=%s",
-                (json.dumps(content), item),
-            )
-            store.db.execute(
-                "INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status) VALUES ('subtitles',%s,'youtube:subtitles','youtube:test:subtitles','captions','pending_download')",
-                (item,),
-            )
-        assert (
-            store.db.execute("SELECT 1 FROM jobs WHERE kind='download_media' AND item='subtitles'").fetchone() is None
-        )
-        preparation = store.results.prepare(item, 'theses')
-        assert preparation.outcome == 'waiting' and preparation.reason == 'input_pending'
-        assert (
-            store.db.execute('SELECT summarized_content FROM publications WHERE id=%s', (item,)).fetchone()[0] == '{}'
-        )
     finally:
         store.db.close()

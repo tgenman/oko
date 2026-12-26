@@ -74,7 +74,7 @@ def allow_codex(client: TestClient, feed: str = 'fixture', *, model: str = 'synt
 
 
 class Models(CodexService):
-    async def catalog(self):
+    async def catalog(self) -> list[dict[str, Any]]:
         return [
             dict(
                 model='test-small',
@@ -95,5 +95,5 @@ class Models(CodexService):
         ]
 
 
-def configuration(model='test-small', effort='low', fast=False):
+def configuration(model: str = 'test-small', effort: str = 'low', fast: bool = False) -> dict[str, dict[str, Any]]:
     return {kind: dict(model=model, reasoning_effort=effort, fast=fast) for kind in ('filter', 'theses')}

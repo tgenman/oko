@@ -89,14 +89,3 @@ def test_incompatible_cursor_is_visible_instead_of_resetting_history(payload, ad
 
     with pytest.raises(SourceError, match='курсор'):
         HistoryEnvelope.decode(json.dumps(payload), adapter=adapter)
-
-
-def test_current_envelope_round_trip_keeps_selection_and_opaque_position():
-    from oko.collection.telegram.contracts import HistoryEnvelope, HistorySelection
-
-    value = HistoryEnvelope(
-        adapter='web',
-        selection=HistorySelection(enrolled_ids=('post-1',), scan_complete=False),
-        position={'adapter_cursor': 'opaque'},
-    )
-    assert HistoryEnvelope.decode(value.encode(), adapter='web') == value

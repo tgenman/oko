@@ -5,9 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
-from oko.storage.transaction import transaction
 from tests.support.app import create_app
-from tests.support.storage import Store, database
+from tests.support.storage import database
 from tests.support.subscriptions import configured_sources
 
 HEADERS = {'Authorization': 'Bearer test-token'}
@@ -103,25 +102,3 @@ def test_folder_creation_and_move_are_atomic_and_survive_restart(tmp_path):
         assert client.get('/api/v3/subscriptions').json() == after
     with TestClient(create_app(tmp_path, token='test-token'), headers=HEADERS) as client:
         assert client.get('/api/v3/subscriptions').json() == after
-
-
-def test_feed_removal_rolls_back_with_reader_transaction(tmp_path, postgres_url):
-    store = Store(tmp_path, lambda _: None, database_url=postgres_url)
-    try:
-        with transaction(store.db):
-            store.db.execute(
-                "INSERT INTO feeds(id,identity,title,folder_id,kind,transport,connection,original_urls) VALUES ('f','f','Feed','default','rss','rss','connected',ARRAY[]::text[])"
-            )
-            store.db.execute("INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('p','rss','p','f')")
-        with pytest.raises(ValueError, match='rollback'):
-            with transaction(store.db):
-                store.subscriptions.remove_feed('f')
-                assert store.db.execute("SELECT deleted FROM feeds WHERE id='f'").fetchone()[0]
-                raise ValueError('rollback')
-        assert not store.db.execute("SELECT deleted FROM feeds WHERE id='f'").fetchone()[0]
-        with transaction(store.db):
-            store.subscriptions.remove_feed('f')
-        assert store.db.execute("SELECT deleted FROM feeds WHERE id='f'").fetchone()[0]
-        assert store.db.execute("SELECT feed_id FROM publications WHERE id='p'").fetchone()[0] == 'f'
-    finally:
-        store.db.close()

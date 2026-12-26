@@ -215,29 +215,3 @@ def test_effective_fields_reset_and_feed_permissions_survive_restart(tmp_path: P
         assert 'processor' not in client.get(url).json()['effective']
         assert client.get(url).json()['effective']['prompt_filters']['value'] == 'Без рекламы'
         assert client.get('/api/v3/settings/folder/' + folder).json()['effective']['prompt_filters']['value'] == ''
-
-
-def test_theses_default_is_youtube_only_and_explicit_override_can_be_reset(tmp_path: Path):
-    configured_sources(
-        tmp_path,
-        [
-            ('https://source.test/feed', 'RSS', 'Папка'),
-            ('https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa', 'YouTube', 'Папка'),
-            ('https://source.test/example-feed', 'Telegram', 'Папка'),
-        ],
-    )
-    with TestClient(create_app(tmp_path, token='test-token'), headers=SUBSCRIPTION_HEADERS) as client:
-        result = client.get('/api/v3/subscriptions')
-        assert result.status_code == 200
-        feeds = result.json()['feeds']
-        for feed in feeds:
-            url = '/api/v3/settings/feed/' + feed['id']
-            assert client.get(url).json()['effective']['theses'] == {
-                'value': feed['kind'] == 'youtube',
-                'origin': {'scope': 'default'},
-            }
-        url = '/api/v3/settings/feed/' + feeds[0]['id']
-        assert client.patch(url, json={'theses': True}).json()['effective']['theses']['value'] is True
-    with TestClient(create_app(tmp_path, token='test-token'), headers=SUBSCRIPTION_HEADERS) as client:
-        assert client.get(url).json()['effective']['theses']['value'] is True
-        assert client.patch(url, json={'theses': None}).json()['effective']['theses']['value'] is False

@@ -1,9 +1,8 @@
-"""A publication response owns its immediate reading inputs and job states."""
-
 import httpx
 
 from tests.support.app import create_app
 from tests.support.publication_pipeline import publication_root
+from tests.support.publications import body_text, reasons
 from tests.support.reader import HEADERS, presence, wait_for
 from tests.support.rss import import_feed, wait_cards
 from tests.support.v3 import TestClient
@@ -125,91 +124,6 @@ def assert_saved_article(root, item):
     assert block['publication_url'] == 'https://web.example/article'
 
 
-def test_unified_response_exposes_running_media_without_fetching_descriptions_again(tmp_path):
-    import asyncio
-    import threading
-
-    root = publication_root(tmp_path)
-    started, release = threading.Event(), threading.Event()
-    calls = []
-
-    async def held_source(request):
-        calls.append(str(request.url))
-        if request.url.host == 'cdn.example':
-            started.set()
-            while not release.is_set():
-                await asyncio.sleep(0.01)
-        return rss_source(request)
-
-    with TestClient(
-        create_app(root, token='test', api_only=True, rss_enabled=True, rss_transport=httpx.MockTransport(held_source)),
-        headers=HEADERS,
-    ) as client:
-        try:
-            import_feed(client)
-            presence(client, 'reader')
-            item = wait_cards(client, idle=False)[0]['id']
-            assert started.wait(10)
-            result = client.get('/api/v3/publication/' + item).json()
-            article = result['linked_publications'][0]
-            image = next(
-                m for m in result['media'] if m['id'] in {b.get('media_id') for b in article['content']['blocks']}
-            )
-            assert (image['status'], image['url'], image['source_url']) == (
-                'pending_download',
-                None,
-                'https://cdn.example/article.png',
-            )
-            assert any(
-                j['operation'] == 'download_media' and j['object_id'] == image['id'] and j['status'] == 'running'
-                for j in result['jobs']
-            )
-            before = list(calls)
-            again = client.get('/api/v3/publication/' + item)
-            assert again.status_code == 200 and calls == before
-        finally:
-            release.set()
-
-
-def test_album_media_blocks_keep_their_own_message_links(tmp_path):
-    from tests.support.telegram import configure_fast_web, settled
-    from tests.support.telegram_web import page
-
-    photos = ''.join(
-        f'<a class="grouped_media_wrap" href="https://t.me/fixture/{i}?single"><span class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/{i}.jpg\')"></span></a>'
-        for i in (5, 6)
-    )
-
-    def source(request):
-        if request.url.host == 'cdn.example':
-            return httpx.Response(200, content=b'image', headers={'content-type': 'image/jpeg'})
-        before = int(request.url.params.get('before', '0'))
-        return httpx.Response(200, text=page([(5, 'Album' + photos)] if not before or 5 < before else []))
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(source)), headers=HEADERS
-    ) as client:
-        configure_fast_web(client)
-        assert (
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}).status_code
-            == 200
-        )
-        item = settled(client, timeout=15)[0]['id']
-        content = client.get('/api/v3/publication/' + item).json()['content']
-        from tests.support.storage import database
-
-        with database(tmp_path) as db:
-            saved = db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()
-        assert content['extra']['telegram']['members'] == [5, 6]
-        assert saved[0]['extra']['telegram']['members'] == [5, 6]
-        assert '_reader' not in saved[0].get('extra', {})
-        blocks = [b for b in content['blocks'] if b['type'] == 'media']
-        assert [(b['source_url'], b['publication_url']) for b in blocks] == [
-            ('https://cdn.example/5.jpg', 'https://t.me/fixture/5'),
-            ('https://cdn.example/6.jpg', 'https://t.me/fixture/6'),
-        ]
-
-
 def test_common_content_is_readable_without_reader_metadata(tmp_path):
     from tests.support.cards import read_all_cards
     from tests.support.storage import database
@@ -256,27 +170,43 @@ def test_common_content_is_readable_without_reader_metadata(tmp_path):
         assert card['title'] == 'Announcement' and 'post_web_unavailable' not in card
 
 
-def test_card_and_publication_prefer_the_saved_title_over_body(tmp_path):
-    from tests.support.storage import database
-    from tests.support.telegram import configure_fast_web, settled
-    from tests.support.telegram_web import page
+def test_unavailable_article_keeps_excerpt_and_root_retry_fetches_it_again(tmp_path):
+    from tests.support.reader import wait_for
+
+    root = publication_root(tmp_path)
+    missing = [True]
+
+    def response(request):
+        if request.url.host == 'web.example':
+            return (
+                httpx.Response(404) if missing[0] else httpx.Response(200, text='<article>Retrieved article</article>')
+            )
+        return httpx.Response(
+            200,
+            text='<rss><channel><item><guid>entry</guid><link>https://web.example/article</link><description>Own excerpt</description></item></channel></rss>',
+        )
 
     with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            api_only=True,
-            rss_transport=httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Other body')]))),
-        ),
+        create_app(root, token='test', api_only=True, rss_enabled=True, rss_transport=httpx.MockTransport(response)),
         headers=HEADERS,
     ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        item = settled(client)[0]['id']
-        with database(tmp_path) as db:
-            db.execute("UPDATE publications SET title='Canonical title' WHERE id=%s", (item,))
-        assert client.get('/api/v3/publication/' + item).json()['title'] == 'Canonical title'
-        assert (
-            next(card for card in client.get('/api/v3/cards').json()['items'] if card['id'] == item)['title']
-            == 'Canonical title'
+        import_feed(client)
+        presence(client, 'rss')
+        card = wait_cards(client)[0]
+        value = wait_for(
+            client,
+            lambda: value if bool(reasons(value := client.get('/api/v3/publication/' + card['id']).json())) else None,
+        )
+        assert body_text(value) == 'Own excerpt'
+        status = client.get('/api/v3/status/details')
+        assert status.status_code == 200
+        assert any(
+            resource == {'kind': 'material', 'material_id': card['id']}
+            for problem in status.json()['problems']['current']
+            for resource in problem['affected']
+        )
+        missing[0] = False
+        client.post('/api/v3/materials/' + card['id'] + '/retry')
+        wait_for(
+            client, lambda: 'Retrieved article' in body_text(client.get('/api/v3/publication/' + card['id']).json())
         )

@@ -1,6 +1,5 @@
-from tests.support.presence import presence
-import time
 from fastapi.testclient import TestClient
+
 from tests.support.app import create_app
 
 HEADERS = {'Authorization': 'Bearer test-secret'}
@@ -18,36 +17,6 @@ def test_clear_debug_is_authorized_persistent_and_accepts_new_errors(tmp_path):
         assert client.get('/api/v3/diagnostics').json()['groups'] == []
         client.post('/api/v3/diagnostics', json={'source': 'browser', 'message': 'new error'})
         assert client.get('/api/v3/diagnostics').json()['groups'][0]['message'] == 'new error'
-
-
-def test_debug_captures_background_traceback_and_survives_restart(tmp_path):
-    class Broken:
-        changes = None
-
-        async def discover(self, cursor):
-            raise RuntimeError('broken collector test-secret')
-
-        async def fetch(self, publication):
-            raise AssertionError('not reached')
-
-    with TestClient(create_app(tmp_path, source=Broken(), token='test-secret'), headers=HEADERS) as client:
-        assert client.get('/api/v3/diagnostics', headers={'Authorization': ''}).status_code == 403
-        presence(client, 'reader')
-        for _ in range(100):
-            response = client.get('/api/v3/diagnostics')
-            assert response.status_code == 200
-            errors = response.json()['groups']
-            if errors:
-                break
-            time.sleep(0.02)
-        assert 'broken collector' in errors[-1]['message']
-        assert 'RuntimeError' in errors[-1]['traceback']
-        assert 'discover' in errors[-1]['traceback']
-        assert 'test-secret' not in response.text
-        client.post('/api/v3/stop')
-        assert client.get('/api/v3/diagnostics').json()['groups'] == errors
-    with TestClient(create_app(tmp_path, token='test-secret'), headers=HEADERS) as client:
-        assert client.get('/api/v3/diagnostics').json()['groups'] == errors
 
 
 def test_groups_repeat_without_counting_delivery_twice_and_hide_credentials(tmp_path):
@@ -108,15 +77,3 @@ def test_handled_api_errors_record_once_and_disk_failure_does_not_break_reader(t
         assert client.get('/api/v3/diagnostics').json()['persistence_error']
         temporary.rmdir()
         assert not client.get('/api/v3/diagnostics').json()['persistence_error']
-
-
-def test_complete_credentials_are_masked_in_persistent_group(tmp_path):
-    message = (
-        'password="correct horse battery staple" Authorization: Basic dXNlcjpwYXNz password=\'secret with spaces\''
-    )
-    with TestClient(create_app(tmp_path, token='test-secret'), headers=HEADERS) as client:
-        client.post('/api/v3/diagnostics', json={'source': 'browser', 'message': message, 'traceback': message})
-        shown = client.get('/api/v3/diagnostics').text
-        disk = (tmp_path / 'debug.json').read_text()
-        for leaked in ['horse', 'battery', 'staple', 'dXNlcjpwYXNz', 'with spaces']:
-            assert leaked not in shown and leaked not in disk

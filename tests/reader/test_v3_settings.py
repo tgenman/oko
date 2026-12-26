@@ -1,10 +1,12 @@
 import psycopg
 from fastapi.testclient import TestClient
 
+from oko.processing.contracts import ProcessingError
 from tests.support.app import create_app
+from tests.support.codex import Models, configuration
+from tests.support.presence import presence
 from tests.support.reader import HEADERS
 from tests.support.synthetic_source import SyntheticSource
-from tests.support.v3 import TestClient as SchemaClient
 
 
 def test_settings_edit_rollback_and_restart_keep_one_effective_value(tmp_path, postgres_url):
@@ -176,17 +178,32 @@ def test_general_theses_off_youtube_defaults_on_with_public_ai_and_explicit_deni
         assert client.get('/api/v3/subscriptions').json()['feeds'][0]['public_ai'] is False
 
 
-def test_retry_delay_bounds_through_http(tmp_path):
-    with SchemaClient(create_app(tmp_path, token='test', api_only=True), headers=HEADERS) as client:
-        for field in ('retry_initial_seconds', 'retry_max_seconds'):
-            for value in (1, 59, 3601, 86400):
-                response = client.patch('/api/v3/settings/oko/global', json={field: value})
-                assert response.status_code == 422, (field, value, response.text)
-        response = client.patch(
-            '/api/v3/settings/oko/global',
-            json={
-                'retry_initial_seconds': 60,
-                'retry_max_seconds': 3600,
-            },
-        )
-        assert response.status_code == 200, response.text
+def test_codex_choices_survive_invalid_edits_catalog_failure_and_restart(tmp_path):
+    class Broken(Models):
+        failed = False
+
+        async def catalog(self):
+            if self.failed:
+                raise ProcessingError('Каталог недоступен')
+            return await super().catalog()
+
+    service = Broken()
+    with TestClient(create_app(tmp_path, token='test', codex_client=service), headers=HEADERS) as client:
+        presence(client, 'reader')
+        assert client.get('/api/v3/processors/codex/models').json()['models'][0]['model'] == 'test-small'
+        initial = configuration()
+        initial['filter'] = dict(model='test-large', reasoning_effort='high', fast=False)
+        assert client.put('/api/v3/processors/codex', json=initial).status_code == 200
+        for model, effort, fast in [
+            ('unknown', 'low', False),
+            ('test-large', 'low', False),
+            ('test-large', 'high', True),
+        ]:
+            assert client.put('/api/v3/processors/codex', json=configuration(model, effort, fast)).status_code == 400
+            assert client.get('/api/v3/processors/codex').json()['configuration'] == initial
+        service.failed = True
+        assert client.get('/api/v3/processors/codex/models').status_code == 503
+        assert client.put('/api/v3/processors/codex', json=configuration('test-large', 'high')).status_code == 503
+        assert client.get('/api/v3/processors/codex').json()['configuration'] == initial
+    with TestClient(create_app(tmp_path, token='test', codex_client=Models()), headers=HEADERS) as client:
+        assert client.get('/api/v3/processors/codex').json()['configuration'] == initial

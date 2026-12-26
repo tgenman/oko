@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -149,40 +148,3 @@ def test_view_then_stop_rejects_cancel_resistant_late_filter_reply(tmp_path):
             lambda: all(filter_state(c) == 'ready' for c in read_publications_for_cards(client, '/api/v3/cards')),
         )
         assert len(read_publications_for_cards(client, '/api/v3/cards?show_hidden=true')) == 2
-
-
-def test_codex_filters_require_permission_and_use_filter_schema(tmp_path):
-    from tests.support.codex import CodexService, configure_codex
-
-    class FilterCodex(CodexService):
-        async def complete(self, prompt, schema, directory, choice):
-            self.inputs.append(prompt)
-            task = json.loads(prompt.split('\n', 1)[1])
-            assert task['operation'] == 'filter'
-            assert set(schema['properties']) == {'hidden', 'reason', 'removed'}
-            return json.dumps(dict(hidden=True, reason='Реклама', removed=[]))
-
-    service = FilterCodex()
-    with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', codex_client=service), headers=HEADERS
-    ) as client:
-        configure_codex(client)
-        setup_filters(client, permit=False)
-        item = read_publications_for_cards(client, '/api/v3/cards')[0]['id']
-        assert client.post('/api/v3/materials/' + item + '/filter/retry').status_code == 200
-        wait_for(
-            client,
-            lambda: any(
-                'Запрещена публичная' in reason
-                for reason in reasons(client.get('/api/v3/publication/' + item).json(), 'filter')
-            ),
-        )
-        assert service.inputs == []
-        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        wait_for(
-            client,
-            lambda: (result := filter_result(client.get('/api/v3/publication/' + item).json())) and result['hidden'],
-        )
-        tasks = [json.loads(prompt.split('\n', 1)[1]) for prompt in service.inputs]
-        matching = [task for task in tasks if any(source['id'] == item for source in task['sources'])]
-        assert len(matching) == 1

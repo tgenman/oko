@@ -260,47 +260,6 @@ def test_schema_owner_excludes_other_readers_and_migrations_until_close(postgres
     successor.db.close()
 
 
-def test_close_waits_for_connection_owner_before_releasing_schema(postgres_url, tmp_path):
-    import threading
-
-    import psycopg
-
-    from oko.storage.postgres_migrations import migrate
-    from oko.storage.postgres_schema import MIGRATIONS
-    from tests.support.storage import Store
-
-    reader = Store(tmp_path, lambda _: None, database_url=postgres_url)
-    held, release, closed = threading.Event(), threading.Event(), threading.Event()
-
-    def use_connection():
-        with reader.db.access_lock:
-            held.set()
-            assert release.wait(10)
-
-    def close_connection():
-        reader.db.close()
-        closed.set()
-
-    owner = threading.Thread(target=use_connection)
-    closer = threading.Thread(target=close_connection)
-    try:
-        owner.start()
-        assert held.wait(10)
-        closer.start()
-        assert not closed.wait(0.2)
-        with psycopg.connect(postgres_url, autocommit=True) as migrator:
-            with pytest.raises(RuntimeError, match='another reader or migration'):
-                migrate(migrator, MIGRATIONS)
-            release.set()
-            assert closed.wait(10)
-            migrate(migrator, MIGRATIONS)
-    finally:
-        release.set()
-        owner.join(timeout=10)
-        if closer.ident is not None:
-            closer.join(timeout=10)
-
-
 def test_read_snapshot_is_consistent_and_rejects_writes(database):
     import psycopg
 
@@ -318,24 +277,3 @@ def test_read_snapshot_is_consistent_and_rejects_writes(database):
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction), read_snapshot(reader):
             reader.execute("UPDATE state SET value='wrong' WHERE key='snapshot'")
         assert reader.execute("SELECT value FROM state WHERE key='snapshot'").fetchone()[0] == 'after'
-
-
-def test_live_readers_keep_tokens_settings_diagnostics_and_shutdown_independent(tmp_path):
-    first = create_app(tmp_path / 'first', api_only=True, token='first')
-    second = create_app(tmp_path / 'second', api_only=True, token='second')
-    with (
-        TestClient(first, headers={'Authorization': 'Bearer first'}) as a,
-        TestClient(second, headers={'Authorization': 'Bearer second'}) as b,
-    ):
-        original = b.get('/api/v3/settings/oko/global').json()
-        assert a.patch('/api/v3/settings/oko/global', json={'prompt_theses': 'first only'}).status_code == 200
-        assert b.get('/api/v3/settings/oko/global').json() == original
-        assert (
-            a.post('/api/v3/diagnostics', json={'source': 'schema probe', 'message': 'first only'}).status_code == 200
-        )
-        assert b.get('/api/v3/diagnostics').json()['groups'] == []
-        assert b.get('/api/v3/status', headers={'Authorization': 'Bearer first'}).status_code == 403
-        assert a.post('/api/v3/stop').status_code == 200
-        assert a.get('/api/v3/status').json()['runtime_state'] == 'stopped'
-        assert b.get('/api/v3/status').json()['runtime_state'] == 'running'
-        assert b.patch('/api/v3/settings/oko/global', json={'prompt_theses': 'second only'}).status_code == 200

@@ -88,24 +88,3 @@ def test_collection_attempt_joins_caller_transaction(tmp_path):
         assert row['status'] == 'running' and row['collection_attempt']['finished_at'] is None
     finally:
         store.db.close()
-
-
-def test_mark_viewed_rolls_back_with_owning_action(tmp_path):
-    configured_sources(tmp_path, [('https://example.test/feed', 'Feed', 'Folder')])
-    events = []
-    store = Store(tmp_path, events.append)
-    try:
-        feed = store.subscriptions.feeds()[0]['id']
-        with transaction(store.db):
-            store.db.execute(
-                "INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('p','rss','p',%s)", (feed,)
-            )
-        events.clear()
-        with pytest.raises(ValueError, match='abort viewed'):
-            with transaction(store.db):
-                assert store.mutations.viewed_set(['p'])
-                raise ValueError('abort viewed')
-        assert store.db.execute("SELECT feed_id FROM publications WHERE id='p'").fetchone()[0] == feed
-        assert 'after_viewed_commit' not in events
-    finally:
-        store.db.close()

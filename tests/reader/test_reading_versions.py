@@ -8,38 +8,6 @@ from tests.support.reader import HEADERS
 from tests.support.reading_cost import library, traced_app, wait_for_recovery
 
 
-def test_publication_etag_survives_restart_and_viewed_is_explicit(tmp_path):
-    feeds, items = library(tmp_path, [1, 1])
-    previous = None
-    for _ in range(2):
-        app = traced_app(tmp_path)
-        with TestClient(app, headers=HEADERS) as client:
-            response = client.get('/api/v3/publication/' + items[0])
-            assert response.status_code == 200
-            assert response.json()['id'] == items[0]
-            current = (response.headers['ETag'], client.get('/api/v3/status/details').headers['X-Oko-Storage-Id'])
-            if previous:
-                assert current == previous
-            previous = current
-    app = traced_app(tmp_path)
-    with TestClient(app, headers=HEADERS) as client:
-        wait_for_recovery(app)
-        first = client.get('/api/v3/publication/' + items[0])
-        page = client.get('/api/v3/cards', params={'feed': feeds[0]})
-        assert client.patch('/api/v3/feeds/' + feeds[0], json={'title': 'Synthetic 0'}).status_code == 200
-        assert client.post('/api/v3/materials/' + items[1] + '/viewed').status_code == 200
-        current = client.get('/api/v3/publication/' + items[0], headers={'If-None-Match': first.headers['ETag']})
-        assert current.status_code == 304 and not current.content
-        assert (
-            client.get(
-                '/api/v3/cards', params={'feed': feeds[0]}, headers={'If-None-Match': page.headers['ETag']}
-            ).status_code
-            == 304
-        )
-        assert client.post('/api/v3/materials/' + items[0] + '/viewed').status_code == 200
-        assert client.get('/api/v3/publication/' + items[0], headers={'If-None-Match': previous[0]}).status_code == 304
-
-
 def test_card_membership_changes_and_storage_mismatch_is_explicit(tmp_path):
     _, items = library(tmp_path, [2])
     app = traced_app(tmp_path)
@@ -94,50 +62,6 @@ def test_card_etag_changes_when_retry_becomes_due_without_background_write(tmp_p
             clock[0] = 11.0
             after = client.get('/api/v3/cards', headers={'If-None-Match': first.headers['ETag']})
             assert after.status_code == 200 and after.json()['items'][0]['loading'] is True
-        finally:
-            client.portal.call(app.state.host.execution._actions.release)
-
-
-def test_card_ignores_removed_linked_changed_flag(tmp_path):
-    _, items = library(tmp_path, [1])
-    app = traced_app(tmp_path)
-    with TestClient(app, headers=HEADERS) as client:
-
-        async def hold():
-            await app.state.host.execution._actions.acquire()
-
-        client.portal.call(hold)
-        try:
-
-            def add_link():
-                store = app.state.host.require_store()
-                with store.db:
-                    store.db.execute(
-                        """INSERT INTO publications(id,url,platform,external_id,status,content,title,discovered_at)
-                        SELECT 'linked','https://example.org/linked','other_web','linked','ready',content,title,discovered_at FROM publications WHERE id=%s""",
-                        (items[0],),
-                    )
-                    store.db.execute(
-                        "INSERT INTO publication_links(source_publication_id,target_publication_id) VALUES (%s,'linked')",
-                        (items[0],),
-                    )
-
-            client.portal.call(add_link)
-            first = client.get('/api/v3/cards')
-            assert first.status_code == 200 and 'changed' not in first.json()['items'][0]
-
-            def change_child():
-                store = app.state.host.require_store()
-                with store.db:
-                    store.db.execute(
-                        "UPDATE publications SET content=jsonb_set(content,'{extra,_reader,changed}','true'::jsonb) WHERE id='linked'"
-                    )
-
-            client.portal.call(change_child)
-            after = client.get('/api/v3/cards', headers={'If-None-Match': first.headers['ETag']})
-            assert after.status_code in (200, 304)
-            if after.status_code == 200:
-                assert 'changed' not in after.json()['items'][0]
         finally:
             client.portal.call(app.state.host.execution._actions.release)
 

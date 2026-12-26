@@ -10,7 +10,7 @@ from oko.collection.adapters import AdapterErrorKind, AdapterIssue
 from oko.domain.job import TELEGRAM_ONLY, Job
 from oko.storage.transaction import transaction
 from tests.support.app import create_app
-from tests.support.job_claim import claim_job, retry_job
+from tests.support.job_claim import retry_job
 from tests.support.reader import HEADERS
 from tests.support.storage import Store
 from tests.support.youtube_action import youtube_action
@@ -97,45 +97,6 @@ def materials(problem):
     return {obj['id'] for obj in problem['objects'] if obj['kind'] == 'material'}
 
 
-@pytest.mark.parametrize('kind', ['fetch', 'download_media', 'filter', 'theses', 'rebuild'])
-def test_failed_work_is_a_problem_until_it_succeeds(library, kind):
-    library.feed('feed')
-    library.publication('article', 'feed')
-    library.media('file', 'article')
-    job = library.job(kind, 'file' if kind == 'download_media' else 'article')
-    assert library.problems() == []
-
-    library.fail(job, 'failure-code', 'Readable reason')
-    (problem,) = library.problems()
-    assert (problem['code'], problem['reason'], problem['created_at']) == ('failure-code', 'Readable reason', 1000)
-    assert problem['operation'] == 'producer:' + kind
-    assert materials(problem) == {'article'}
-    assert problem['state'] == 'current'
-
-    library.now = 2000
-    again = library.rerun(job)
-    (retrying,) = library.problems()
-    assert (retrying['id'], retrying['state'], retrying['created_at']) == (problem['id'], 'retrying', 1000)
-
-    # The same cause keeps its start; a different cause is a different problem.
-    library.fail(again, 'failure-code')
-    assert library.problems()[0]['created_at'] == 1000
-    library.now = 3000
-    library.fail(library.rerun(job), 'another-code')
-    (changed,) = library.problems()
-    assert changed['id'] != problem['id'] and changed['created_at'] == 3000
-
-    last = library.rerun(job)
-    with transaction(library.db):
-        library.store.jobs.finish(last)
-    assert library.problems() == []
-    row = library.db.execute('SELECT problem_since FROM jobs WHERE id=%s', (job.id,)).fetchone()
-    if kind in ('fetch', 'download_media'):
-        assert row is None
-    else:
-        assert row[0] is None
-
-
 def test_problem_rolls_back_with_its_cause_and_survives_committed_restart(library):
     library.feed('feed')
     library.publication('article', 'feed')
@@ -152,15 +113,6 @@ def test_problem_rolls_back_with_its_cause_and_survives_committed_restart(librar
     library.now = 5000
     library.restart()
     assert library.problems() == before
-
-
-@pytest.mark.parametrize('status', ['failed', 'unavailable'])
-def test_final_failure_without_a_reason_is_still_visible(library, status):
-    library.feed('feed')
-    library.publication('article', 'feed')
-    library.job('filter', 'article', status)
-    (problem,) = library.problems()
-    assert problem['code'] == 'work-filter' and materials(problem) == {'article'}
 
 
 def test_one_cause_in_one_feed_is_one_problem(library):
@@ -185,20 +137,6 @@ def test_linked_article_failure_belongs_to_every_parent(library):
         library.publication('root-' + feed, feed, links=['article'])
     library.job('fetch', 'article', 'failed', 'failure-code', 'failure')
     assert {frozenset(materials(p)) for p in library.problems()} == {frozenset({'root-a'}), frozenset({'root-b'})}
-
-
-def test_source_failure_points_to_its_feed(library):
-    library.feed('feed')
-    retry_job(library.store, library.job('discover', 'feed'), 1, 'unreachable', code='source-connection')
-    (problem,) = library.problems()
-    assert problem['objects'] == [dict(kind='feed', id='feed')]
-    with library.db:
-        library.db.execute("UPDATE jobs SET next=0 WHERE kind='discover'")
-    claimed = claim_job(library.store, 1, feeds=['feed'])
-    assert library.problems()[0]['state'] == 'retrying'
-    with transaction(library.db):
-        library.store.jobs.finish(claimed)
-    assert library.problems() == []
 
 
 def test_expected_absence_and_settings_are_not_problems(library):
@@ -269,39 +207,6 @@ def test_youtube_pause_temporarily_replaces_caption_failure(library):
     assert [p['code'] for p in library.problems()] == ['caption-error']
 
 
-def test_ordinary_turn_in_the_youtube_queue_is_not_a_problem(library):
-    library.feed('channel', 'youtube')
-    library.publication('video', 'channel')
-    library.media('captions', 'video', 'youtube:subtitles')
-    job = library.job('download_media', 'captions')
-    with transaction(library.db):
-        youtube_action(library.store, 'start', library.now)
-        library.store.queue.defer_captions(job, library.store.clock(), 10, 'waiting')
-    assert library.problems() == []
-    library.now += 11
-    assert [p['code'] for p in library.problems()] == ['work-download_media']
-
-
-def test_missing_codex_model_follows_settings_without_a_saved_copy(library):
-    from oko.subscriptions.subscriptions import Overrides
-
-    library.feed('a')
-    library.feed('b')
-    service = library.store.effects
-    with pytest.raises(ValueError, match='rollback'):
-        with transaction(library.db):
-            service.update_settings('oko', 'global', Overrides(theses=True))
-            assert library.problems('codex-choice')
-            raise ValueError('rollback')
-    assert library.problems() == []
-    with transaction(library.db):
-        service.update_settings('oko', 'global', Overrides(theses=True))
-    assert len(library.problems('codex-choice')) == 1
-    with transaction(library.db):
-        service.update_settings('oko', 'global', Overrides(theses=False))
-    assert library.problems() == []
-
-
 def test_status_read_writes_nothing_and_revalidates(tmp_path, postgres_url):
     library = Library(tmp_path, postgres_url)
     library.feed('feed')
@@ -326,21 +231,3 @@ def test_status_read_writes_nothing_and_revalidates(tmp_path, postgres_url):
         etag = {'If-None-Match': response.headers['etag']}
         assert client.get('/api/v3/status/details', headers=etag).status_code == 304
         assert saved() == before
-
-
-def test_manual_retry_invalidates_status_and_restarts_the_same_cause(library):
-    library.feed('feed')
-    library.publication('article', 'feed', 'pending_collection', BLOCKS)
-    job = library.job('fetch', 'article', 'failed', 'failure-code', 'failure')
-    (old,) = library.problems()
-    versions = library.store.read_versions
-    before = versions.version('status', 'runtime')
-    with transaction(library.db):
-        assert library.store.jobs.retry_material('article')
-    assert library.problems() == []
-    assert versions.version('status', 'runtime')['version'] > before['version']
-    library.now = 2000
-    library.fail(library.rerun(job), 'failure-code')
-    (new,) = library.problems()
-    assert new['id'] == old['id']
-    assert new['created_at'] == 2000

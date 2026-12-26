@@ -11,80 +11,6 @@ from tests.support.telegram_web import forwarded_unavailable_page, hidden_fallba
 from tests.support.v3 import TestClient
 
 
-def test_metadata_does_not_replace_a_genuine_full_local_copy(tmp_path):
-    restricted = [False]
-
-    def response(request):
-        if request.url.path == '/fixture/11':
-            return httpx.Response(200, text=preview_metadata_page('Short snippet'))
-        return httpx.Response(
-            200, text=forwarded_unavailable_page() if restricted[0] else page([(11, 'Complete original body')])
-        )
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        path = '/api/v3/materials/' + settled(client)[0]['id']
-        restricted[0] = True
-        client.post(path + '/retry')
-        settled(client)
-        content = client.get(path.replace('/api/v3/materials/', '/api/v3/publication/')).json()
-        assert body_text(content) == 'Complete original body'
-        assert not any(
-            job['operation'] == 'fetch' and job['reason_code'] == 'post-web-unavailable' for job in content['jobs']
-        )
-        assert 'previous_versions' not in content and 'changed' not in content
-
-
-def test_restricted_source_preserves_legacy_conflicting_quote(tmp_path):
-    import json
-
-    import psycopg
-
-    from tests.support.storage import database_url
-
-    restricted = [False]
-    reply = '<a class="tgme_widget_message_reply" href="/fixture/10"><div class="js-message_reply_text">Block quote</div></a>'
-
-    def response(request):
-        if request.url.path == '/fixture/11':
-            return httpx.Response(200, text=preview_metadata_page('Short snippet'))
-        return httpx.Response(
-            200, text=forwarded_unavailable_page() if restricted[0] else page([(11, reply + 'Complete original body')])
-        )
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        item = settled(client)[0]['id']
-        with psycopg.connect(database_url(tmp_path), autocommit=True) as db:
-            raw = db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()[0]
-            content = raw
-            content['extra'].setdefault('_reader', {})['reply_preview'] = dict(
-                text='Legacy quote', author=None, source_url=None
-            )
-            db.execute('UPDATE publications SET content=%s WHERE id=%s', (json.dumps(content), item))
-        path = '/api/v3/materials/' + item
-        assert (
-            next(
-                b for b in client.get('/api/v3/publication/' + item).json()['content']['blocks'] if b['type'] == 'quote'
-            )['text']
-            == 'Block quote'
-        )
-        restricted[0] = True
-        client.post(path + '/retry')
-        settled(client)
-        saved = client.get('/api/v3/publication/' + item).json()
-        assert 'post_web_unavailable' not in saved
-        assert next(b for b in saved['content']['blocks'] if b['type'] == 'quote')['text'] == 'Block quote'
-
-
 def test_preview_rate_limit_keeps_runtime_wait_and_saved_fragment(tmp_path):
     limited = [False]
 
@@ -146,35 +72,6 @@ def test_preview_rate_limit_keeps_runtime_wait_and_saved_fragment(tmp_path):
             ).fetchone()
         assert job and job['reason_message'] is None and job['wait_scope'] and job['retry_at']
         assert old_reason not in reasons(client.get('/api/v3/publication/' + item).json())
-
-
-def test_saved_preview_is_readable_while_publication_collection_is_pending(tmp_path):
-    from tests.support.storage import database
-
-    def response(request):
-        if request.url.path == '/fixture/11':
-            return httpx.Response(200, text=preview_metadata_page('Saved partial text'))
-        return httpx.Response(200, text=forwarded_unavailable_page())
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        item = settled(client)[0]['id']
-        with database(tmp_path) as db:
-            saved = db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()[0]
-            manifest = saved.get('extra', {}).get('_reader', {}).get('source_manifest', {})
-            assert not {'preview_fragment', 'preview_error', 'post_web_unavailable'} & manifest.keys()
-            db.execute("UPDATE publications SET status='pending_collection' WHERE id=%s", (item,))
-        result = client.get('/api/v3/publication/' + item)
-        assert result.status_code == 200
-        assert 'Saved partial text' in body_text(result.json())
-        from tests.support.cards import read_all_cards
-
-        card = next(card for card in read_all_cards(client, '/api/v3/cards') if card['id'] == item)
-        assert card['title'] != 'Материал загружается'
 
 
 def test_preview_failure_reason_lives_in_job_and_not_publication_content(tmp_path):

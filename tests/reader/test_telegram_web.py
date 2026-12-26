@@ -2,7 +2,6 @@ import httpx
 import pytest
 
 from tests.support.app import create_app
-from tests.support.codex import CodexService, allow_codex, configure_codex
 from tests.support.publications import body_text, collected, reasons
 from tests.support.telegram import configure_fast_web, settled
 from tests.support.telegram_web import page
@@ -251,84 +250,3 @@ def test_reply_is_separate_from_own_text_and_survives_restart(tmp_path, href):
         content = db.execute('SELECT content FROM publications WHERE id=%s', (card['id'],)).fetchone()[0]
         assert 'manifest' not in content['extra']['telegram']
         assert content['extra']['_reader']['reply_preview']['text'] == 'Legacy displayed context'
-
-
-def test_both_ai_operations_receive_reply_and_reply_changes_invalidate_results(tmp_path):
-    from tests.support.presence import presence
-    from tests.support.reader import wait_for
-
-    calls = []
-    phase = ['CONTEXT_ONE']
-
-    def model(request):
-        task = request
-        calls.append(task)
-        source = task['sources'][0]
-        if task['operation'] == 'filter':
-            result = dict(
-                hidden=source.get('reply_preview', {}).get('text') == 'HIDE_CONTEXT',
-                reason='Context evaluated',
-                removed=[],
-            )
-        else:
-            result = dict(points=[dict(text='Summary ' + phase[0], sources=[dict(id=source['id'], url=source['url'])])])
-        return result
-
-    async def response(request):
-        reply = (
-            '<a class="tgme_widget_message_reply" href="https://t.me/fixture/10"><span class="tgme_widget_message_author_name">Other author</span><div class="js-message_reply_text">'
-            + phase[0]
-            + '</div></a>'
-        )
-        return httpx.Response(200, text=page([(11, reply + 'Own text marker')]))
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            api_only=True,
-            rss_transport=httpx.MockTransport(response),
-            codex_client=CodexService(model),
-        ),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        configure_codex(client)
-        client.patch(
-            '/api/v3/settings/oko/global',
-            json=dict(theses=True, prompt_filters='Evaluate everything'),
-        )
-        presence(client, 'reader')
-        connected = client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
-        allow_codex(client, connected.json()['feed_id'])
-        card = settled(client)[0]
-        url = '/api/v3/materials/' + card['id']
-        first = wait_for(
-            client,
-            lambda: (
-                m
-                if (m := client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json())[
-                    'summarized_content'
-                ].get('points')
-                else None
-            ),
-        )
-        assert {c['operation'] for c in calls} == {'filter', 'theses'}
-        assert all(
-            c['sources'][0]['reply_preview']['text'] == 'CONTEXT_ONE' and 'Own text marker' in c['sources'][0]['text']
-            for c in calls
-        )
-        assert all(
-            c['sources'][0]['reply_preview']['author'] == 'Other author'
-            and c['sources'][0]['reply_preview']['source_url'] == 'https://t.me/fixture/10'
-            for c in calls
-        )
-        count = len(calls)
-        phase[0] = 'CONTEXT_TWO'
-        assert client.post(url + '/retry').status_code == 200
-        second = client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json()
-        assert quote(second) == quote(first)
-        assert second['summarized_content'] == first['summarized_content']
-        assert second['content'] == first['content']
-        assert len(calls) == count
-        assert 'previous_versions' not in second

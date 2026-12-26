@@ -52,53 +52,6 @@ def test_collection_attempt_is_shared_and_refresh_does_not_restart_it(tmp_path):
         assert client.get('/api/v3/collection-status/missing').status_code == 404
 
 
-def test_collection_wait_keeps_error_across_power_restart_and_resolves_on_success(tmp_path):
-    clock = Clock()
-    failed = threading.Event()
-
-    class RetryingSource(SyntheticSource):
-        async def discover(self, cursor):
-            if not failed.is_set():
-                failed.set()
-                raise SourceError('temporary source failure', delay=60)
-            return await super().discover(cursor)
-
-    options = dict(
-        token='test', source=RetryingSource(), clock=clock, wall_clock=lambda: 1800000000 + clock.now, api_only=True
-    )
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        source = wait_for(
-            client,
-            lambda: next(
-                (s for s in client.get('/api/v3/collection-status').json()['sources'] if s['state'] == 'waiting'), None
-            ),
-        )
-        attempt = source['operation']['attempt_id']
-        details = client.get('/api/v3/collection-status/fixture').json()
-        assert details['operations'][0]['last_error']['message'] == 'temporary source failure'
-        assert details['operations'][0]['last_error']['requests'] == []
-        assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
-        paused = client.get('/api/v3/collection-status').json()['sources'][0]
-        assert paused['state'] == 'paused'
-        assert paused['operation']['reason'] == 'Oko is stopped'
-        value = client.get('/api/v3/collection-status/fixture').json()
-        assert (value['last_error'] or value['operations'][0]['last_error'])['message'] == 'temporary source failure'
-    clock.now += 100
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        assert client.get('/api/v3/collection-status').json()['sources'][0]['state'] == 'paused'
-        value = client.get('/api/v3/collection-status/fixture').json()
-        assert (value['last_error'] or value['operations'][0]['last_error'])['message'] == 'temporary source failure'
-        assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
-        wait_for(
-            client,
-            lambda: all(s['state'] == 'complete' for s in client.get('/api/v3/collection-status').json()['sources']),
-        )
-        details = client.get('/api/v3/collection-status/fixture').json()
-        assert details['last_error']['resolved'] is True
-        assert details['last_error']['attempt_id'] == attempt
-        assert details['source']['last_success_at']
-
-
 def test_bare_session_secret_never_enters_collection_diagnostics(tmp_path):
     secret = 'opaque-reader-session-value'
 

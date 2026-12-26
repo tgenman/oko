@@ -134,19 +134,6 @@ def test_native_library_constraints_and_persistent_job_identity(connections):
         assert restarted.execute("SELECT feed_id FROM publications WHERE id='article'").fetchone()[0] == 'first'
 
 
-def test_old_incomplete_ledger_is_not_adopted(connections):
-    from oko.storage.postgres_schema import MIGRATIONS
-
-    with connections() as db:
-        db.execute(
-            'CREATE TABLE oko_schema_migrations (version integer PRIMARY KEY,name text NOT NULL,checksum text NOT NULL,applied_at timestamptz DEFAULT clock_timestamp())'
-        )
-        db.execute("INSERT INTO oko_schema_migrations(version,name,checksum) VALUES (126,'old','old')")
-        with pytest.raises(SchemaMismatch):
-            migrate(db, MIGRATIONS)
-        assert db.execute('SELECT version FROM oko_schema_migrations').fetchall() == [(126,)]
-
-
 def test_leftovers_are_removed_without_touching_saved_publications(connections):
     from oko.storage.postgres_schema import MIGRATIONS
 

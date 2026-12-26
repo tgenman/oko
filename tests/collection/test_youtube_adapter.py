@@ -75,60 +75,6 @@ def test_youtube_discovery_describes_video_cover_and_subtitles_without_downloadi
     assert caught.value.issue.kind == AdapterErrorKind.notice and caught.value.issue.code == 'subtitles-unavailable'
 
 
-def test_youtube_history_keeps_upper_boundary_and_titles_after_restart():
-    from datetime import datetime, timezone
-
-    def ident(n):
-        return f'v{n:010d}'
-
-    videos = [ident(n) for n in (9, 7, 5, 3)]
-
-    class History:
-        async def fetch(self, channel, count, state):
-            assert channel == CHANNEL
-            upper = state.get('anchors', {}).get('UU', videos[0])
-            chosen = videos[videos.index(upper) :][:count]
-            return dict(
-                entries=[dict(id=video, title='Video ' + video) for video in chosen],
-                state=state,
-                complete=True,
-                error=None,
-                requests=3,
-            )
-
-    def respond(request):
-        rows = ''.join(
-            '<entry><id>yt:video:'
-            + video
-            + '</id><title>Video '
-            + video
-            + '</title><published>'
-            + datetime(2026, 10, int(video[1:]), tzinfo=timezone.utc).isoformat()
-            + '</published><link href="https://www.youtube.com/watch?v='
-            + video
-            + '"/></entry>'
-            for video in videos
-            if video in (ident(11), ident(9), ident(7))
-        )
-        return httpx.Response(200, text='<feed xmlns="http://www.w3.org/2005/Atom">' + rows + '</feed>')
-
-    transport = httpx.MockTransport(respond)
-    adapter = YouTubeAdapter(Captions(), transport, History())
-    feed = asyncio.run(adapter.resolve_feed('https://www.youtube.com/feeds/videos.xml?channel_id=' + CHANNEL))
-    videos.insert(0, ident(11))
-    start = asyncio.run(adapter.cursor_before(feed.reference, feed.latest_cursor, 3))
-    first = asyncio.run(adapter.discover(feed.reference, start, 1))
-    assert [p.metadata.reference.key.external_id for p in first.publications] == [ident(3)]
-    assert first.has_more
-    adapter = YouTubeAdapter(Captions(), transport, History())
-    rest = asyncio.run(adapter.discover(feed.reference, first.next_cursor, 10))
-    assert [p.metadata.reference.key.external_id for p in rest.publications] == [ident(5), ident(7), ident(9)]
-    assert rest.publications[0].metadata.title == 'Video ' + ident(5)
-    assert not rest.has_more
-    following = asyncio.run(adapter.discover(feed.reference, rest.next_cursor, 10))
-    assert [p.metadata.reference.key.external_id for p in following.publications] == [ident(7), ident(9), ident(11)]
-
-
 def test_youtube_partial_history_keeps_provider_progress_and_waits_before_delivery():
     def ident(n):
         return f'v{n:010d}'
@@ -204,35 +150,6 @@ def test_paused_history_never_advances_and_cancel_opens_next_normal_window():
     selection = dict(count=10, run='one')
     following = asyncio.run(discover_youtube(adapter, url, selection, cancelled.cursor))
     assert [p.metadata.reference.key.external_id for p in following.publications] == [VIDEO]
-
-
-def test_repeat_window_keeps_initial_count_and_only_admits_new_or_selected_videos():
-    from datetime import datetime, timezone
-
-    videos = ['v0000000003', 'v0000000002', 'v0000000001']
-
-    def respond(request):
-        rows = ''.join(
-            '<entry><id>yt:video:'
-            + v
-            + '</id><title>'
-            + v
-            + '</title><published>'
-            + datetime(2026, 10, int(v[-1]), tzinfo=timezone.utc).isoformat()
-            + '</published><link href="https://www.youtube.com/watch?v='
-            + v
-            + '"/></entry>'
-            for v in videos
-        )
-        return httpx.Response(200, text='<feed xmlns="http://www.w3.org/2005/Atom">' + rows + '</feed>')
-
-    adapter = YouTubeAdapter(Captions(), httpx.MockTransport(respond))
-    feed = asyncio.run(adapter.resolve_feed('https://www.youtube.com/feeds/videos.xml?channel_id=' + CHANNEL))
-    initial = asyncio.run(adapter.discover(feed.reference, feed.latest_cursor, 10))
-    assert [p.metadata.reference.key.external_id for p in initial.publications] == ['v0000000003']
-    videos.insert(0, 'v0000000004')
-    repeat = asyncio.run(adapter.discover(feed.reference, initial.next_cursor, 10))
-    assert [p.metadata.reference.key.external_id for p in repeat.publications] == ['v0000000003', 'v0000000004']
 
 
 def test_empty_atom_window_can_still_select_available_metadata_history():

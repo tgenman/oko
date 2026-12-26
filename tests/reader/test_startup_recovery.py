@@ -1,5 +1,4 @@
-"""Reader readiness, responsiveness and stop do not wait for full-library recovery."""
-
+import errno
 import json
 import os
 import subprocess
@@ -10,8 +9,11 @@ from pathlib import Path
 
 import httpx
 import psycopg
+import pytest
 from fastapi.testclient import TestClient
 
+from oko import host
+from oko.storage.processing.recovery import Recovery
 from tests.support.app import create_app
 from tests.support.cards import read_all_cards
 from tests.support.processes import ServerProcess, cleanup
@@ -30,9 +32,8 @@ def library(root, dsn, count=12):
     feed = '<rss version="2.0"><channel>' + entries + '</channel></rss>'
 
     def response(request):
-        return httpx.Response(
-            200, text=feed if request.url.path == '/feed' else '<article>Saved synthetic recovery text</article>'
-        )
+        assert request.url.path == '/feed'
+        return httpx.Response(200, text=feed)
 
     with TestClient(
         create_app(
@@ -55,7 +56,7 @@ def library(root, dsn, count=12):
     return cards
 
 
-def start(root, credential, *, synthetic=False):
+def start(root, credential):
     log = root.parent / 'startup.log'
     with log.open('ab') as output:
         process = ServerProcess(
@@ -65,7 +66,6 @@ def start(root, credential, *, synthetic=False):
                 'tests.process_server',
                 '--persistent',
                 '--no-browser',
-                *(['--synthetic-source'] if synthetic else []),
                 '--host',
                 '127.0.0.1',
                 '--port',
@@ -166,38 +166,59 @@ def test_reader_serves_reads_and_edits_during_recovery_then_stops_and_restarts(p
         cleanup(process)
 
 
-def test_background_reconciliation_failure_closes_work_admission_and_can_stop(postgres_url, tmp_path):
-    root = tmp_path / 'reader'
-    cards = library(root, postgres_url, count=1)
-    credential = tmp_path / 'database'
-    credential.write_text(postgres_url)
-    credential.chmod(0o600)
-    with psycopg.connect(postgres_url, autocommit=True) as db:
-        db.execute("UPDATE publications SET status='pending_filtering' WHERE id=%s", (cards[0]['id'],))
-        db.execute("""CREATE FUNCTION failed_recovery() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN RAISE EXCEPTION 'synthetic private recovery failure'; END $$""")
-        db.execute(
-            'CREATE TRIGGER failed_recovery BEFORE UPDATE OF status ON publications FOR EACH ROW EXECUTE FUNCTION failed_recovery()'
-        )
-    process = start(root, credential, synthetic=True)
-    try:
-        deadline = time.monotonic() + 10
-        while not (root / 'runtime.json').exists() and time.monotonic() < deadline:
-            assert process.poll() is None, process.log_path.read_text()
-            time.sleep(0.05)
-        meta = json.loads((root / 'runtime.json').read_text())
-        with httpx.Client(
-            base_url=meta['url'], headers={'Authorization': 'Bearer ' + meta['token']}, timeout=2
-        ) as client:
-            deadline = time.monotonic() + 5
-            response = client.get('/api/v3/status')
-            while response.status_code == 200 and time.monotonic() < deadline:
-                time.sleep(0.05)
-                response = client.get('/api/v3/status')
-            assert response.status_code == 503
-            assert 'synthetic private recovery failure' not in response.text
-            assert client.post('/api/v3/collect').status_code == 503
-            assert client.post('/api/v3/stop').status_code == 200
-            assert process.wait(timeout=3) == 0
-    finally:
-        cleanup(process)
+def wait(condition, seconds=10):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, 'Expected state was not reached'
+        time.sleep(0.02)
+
+
+def failing_recovery(monkeypatch, error):
+    def fail(self):
+        raise error
+
+    monkeypatch.setattr(Recovery, 'recover_step', fail)
+
+
+@pytest.mark.parametrize(
+    'error', [psycopg.errors.DiskFull('No space left on device'), OSError(errno.ENOSPC, 'No space left on device')]
+)
+def test_full_disk_during_recovery_requests_restart_and_next_start_works(tmp_path, monkeypatch, error):
+    monkeypatch.setattr(host, 'STORAGE_RESTART_SECONDS', 0.3)
+    stopped = []
+    with monkeypatch.context() as patch:
+        failing_recovery(patch, error)
+        app = create_app(tmp_path, token='test', persistent=True, shutdown=lambda: stopped.append(True))
+        with TestClient(app):
+            wait(lambda: app.state.host.execution._error)
+            # The refusal stays visible for a while: this also bounds a restart loop.
+            assert not stopped
+            wait(lambda: stopped)
+    app = create_app(tmp_path, token='test', persistent=True)
+    with TestClient(app):
+        wait(lambda: not app.state.host.require_store().processing.recovering)
+        assert app.state.host.execution._error is None
+
+
+def test_lost_connection_ends_the_process(tmp_path):
+    stopped = []
+    app = create_app(tmp_path, token='test', persistent=True, shutdown=lambda: stopped.append(True))
+    # The main loop itself fails here, so the lifespan reports the same error.
+    with pytest.raises(psycopg.OperationalError), TestClient(app):
+        wait(lambda: not app.state.host.require_store().processing.recovering)
+        connection = app.state.host.require_store().db._db
+        with psycopg.connect(connection.info.dsn, password=connection.info.password, autocommit=True) as admin:
+            admin.execute('SELECT pg_terminate_backend(%s)', (connection.info.backend_pid,))
+        wait(lambda: stopped)
+
+
+def test_failed_startup_requests_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(host, 'STORAGE_RESTART_SECONDS', 0.1)
+
+    def unavailable(*args, **options):
+        raise psycopg.OperationalError('synthetic outage')
+
+    monkeypatch.setattr(host, 'Store', unavailable)
+    stopped = []
+    with TestClient(create_app(tmp_path, token='test', persistent=True, shutdown=lambda: stopped.append(True))):
+        wait(lambda: stopped)

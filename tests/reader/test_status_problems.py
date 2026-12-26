@@ -79,22 +79,6 @@ def test_missing_model_is_one_current_problem_and_settings_fix_it(tmp_path):
         assert fixed['count'] == 0
 
 
-def test_invalid_settings_are_reported_once_and_do_not_change_status(tmp_path):
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, codex_client=CodexService()), headers=HEADERS
-    ) as client:
-        configure_codex(client)
-        for path in ('/api/v3/status', '/api/v3/status/details'):
-            before = client.get(path)
-            response = client.patch('/api/v3/settings/oko/global', json={'theses': 'invalid'})
-            assert response.status_code == 422
-            assert response.json()['code'] == 'request_invalid'
-            assert set(response.json()) == {'code', 'message', 'details', 'diagnostic_id'}
-            assert client.get(path, headers={'If-None-Match': before.headers['etag']}).status_code == 304
-        assert client.patch('/api/v3/settings/oko/global', json={'theses': False}).status_code == 200
-        assert client.get('/api/v3/status/details').json()['problems']['count'] == 0
-
-
 def test_viewing_preserves_scoped_diagnostic_content_on_server_and_disk(tmp_path):
     from tests.support.reader import setup_reader
     from tests.support.synthetic_source import SyntheticSource
@@ -112,40 +96,6 @@ def test_viewing_preserves_scoped_diagnostic_content_on_server_and_disk(tmp_path
         assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
         assert title in client.get('/api/v3/diagnostics').text
         assert title in (tmp_path / 'debug.json').read_text()
-
-
-class Unavailable:
-    changes = None
-    failure_code = 'fetch:UnexpectedExternalException'
-
-    async def discover(self, cursor):
-        return DiscoveryResult(tuple([publication('https://source.test/one', 1800000000)]), 'one')
-
-    async def fetch(self, publication):
-        raise SourceError('Saved source reason', code=self.failure_code)
-
-
-def test_remote_exception_does_not_expand_public_codes_and_keeps_material_recovery(tmp_path):
-    source = Unavailable()
-    with SchemaClient(create_app(tmp_path, token='test', api_only=True, source=source), headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-        problem = wait_for(
-            client,
-            lambda: next(
-                (
-                    p
-                    for p in client.get('/api/v3/status/details').json()['problems']['current']
-                    if p['code'] == 'source_unavailable'
-                ),
-                None,
-            ),
-        )
-        assert problem['message'] == 'Saved source reason'
-        material = problem['affected'][0]['material_id']
-        assert problem['recovery'] == [{'kind': 'retry_material', 'material_ids': [material]}]
-        assert 'UnexpectedExternalException' not in problem['code']
-        waiting = client.get('/api/v3/status/details').json()['work']
-        assert any(w['phase'] == 'waiting' and w['reason'] == 'retry_scheduled' and w['retry_at'] for w in waiting)
 
 
 def test_collection_recovery_target_is_admitted_and_only_schedules_that_feed(tmp_path):

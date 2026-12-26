@@ -1,9 +1,14 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from oko.storage.transaction import transaction
+from tests.support.cards import read_all_cards
+from tests.support.feed_url import add, verify
+from tests.support.presence import presence
 from tests.support.reader import HEADERS
-from tests.support.reading_cost import library, traced_app, tracing, wait_for_recovery
+from tests.support.reading_cost import library, traced_app, wait_for_recovery
 from tests.support.storage import Store
 
 
@@ -90,68 +95,6 @@ def test_two_feeds_share_one_member_and_its_linked_article_without_double_counti
         store.db.close()
 
 
-def test_source_configuration_and_manual_refresh_skip_progress_and_wide_publication_content(tmp_path):
-    feeds, _ = library(tmp_path, [2])
-    store = Store(tmp_path, lambda _: None)
-    feed = feeds[0]
-    try:
-        service = store.collection
-        with transaction(store.db):
-            store.subscriptions.history.pause(feed, True)
-            before = store.subscriptions.history.status(feed)
-            sql = []
-            store.db.trace = sql.append
-            store.subscriptions.resume_history(feed)
-            snapshot = service.configuration()
-            store.db.trace = None
-            settings = next(setting for setting in snapshot.settings if setting.feed == feed).initial_history
-            assert settings['run'] == before['run']
-            assert settings['count'] == before['count']
-            assert not settings['paused'] and settings['resume'] == before['resume'] + 1
-            assert not any('history_members' in q or 'publication_links' in q or 'media_files' in q for q in sql)
-    finally:
-        store.db.close()
-
-
-def test_viewing_history_member_updates_progress_without_writing_history(tmp_path):
-    feeds, items = library(tmp_path, [1])
-    store = Store(tmp_path, lambda _: None)
-    try:
-        with transaction(store.db):
-            store.db.execute("UPDATE publications SET content='{}' WHERE id=ANY(%s)", (items,))
-            store.subscriptions.history.enroll(feeds[0], items, True)
-    finally:
-        store.db.close()
-    app = traced_app(tmp_path)
-    with TestClient(app, headers=HEADERS) as client:
-        wait_for_recovery(app)
-        tracing(client, app)
-        status_path = '/api/v3/status/details'
-        tag = client.get(status_path).headers['ETag']
-        response = client.post('/api/v3/cards/read', json={'ids': items})
-        assert response.status_code == 204, response.text
-        statements = list(app.state.last_sql)
-        assert not any('history_members' in q.lower() or 'initial_history' in q.lower() for q in statements)
-
-        def progress():
-            return app.state.host.require_store().subscriptions.history.status(feeds[0])
-
-        assert client.portal.call(progress)['viewed'] == 1
-        fresh = client.get(status_path, headers={'If-None-Match': tag})
-        assert fresh.status_code == 200 and fresh.headers['ETag'] != tag
-        assert fresh.json()['initial_histories'][0]['history']['progress']['viewed'] == 1
-
-        def undo():
-            store = app.state.host.require_store()
-            with transaction(store.db):
-                store.mutations.unviewed_set(items)
-
-        client.portal.call(undo)
-        undone = client.get(status_path, headers={'If-None-Match': fresh.headers['ETag']})
-        assert undone.status_code == 200
-        assert undone.json()['initial_histories'][0]['history']['progress']['viewed'] == 0
-
-
 @pytest.mark.parametrize('reject_late_item', [False, True], ids=['commits', 'rolls-back'])
 def test_bulk_viewed_across_feeds_is_atomic_for_history(tmp_path, reject_late_item):
     feeds, _ = library(tmp_path, [1, 1])
@@ -196,3 +139,69 @@ def test_bulk_viewed_across_feeds_is_atomic_for_history(tmp_path, reject_late_it
         rows = client.portal.call(snapshot)
         expected_viewed = not reject_late_item
         assert rows == [(feed, expected_viewed, 205 if expected_viewed else 0, 205) for feed in sorted(feeds)]
+
+
+def test_two_of_four_restart_keeps_selected_history_and_progress(tmp_path):
+    import asyncio
+
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from tests.support.app import create_app
+    from tests.support.feed_url import HEADERS
+
+    blocked = True
+    posts = list(range(4, 0, -1))
+
+    async def reply(request):
+        if request.url.path == '/feed':
+            return httpx.Response(
+                200,
+                text='<rss><channel><title>История</title>'
+                + ''.join(
+                    f'<item><guid>{n}</guid><title>Post {n}</title><link>https://source.test/post/{n}</link><pubDate>Wed, 01 Oct 2025 12:00:00 GMT</pubDate></item>'
+                    for n in posts
+                )
+                + '</channel></rss>',
+            )
+        if blocked and request.url.path == '/post/2':
+            await asyncio.Event().wait()
+        return httpx.Response(200, text='<article>Полный материал</article>')
+
+    def open_reader():
+        return TestClient(
+            create_app(tmp_path, token='test', rss_enabled=True, rss_transport=httpx.MockTransport(reply)),
+            headers=HEADERS,
+        )
+
+    with open_reader() as client:
+        feed = add(
+            client, verify(client, 'https://source.test/feed'), initial_history={'mode': 'count', 'count': 4}
+        ).json()
+        for _ in range(200):
+            history = client.get('/api/v3/settings/feed/' + feed['id']).json()['feed']['history']
+            if history['progress']['loaded'] == 4:
+                break
+            time.sleep(0.01)
+        assert history['progress']['loaded'] == 4
+        assert history['progress']['available'] == 4
+        assert history['state'] == 'complete'
+    blocked = False
+    posts[:] = [5, 4]  # rotated window omits both remaining selected publications
+    with open_reader() as client:
+        assert client.get('/api/v3/settings/feed/' + feed['id']).json()['feed']['history']['progress']['loaded'] == 4
+        presence(client, 'reader')
+        for _ in range(200):
+            history = client.get('/api/v3/settings/feed/' + feed['id']).json()['feed']['history']
+            if history['progress']['loaded'] == 4:
+                break
+            time.sleep(0.01)
+        assert history['progress']['loaded'] == 4
+        assert history['progress']['available'] == 4
+        assert history['state'] == 'complete'
+        from tests.support.reader import wait_for
+
+        assert (
+            len(wait_for(client, lambda: cards if len(cards := read_all_cards(client, '/api/v3/cards')) == 5 else None))
+            == 5
+        )

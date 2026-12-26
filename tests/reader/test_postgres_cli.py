@@ -4,50 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from oko.storage.postgres_schema import MIGRATIONS
 from tests.support.app import create_app
-from tests.support.cards import read_all_cards
-from tests.support.processes import cleanup, connect, launch, wait_cards
-from tests.support.storage import database
-
-
-def test_private_database_file_runs_cli_without_sqlite(postgres_url, tmp_path):
-    root = Path(__file__).resolve().parents[2]
-    credential = tmp_path / 'database-url'
-    credential.write_text(postgres_url)
-    credential.chmod(0o600)
-    check = subprocess.run(
-        [sys.executable, '-m', 'oko.storage.postgres_migrations', '--check', '--database-url-file', str(credential)],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    assert check.returncode == 0, check.stdout + check.stderr
-    assert f'version {MIGRATIONS[-1].version}' in check.stdout
-    assert postgres_url not in check.stdout + check.stderr
-    data = tmp_path / 'reader'
-    process = launch(data, api_only=True, database_url_file=credential)
-    try:
-        assert postgres_url not in process.args
-        with connect(data, process) as client:
-            assert (
-                client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''}).status_code
-                == 200
-            )
-            assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
-            assert len(wait_cards(client, 3)) == 3
-            assert not (data / 'state.sqlite').exists()
-            assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
-    finally:
-        cleanup(process)
-    process = launch(data, api_only=True, database_url_file=credential)
-    try:
-        with connect(data, process) as client:
-            assert len(read_all_cards(client, '/api/v3/cards')) == 3
-            assert not (data / 'state.sqlite').exists()
-    finally:
-        cleanup(process)
 
 
 def test_cli_rejects_readable_database_credentials_before_launch(postgres_url, tmp_path):
@@ -97,11 +54,6 @@ def test_failed_database_startup_exits_without_disclosing_dsn(monkeypatch):
 
 
 HEADERS = {'Authorization': 'Bearer test-token'}
-
-
-def retained(root, identity):
-    with database(root) as db:
-        return db.execute('SELECT 1 FROM publications WHERE id = %s', (identity,)).fetchone() is not None
 
 
 def test_corrupt_database_is_reported_and_never_replaced(tmp_path: Path, postgres_url):

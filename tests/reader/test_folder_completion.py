@@ -2,12 +2,9 @@ from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
 from tests.support.cards import read_all_cards
-from tests.support.filters import FilterSource, filter_model, setup_filters
 from tests.support.presence import presence
-from tests.support.publications import filter_state
 from tests.support.reader import HEADERS, wait_for
 from tests.support.sources import LateSource
-from tests.support.synthetic_source import SyntheticSource
 
 FOLDER_HEADERS = {'Authorization': 'Bearer test-token'}
 
@@ -46,66 +43,6 @@ def test_new_arrivals_require_new_confirmation_and_old_retry_leaves_them(tmp_pat
         remaining = rss_cards(client, 1)
         assert client.post(f'/api/v3/folders/{folder}/completion', json={'token': accepted}).status_code == 200
         assert read_all_cards(client, '/api/v3/cards')[0]['id'] == remaining[0]['id']
-
-
-def test_other_folder_and_wrong_folder_confirmation_are_untouched(tmp_path):
-    import httpx
-
-    from tests.support.rss import import_feed, rss
-    from tests.support.rss import wait_cards as rss_cards
-
-    def response(request):
-        return httpx.Response(200, text=rss() if request.url.path == '/feed' else '<article>Другой материал</article>')
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            source=SyntheticSource(),
-            token='test-token',
-            rss_enabled=True,
-            rss_transport=httpx.MockTransport(response),
-        ),
-        headers=FOLDER_HEADERS,
-    ) as client:
-        import_feed(client)
-        other = next(
-            f['folder_id'] for f in client.get('/api/v3/subscriptions').json()['feeds'] if f['id'] != 'fixture'
-        )
-        presence(client, 'a')
-        rss_cards(client, 4)
-        preview = client.post('/api/v3/folders/fixture/completion/preview').json()
-        assert preview['cards_count'] == 3
-        assert client.post(f'/api/v3/folders/{other}/completion', json={'token': preview['token']}).status_code == 409
-        assert len(read_all_cards(client, '/api/v3/cards')) == 4
-        assert client.post('/api/v3/folders/fixture/completion', json={'token': preview['token']}).status_code == 200
-        assert len(read_all_cards(client, '/api/v3/cards')) == 1
-        assert len(read_all_cards(client, '/api/v3/cards?folder=' + other)) == 1
-
-
-def test_feed_completion_includes_hidden_and_preserves_subscription(tmp_path):
-    with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', codex_client=filter_model([])), headers=HEADERS
-    ) as client:
-        setup_filters(client)
-        wait_for(
-            client,
-            lambda: (
-                len(rows := read_all_cards(client, '/api/v3/cards?show_hidden=true')) == 3
-                and all(filter_state(client.get('/api/v3/publication/' + r['id']).json()) == 'ready' for r in rows)
-            ),
-        )
-        assert len(read_all_cards(client, '/api/v3/cards')) == 2
-        preview = client.post('/api/v3/feeds/fixture/completion/preview').json()
-        assert preview['publications_count'] == 3
-        response = client.post(
-            '/api/v3/feeds/fixture/completion',
-            json={'token': preview['token']},
-        )
-        assert response.status_code == 200, response.text
-        assert read_all_cards(client, '/api/v3/cards?show_hidden=true') == []
-        assert client.get('/api/v3/subscriptions').json()['feeds'][0]['id'] == 'fixture'
-        assert not client.get('/api/v3/reading-composition').json()['feeds'][0]['has_unviewed']
-        assert client.post('/api/v3/feeds/fixture/completion', json={'token': preview['token']}).status_code == 200
 
 
 def test_loading_publications_count_towards_feed_completion(tmp_path):

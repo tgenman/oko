@@ -116,15 +116,6 @@ def release_database(root: Path) -> None:
     cleanup(created_after=owned_schemas() - {schema})
 
 
-def analyze(db: Any) -> None:
-    """Collect statistics only for this scenario, not every schema in the DB."""
-    connection = getattr(db, '_db', db)
-    schema = connection.execute('SELECT current_schema()').fetchone()[0]
-    tables = connection.execute('SELECT tablename FROM pg_tables WHERE schemaname=%s', (schema,)).fetchall()
-    for (table,) in tables:
-        connection.execute(sql.SQL('ANALYZE {}').format(sql.Identifier(schema, table)))
-
-
 def cleanup(*, created_after: set[str] | None = None) -> None:
     for base, schema in list(reversed(_owned)):
         if created_after is not None and (schema in created_after or schema in _retained):

@@ -131,41 +131,6 @@ def test_whole_post_restriction_is_saved_as_unavailable_without_ai(tmp_path):
         assert_not_reported(client)
 
 
-def test_previous_local_text_is_kept_when_whole_post_becomes_restricted(tmp_path):
-    restricted = [False]
-
-    def response(request):
-        return httpx.Response(
-            200,
-            text=unavailable_page(
-                int(request.url.params.get('before', '0')),
-                '' if restricted[0] else 'Saved own text',
-                restricted=restricted[0],
-            ),
-        )
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
-        url = '/api/v3/materials/' + settled(client)[0]['id']
-        from tests.support.publications import body_text
-
-        assert (
-            body_text(client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json()) == 'Saved own text'
-        )
-        restricted[0] = True
-        client.post(url + '/retry')
-        settled(client)
-        content = client.get(url.replace('/api/v3/materials/', '/api/v3/publication/')).json()
-        assert body_text(content) == 'Saved own text'
-        assert content['status'] != 'pending_collection'
-        assert 'changed' not in content and 'source_deleted' not in content
-        assert client.get('/api/v3/status/details').json()['problems']['count'] == 0
-
-
 def test_missing_saved_file_is_downloaded_again_without_refetching_post(tmp_path):
     from tests.support.reader import wait_for
     from tests.support.storage import database

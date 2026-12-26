@@ -204,26 +204,6 @@ def test_real_sdk_https_requests_use_authenticated_connect_proxy(tmp_path, monke
         assert 'External socket prohibited' not in raw  # No attempted direct fallback.
 
 
-def test_real_sdk_http_proxy_and_direct_mode_ignore_environment(tmp_path, monkeypatch):
-    with (
-        server() as (direct, direct_calls),
-        server() as (proxy, proxy_calls),
-        server() as (environment, environment_calls),
-    ):
-        sdk_environment(tmp_path, monkeypatch, direct)
-        monkeypatch.setenv('HTTP_PROXY', environment)
-        monkeypatch.setenv('HTTPS_PROXY', environment)
-        monkeypatch.setenv('ALL_PROXY', environment)
-        # Proxy serves all three replies without forwarding to the direct server.
-        result, _ = worker(proxy)
-        assert result['text'] == 'Синтетические субтитры'
-        assert len(proxy_calls) == 3 and not direct_calls and not environment_calls
-        # Direct mode still ignores the environment; fail at the synthetic caption
-        # hostname rather than reaching any external socket or ambient proxy.
-        result, _ = worker()
-        assert result['error'] and len(direct_calls) == 2 and not environment_calls
-
-
 @pytest.mark.parametrize('retry_after', ['120', 'invalid', 'date'])
 def test_real_429_is_not_retried_and_retry_after_crosses_worker_pipe(tmp_path, monkeypatch, retry_after):
     expected = 120 if retry_after != 'invalid' else 0

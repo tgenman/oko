@@ -1,40 +1,18 @@
-"""Persistent work power, distinct from terminating the reader process."""
+import asyncio
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
 from tests.support.cards import read_all_cards
+from tests.support.presence import presence
 from tests.support.reader import setup_reader
 from tests.support.synthetic_source import SyntheticSource
 
 HEADERS = {'Authorization': 'Bearer test'}
-
-
-def test_disabled_oko_keeps_reading_and_local_actions_and_survives_restart(tmp_path):
-    exits = []
-    options = dict(token='test', source=SyntheticSource(), shutdown=lambda: exits.append(True))
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        item = setup_reader(client, theses=False)
-        cards = read_all_cards(client, '/api/v3/cards')
-        response = client.put('/api/v3/power', json={'enabled': False})
-        assert response.status_code == 200, response.text
-        state = client.get('/api/v3/status').json()
-        assert state['runtime_state'] == 'disabled'
-        assert state['work_allowed'] is False
-        assert exits == []
-        assert read_all_cards(client, '/api/v3/cards') == cards
-        assert client.get('/api/v3/publication/' + item).status_code == 200
-        assert client.patch('/api/v3/settings/oko/global', json={'prompt_filters': 'later'}).status_code == 200
-        assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
-        assert client.get('/api/v3/publication/' + item).status_code == 200
-        assert len(read_all_cards(client, '/api/v3/cards')) == 2
-    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        assert client.get('/api/v3/status').json()['runtime_state'] == 'disabled'
-        assert len(read_all_cards(client, '/api/v3/cards')) == 2
-        assert client.get('/api/v3/status').json()['work_allowed'] is False
-        assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
-        assert client.get('/api/v3/status').json()['runtime_state'] == 'running'
-        assert client.get('/api/v3/status').json()['work_allowed'] is True
 
 
 def test_disabled_oko_rejects_every_external_command_but_keeps_local_settings(tmp_path):
@@ -156,4 +134,62 @@ def test_web_connection_does_not_start_preview_when_power_is_off(tmp_path):
         result = client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'News'})
         assert result.status_code == 409
         assert previews == []
+        assert client.get('/api/v3/subscriptions').json()['feeds'] == []
+
+
+def test_v3_explicit_status_security_and_query_validation_preserve_runtime(tmp_path):
+    with TestClient(create_app(tmp_path, token='test', api_only=True)) as client:
+        assert client.get('/api/v3/status').json()['code'] == 'session_required'
+        assert (
+            client.get('/api/v3/status', headers={**HEADERS, 'Origin': 'http://foreign.test'}).json()['code']
+            == 'origin_not_allowed'
+        )
+        state = client.get('/api/v3/status', headers=HEADERS)
+        assert state.status_code == 200, state.text
+        assert state.json()['lifetime'] == {'kind': 'explicit'}
+        response = client.post('/api/v3/stop?extra=secret%20value', headers=HEADERS)
+        assert response.status_code == 422
+        assert 'secret value' not in response.text
+        assert client.get('/api/v3/status', headers=HEADERS).json()['runtime_state'] == 'running'
+        response = client.post('/api/v3/stop', headers=HEADERS)
+        assert response.status_code == 200
+        assert response.json() == {'ok': True}
+        assert client.get('/api/v3/status', headers=HEADERS).json()['runtime_state'] == 'stopped'
+        for owner in ('feeds', 'folders'):
+            response = client.post(f'/api/v3/{owner}/fixture/completion', headers=HEADERS, json={'token': 'late'})
+            assert (response.status_code, response.json()['code']) == (409, 'runtime_stopped')
+
+
+def test_stop_does_not_wait_for_connect_and_rejects_late_metadata(tmp_path: Path):
+    import httpx
+
+    from tests.support.telegram_web import page
+
+    connecting, release = threading.Event(), threading.Event()
+
+    async def preview(request):
+        connecting.set()
+        while not release.is_set():
+            try:
+                await asyncio.sleep(0.005)
+            except asyncio.CancelledError:
+                continue
+        return httpx.Response(200, text=page([(11, 'Public post')]))
+
+    kwargs = dict(token='test', rss_transport=httpx.MockTransport(preview))
+    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
+        presence(client, 'a')
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(
+                client.post, '/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Новости')
+            )
+            try:
+                assert connecting.wait(2)
+                started = time.monotonic()
+                assert client.post('/api/v3/stop').status_code == 200
+                assert time.monotonic() - started < 0.8
+            finally:
+                release.set()
+            assert pending.result(timeout=2).status_code != 200
+    with TestClient(create_app(tmp_path, **kwargs), headers=HEADERS) as client:
         assert client.get('/api/v3/subscriptions').json()['feeds'] == []

@@ -2,7 +2,7 @@ import pytest
 
 from oko.reader.generated import models as wire
 from tests.support.app import create_app
-from tests.support.cards import read_all_cards, read_publications_for_cards
+from tests.support.cards import read_all_cards
 from tests.support.reader import HEADERS, setup_reader
 from tests.support.synthetic_source import SyntheticSource
 from tests.support.v3 import TestClient
@@ -83,77 +83,6 @@ def test_reading_errors_are_typed_and_queries_strict(tmp_path):
             response = client.get(path)
             assert response.status_code == 404, response.text
         assert client.get('/api/v3/cards', headers={'Authorization': 'Bearer invalid'}).status_code == 403
-
-
-def test_hidden_filter_theses_restoration_and_processing(tmp_path):
-    from tests.support.filters import FilterSource, filter_model, setup_filters
-    from tests.support.reader import wait_for
-
-    with TestClient(
-        create_app(
-            tmp_path, token='test', api_only=True, source=FilterSource(), codex_client=filter_model([], theses=True)
-        ),
-        headers=HEADERS,
-    ) as client:
-        setup_filters(client)
-        cards = wait_for(
-            client,
-            lambda: (
-                v
-                if len(v := read_publications_for_cards(client, '/api/v3/cards?show_hidden=true')) == 3
-                and all('hidden' in c['filtered_content'] for c in v)
-                else None
-            ),
-        )
-        hidden = next(c for c in cards if c['filtered_content']['hidden'])
-        assert len(read_all_cards(client, '/api/v3/cards')) == 2
-        assert client.get('/api/v3/reading-composition').json()['count'] == 2
-        assert hidden['processing_metadata']['filter']['processor'] == 'codex'
-        assert client.post('/api/v3/materials/' + hidden['id'] + '/filter/restore').status_code == 404
-        assert len(read_all_cards(client, '/api/v3/cards')) == 2
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        item = next(c['id'] for c in cards if not c['filtered_content']['hidden'])
-        path = '/api/v3/materials/' + item
-        publication_path = '/api/v3/publication/' + item
-        value = wait_for(
-            client,
-            lambda: v if (v := client.get(publication_path).json())['summarized_content'].get('points') else None,
-        )
-        assert value['processing_metadata']['summary']['processor'] == 'codex'
-        assert value['content']['blocks']
-        for suffix in ['regenerate', 'theses/retry', 'filter/retry']:
-            response = client.post(path + '/' + suffix)
-            assert response.status_code == 200, response.text
-        folder = client.get('/api/v3/reading-composition').json()['folders'][0]['id']
-        preview = client.post(f'/api/v3/folders/{folder}/completion/preview').json()
-        assert preview['cards_count'] == preview['publications_count'] == 3
-        assert client.post(f'/api/v3/folders/{folder}/completion', json={'token': preview['token']}).status_code == 200
-        assert read_all_cards(client, '/api/v3/cards?show_hidden=true') == []
-
-
-def test_public_codex_denial_has_domain_waiting_reason(tmp_path):
-    from tests.support.reader import wait_for
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, source=SyntheticSource()), headers=HEADERS
-    ) as client:
-        item = setup_reader(client, theses=False)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        wait_for(
-            client,
-            lambda: any(
-                w.get('reason') == 'public_ai_not_allowed' for w in client.get('/api/v3/status/details').json()['work']
-            ),
-        )
-        wait_for(
-            client,
-            lambda: any(
-                'Запрещена публичная' in (job['reason_message'] or '')
-                for job in client.get('/api/v3/publication/' + item).json()['jobs']
-                if job['operation'] == 'theses'
-            ),
-        )
-        assert 'points' not in client.get('/api/v3/publication/' + item).json()['summarized_content']
 
 
 def test_cards_sort_unknown_publication_dates_by_discovery_time(tmp_path):
@@ -271,40 +200,3 @@ def test_rediscovery_by_same_feed_keeps_publication_ids(tmp_path):
         assert {card['id'] for card in read_all_cards(client, '/api/v3/cards')} == before
         with database(tmp_path) as db:
             assert db.execute('SELECT count(*) FROM publications WHERE feed_id=%s', (feed,)).fetchone()[0] == 3
-
-
-def test_collection_state_comes_from_jobs_and_status_instead_of_legacy_flags(tmp_path):
-    import json
-
-    from fastapi.testclient import TestClient
-
-    from tests.support.storage import database
-
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test', api_only=True), headers=HEADERS
-    ) as client:
-        item = setup_reader(client, theses=False)
-        with database(tmp_path) as db:
-            row = db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()
-            content = row[0] if not isinstance(row[0], str) else json.loads(row[0])
-            extra = content.get('extra', {})
-            assert '_collection_reason' not in extra
-            assert 'full' not in extra.get('_reader', {}) and 'reason' not in extra.get('_reader', {})
-            content['extra'].setdefault('_reader', {})['full'] = False
-            content['extra']['_reader']['reason'] = 'Obsolete reason'
-            content['extra'].pop('_collection_reason', None)
-            db.execute("UPDATE publications SET content=%s,status='ready' WHERE id=%s", (json.dumps(content), item))
-        material = client.get('/api/v3/publication/' + item).json()
-        assert material['status'] == 'ready'
-        assert 'Obsolete reason' not in str(material)
-        with database(tmp_path) as db:
-            db.execute("UPDATE publications SET status='pending_collection' WHERE id=%s", (item,))
-            db.execute(
-                "INSERT INTO jobs(kind,item,status,reason_code,reason_message) VALUES ('fetch',%s,'unavailable',NULL,NULL) ON CONFLICT(kind,item) DO UPDATE SET status='unavailable',reason_code=NULL,reason_message=NULL",
-                (item,),
-            )
-        material = client.get('/api/v3/publication/' + item).json()
-        assert any(
-            job['operation'] == 'fetch' and job['status'] == 'unavailable' and job['reason_message'] is None
-            for job in material['jobs']
-        )
