@@ -112,3 +112,47 @@ def test_real_collection_attempts_export_timings_without_source_contents(tmp_pat
     events = [json.loads(line) for line in captured.err.splitlines() if line.startswith('{')]
     assert any(e['event'] == 'job_started' and e.get('job_id') for e in events)
     assert any(e['event'] == 'job_finished' and 'elapsed_seconds' in e for e in events)
+
+
+def test_work_alert_distinguishes_terminal_objects_from_actionable_groups(tmp_path):
+    from tests.support.storage import database
+
+    app = create_app(tmp_path, api_only=True, token='service', metrics_token=TOKEN)
+    with TestClient(app) as client:
+
+        def metrics():
+            return client.get('/metrics', headers={'Authorization': 'Bearer ' + TOKEN}).text
+
+        with database(tmp_path) as db:
+            db.execute("""INSERT INTO publications(id,platform,external_id)
+                SELECT id,'rss',id FROM unnest(ARRAY['c','d','g','h','i','k','l']) id""")
+            db.execute("""INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status)
+                SELECT id,'c',id,'','photo','unavailable' FROM unnest(ARRAY['a','b','j','m']) id""")
+            db.execute("""INSERT INTO jobs(kind,item,status,reason_code) VALUES
+                ('download_media','a','unavailable','media_unavailable'),
+                ('download_media','b','unavailable','media-unavailable'),
+                ('fetch','c','unavailable','post-web-unavailable'),
+                ('fetch','d','unavailable','source_unavailable'),
+                ('fetch','k','unavailable','source-unavailable'),
+                ('fetch','l','unavailable','media_unavailable'),
+                ('download_media','m','pending','media-unavailable'),
+                ('discover','e','pending','youtube-admission')""")
+        quiet = metrics()
+        for kind in ('media', 'fetch', 'discover'):
+            assert f'oko_work_problem_groups_current{{kind="{kind}"}} 0.0' in quiet
+        assert 'oko_jobs_current{kind="discover",state="pending"} 1.0' in quiet
+        with database(tmp_path) as db:
+            db.execute("""INSERT INTO jobs(kind,item,status,reason_code) VALUES
+                ('discover','f','unavailable','source_unavailable'),
+                ('filter','g','failed','model-invalid'),
+                ('theses','h','unavailable','source_unavailable'),
+                ('fetch','i','unavailable','unexpected-code'),
+                ('download_media','j','failed','media_unavailable')""")
+        active = metrics()
+        assert 'oko_work_problem_groups_current{kind="media"} 1.0' in active
+        with database(tmp_path) as db:
+            db.execute("DELETE FROM jobs WHERE item='j'")
+            db.execute("UPDATE jobs SET problem_since=extract(epoch FROM now()) WHERE item='m'")
+        active = metrics()
+        for kind in ('discover', 'filter', 'theses', 'fetch', 'media'):
+            assert f'oko_work_problem_groups_current{{kind="{kind}"}} 1.0' in active

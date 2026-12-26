@@ -112,12 +112,18 @@ class MediaFiles:
         row = self.db.execute('SELECT publication_id FROM media_files WHERE id = %s', (media,)).fetchone()
         return str(row[0]) if row else None
 
-    def publications_for_feed(self, feed: str) -> list[str]:
-        rows = self.db.execute(
-            'SELECT DISTINCT p.id FROM publications p JOIN media_files m ON m.publication_id=p.id WHERE p.feed_id=%s',
-            (feed,),
-        ).fetchall()
-        return [str(row[0]) for row in rows]
+    def ready_files(self, feeds: list[str]) -> list[tuple[str, str | None]]:
+        return [
+            (row[0], row[1])
+            for row in self.db.execute(
+                """SELECT m.id,m.storage_key FROM media_files m JOIN publications p ON p.id=m.publication_id
+                   WHERE p.feed_id=ANY(%s) AND m.status='ready'""",
+                (feeds,),
+            )
+        ]
+
+    def missing_files(self, files: list[tuple[str, str | None]]) -> list[str]:
+        return [identity for identity, key in files if existing_file(self.root, key) is None]
 
     @reading_value
     def loading(self, item: str) -> bool:

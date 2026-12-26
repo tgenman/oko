@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from oko.collection.adapters import AdapterErrorKind, AdapterIssue
 from oko.domain.job import Job
-from oko.storage.database import Connection
+from oko.storage.database import Connection, expect_row
 from oko.storage.feeds.subscriptions import SubscriptionRepository
 from oko.storage.library import records
 from oko.storage.library.media import MediaFiles
@@ -145,37 +145,46 @@ class CollectionJobs:
             )
         self.fail(job, issue)
 
-    def retry_downloads(self, item: str, *, revalidate_ready: bool) -> bool:
-        """Manual retry preserves source deadlines and the accumulated backoff."""
-        lock_graph(self.db)
-        owner = self.db.execute('SELECT platform,feed_id FROM publications WHERE id=%s', (item,)).fetchone()
-        captions_allowed = (
-            not owner or owner['platform'] != 'youtube' or self.subscriptions.youtube_theses(owner['feed_id'])
-        )
+    def retry_feed_downloads(self, feed: str, missing: list[str]) -> set[str]:
+        # The caller holds the graph lock. Recheck only suspected losses against
+        # the latest storage key, in case a download completed during the scan.
+        return self._retry_downloads('p.feed_id=%s', (feed, missing), 'm.id=ANY(%s)')
 
-        for file in self.media.publication_rows(item):
-            if file['status'] != 'ready' or existing_file(self.media.root, file['storage_key']) is not None:
-                continue
-            records.lost_file(self.db, file['id'])
-            transitions.retry_download(self.db, file['id'], self.queue.wall_clock())
+    def retry_downloads(self, item: str) -> bool:
+        lock_graph(self.db)
+        return bool(self._retry_downloads('p.id=%s', (item,), 'TRUE'))
+
+    def _retry_downloads(self, scope: str, parameters: tuple[object, ...], check_ready: str) -> set[str]:
+        """Manual retry preserves source deadlines and the accumulated backoff."""
         rows = self.db.execute(
-            """SELECT j.id,j.item,j.next,j.retry_at,j.wait_scope,m.resource_key,m.status AS media_status
-                FROM jobs j JOIN media_files m ON m.id=j.item
-                WHERE m.publication_id=%s AND j.kind='download_media'
-                  AND (j.status IN ('failed','unavailable','pending') OR j.status='done' AND m.status='unavailable')""",
-            (item,),
+            f"""SELECT p.id AS publication,p.platform,p.feed_id,m.id AS media,m.resource_key,m.storage_key,
+                       m.status AS media_status,j.id,j.next,j.retry_at,j.wait_scope
+                FROM publications p JOIN media_files m ON m.publication_id=p.id
+                LEFT JOIN jobs j ON j.item=m.id AND j.kind='download_media'
+                WHERE {scope} AND ((m.status='ready' AND {check_ready}) OR
+                    (m.status!='ready' AND (j.status IN ('failed','unavailable','pending')
+                     OR j.status='done' AND m.status='unavailable')))""",
+            parameters,
         ).fetchall()
+        changed = set()
         for row in rows:
+            job = row
+            if row['media_status'] == 'ready':
+                if existing_file(self.media.root, row['storage_key']) is not None:
+                    continue
+                records.lost_file(self.db, row['media'])
+                job = expect_row(transitions.retry_download(self.db, row['media'], self.queue.wall_clock()).fetchone())
+                changed.add(row['publication'])
             if (
-                row['media_status'] == 'ready'
-                and not revalidate_ready
-                or row['resource_key'] == 'youtube:subtitles'
-                and not captions_allowed
+                row['resource_key'] == 'youtube:subtitles'
+                and row['platform'] == 'youtube'
+                and not self.subscriptions.youtube_theses(row['feed_id'])
             ):
                 continue
-            waiting = bool(row['wait_scope'] and row['retry_at'] and row['retry_at'] > self.queue.wall_clock())
+            waiting = bool(job['wait_scope'] and job['retry_at'] and job['retry_at'] > self.queue.wall_clock())
             transitions.retry_media(
-                self.db, row['next'] if waiting else 0, row['retry_at'] if waiting else None, row['id']
+                self.db, job['next'] if waiting else 0, job['retry_at'] if waiting else None, job['id']
             )
-            records.redownload(self.db, row['item'])
-        return bool(rows)
+            records.redownload(self.db, row['media'])
+            changed.add(row['publication'])
+        return changed

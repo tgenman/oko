@@ -15,7 +15,7 @@ groups:
         expr: sum(oko_work_problem_groups_current) > 0
         for: 2m
         labels: {severity: warning}
-        annotations: {summary: 'Background work has unresolved errors'}
+        annotations: {summary: 'Background work requires owner attention'}
       - alert: OkoHostCollectorFailed
         expr: oko_host_collection_success == 0 or time() - oko_host_collection_timestamp_seconds > 120 or absent(oko_host_collection_success)
         for: 1m

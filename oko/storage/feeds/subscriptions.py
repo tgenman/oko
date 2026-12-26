@@ -263,6 +263,16 @@ class SubscriptionRepository:
     def feed_refresh_minutes(self) -> int:
         return int(self._settings('oko', 'global').get('feed_refresh_minutes', DEFAULT_FEED_REFRESH_MINUTES))
 
+    def refresh_targets(self, feeds: list[str], folder: str | None) -> list[str]:
+        return [
+            row[0]
+            for row in self.db.execute(
+                """SELECT id FROM feeds WHERE NOT deleted AND id=ANY(%s)
+                   AND (%s::text IS NULL OR folder_id=%s) ORDER BY id""",
+                (feeds, folder, folder),
+            )
+        ]
+
     def resume_history(self, feed: str) -> None:
         require_transaction(self.db)
         lock_graph(self.db)

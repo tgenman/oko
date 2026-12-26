@@ -92,7 +92,7 @@ def test_retry_unavailable_media_clears_reason_but_preserves_source_wait(tmp_pat
                 "INSERT INTO jobs(kind,item,status,generation,wait_scope,retry_at,next,reason_code,reason_message) VALUES ('download_media','file','unavailable',1,'source',%s,123,'access','Restricted') RETURNING id",
                 (deadline,),
             ).fetchone()[0]
-            store.jobs.retry_media('article', revalidate_ready=False)
+            store.jobs.retry_media('article')
             row = store.db.execute(
                 'SELECT status,generation,wait_scope,retry_at,reason_code,reason_message FROM jobs WHERE id=%s', (job,)
             ).fetchone()
