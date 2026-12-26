@@ -10,17 +10,15 @@ This overview describes the current three-worker pipeline. Detailed documents re
 flowchart TB
     Browser[React reader · generated TypeScript SDK] <-->|HTTP API v3| HTTP[FastAPI · DTOs · projections]
     HTTP --> Application[ReaderApplication]
-    Application --> Services[Domain services and queries]
+    Application --> Storage[Storage modules]
     Application --> Execution[Execution · shared admission]
     Host[Host · technical lifecycle] --> Workers[CollectionWorker · FilterWorker · SummaryWorker]
-    Workers --> Services
     Workers --> Jobs[JobControl · cancellation · model capacity]
     Workers --> Adapters[Source and model adapters]
     Adapters <--> External[RSS · Telegram · YouTube · Codex · llama.cpp]
-    Services --> Store[Store · repositories · recovery]
-    Workers --> Store
-    Store <--> DB[(PostgreSQL · publications · jobs · settings)]
-    Store <--> Files[Media files]
+    Workers --> Storage
+    Storage <--> DB[(PostgreSQL · publications · jobs · settings)]
+    Storage <--> Files[Media files]
 ```
 
 The diagram shows responsibilities and collaborations rather than a sequence of calls. Three independent workers coordinate through saved publication states and jobs. There is no central Runtime orchestrating the stages.
@@ -33,12 +31,11 @@ The diagram shows responsibilities and collaborations rather than a sequence of 
 | `api/openapi.yaml` | Canonical editable HTTP contract |
 | `oko/reader/` | HTTP contract, generated DTOs, and wire projections |
 | `oko/application/` | ReaderApplication and user scenarios |
-| `oko/services/` | Domain operations and queries; no job or adapter ownership |
 | `oko/domain/` | Shared errors, prepared processing input, and collection effects |
 | `oko/workers/` | CollectionWorker, FilterWorker, SummaryWorker, and JobControl |
 | `oko/collection/` | Source contracts, discovery, fetching, media streams, adapters, and protocol clients |
 | `oko/processing/` | AI contracts, attribution, instructions, validation, and Codex/llama.cpp adapters |
-| `oko/storage/` | PostgreSQL, entity repositories, JobRepository, processing results, media files, and recovery |
+| `oko/storage/` | PostgreSQL, work, library, feeds, processing, reading, and recovery |
 | `oko/subscriptions/` | Feed models and settings inheritance |
 | `oko/execution.py` | Shared admission and user-action serialization |
 | `oko/host.py` | Technical startup and shutdown lifecycle |
@@ -66,11 +63,11 @@ A publication is identified by `(platform, external_id)`. A publication belongs 
 | --- | --- |
 | Browser | DOM, focus, selection, drafts, local preferences, and admission of responses to the current view |
 | Reader session | Heartbeats, polling, BroadcastChannel, and page events |
-| ReaderApplication | User-facing scenarios and coordination with domain services |
+| ReaderApplication | Reader actions, completion tokens, and transaction boundaries |
 | Execution | Shared admission, serialized actions, and external-check admission |
 | Three workers | Collection, filtering, summaries, owned attempts, and external adapters |
 | JobControl | Active attempts, cancellation, and shared model capacity |
-| Store | Short transactions, repositories, durable jobs, files, and recovery |
+| Store | Connection lifetime, module assembly, and startup recovery |
 | Host | Technical lifecycle and orderly shutdown |
 
 The browser does not recompute server reading membership or processing freshness. A successful server write remains committed when its form closes. Independent read requests do not promise one transactional snapshot.
@@ -84,7 +81,7 @@ There is one React root with named portals. Reading coordination connects the li
 ```mermaid
 sequenceDiagram
     participant W as Worker
-    participant S as Services / Store
+    participant S as Storage modules
     participant E as External adapter
     W->>S: Claim work and capture input/settings
     W->>E: Execute outside SQL transaction
@@ -138,7 +135,7 @@ The deeper documents are currently in Russian:
 | Topic | Document |
 | --- | --- |
 | Current data model, adapters, jobs, and stages | [Latest publication state](latest-publication.md) |
-| Layers, services, and transactions | [Application layers](application-layers.md) |
+| Layers and transactions | [Application layers](application-layers.md) |
 | Actions, cancellation, admission, and shutdown | [Reader work](reader-work.md) |
 | Publication HTTP contract | [Publication response](publication-http-design.md) |
 | Opened content and delayed browser responses | [Opened material](opened-material.md) |

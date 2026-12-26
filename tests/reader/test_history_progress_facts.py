@@ -27,13 +27,13 @@ def test_progress_follows_publications_fetch_jobs_and_reversible_read_marks(tmp_
                 (partial,),
             )
             store.subscriptions.history.enroll(feed, ids, True)
-            assert store.viewed_set([saved, early, delayed, missing])
+            assert store.mutations.viewed_set([saved, early, delayed, missing])
             marked = store.subscriptions.history.status(feed)
             assert marked['loaded'] == 2 and marked['incomplete'] == 1
             assert marked['viewed'] == 2 and marked['unavailable'] == 1
             assert marked['retrying'] == 0
             assert marked['errors'] == [dict(item=missing, message='removed')]
-            store.unviewed_set([saved, early, delayed, missing])
+            store.mutations.unviewed_set([saved, early, delayed, missing])
         progress = store.subscriptions.history.status(feed)
         assert progress['state'] == 'loading'
         assert progress['loaded'] == 2 and progress['incomplete'] == 1 and progress['viewed'] == 0
@@ -52,7 +52,7 @@ def test_progress_follows_publications_fetch_jobs_and_reversible_read_marks(tmp_
         assert progress['state'] == 'loading'
         assert progress['viewed'] == 0
         with transaction(store.db):
-            assert store.viewed(early)
+            assert store.mutations.viewed(early)
         progress = store.subscriptions.history.status(feed)
         assert progress['state'] == 'done'
         assert progress['loaded'] == 3 and progress['incomplete'] == 0 and progress['viewed'] == 1
@@ -89,21 +89,20 @@ def test_two_feeds_share_one_member_and_its_linked_article_without_double_counti
 
 
 def test_source_configuration_and_manual_refresh_skip_progress_and_wide_publication_content(tmp_path):
-    from oko.storage.collection_repository import CollectionRepository
 
     feeds, _ = library(tmp_path, [2])
     store = Store(tmp_path, lambda _: None)
     feed = feeds[0]
     try:
-        service = CollectionRepository(lambda: store)
+        service = store.collection
         with transaction(store.db):
             store.subscriptions.history.pause(feed, True)
             before = store.subscriptions.history.status(feed)
             sql = []
-            store.db.set_trace_callback(sql.append)
+            store.db.trace = sql.append
             store.subscriptions.resume_history(feed)
             snapshot = service.configuration()
-            store.db.set_trace_callback(None)
+            store.db.trace = None
             settings = next(setting for setting in snapshot.settings if setting.feed == feed).initial_history
             assert settings['run'] == before['run']
             assert settings['count'] == before['count']

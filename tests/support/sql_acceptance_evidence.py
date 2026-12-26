@@ -79,9 +79,9 @@ def background_evidence():
 
             def cost(call):
                 queries = []
-                s.db.set_trace_callback(queries.append)
+                s.db.trace = queries.append
                 call()
-                s.db.set_trace_callback(None)
+                s.db.trace = None
                 return len(queries)
 
             idle = cost(s.processing.sync)
@@ -90,7 +90,7 @@ def background_evidence():
                 from oko.storage.transaction import transaction
 
                 with transaction(s.db):
-                    s.viewed(items[0])
+                    s.mutations.viewed(items[0])
 
             viewed = cost(mark_viewed)
 

@@ -1,13 +1,13 @@
 """Read owner facts once without weakening linked-publication permissions."""
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
-from oko.storage import material_read, processing_input
-from oko.storage.reading import reading_snapshot
+from oko.storage.library import material_read
+from oko.storage.snapshot import reading_snapshot
 from oko.storage.transaction import read_snapshot, transaction
-from tests.support.reading_cost import library, traced_app, tracing, wait_for_recovery
 from tests.support.reader import HEADERS
+from tests.support.reading_cost import library, traced_app, tracing, wait_for_recovery
 from tests.support.storage import Store
 
 
@@ -57,7 +57,7 @@ def test_owner_inputs_keep_direct_public_ai_and_link_order_without_duplicate_sql
     store = Store(tmp_path, lambda _: None)
     try:
         sql = []
-        store.db.set_trace_callback(sql.append)
+        store.db.trace = sql.append
         try:
             with (
                 read_snapshot(store.db),
@@ -69,15 +69,15 @@ def test_owner_inputs_keep_direct_public_ai_and_link_order_without_duplicate_sql
                 assert value.owners[item] == set(feeds[:2])
                 assert value.owners['missing'] == set()
                 assert [child['id'] for child in value.children[item]] == ['same-owner', 'no-owner', 'first']
-                assert processing_input.live_settings(store, item)['public_ai'] is False
+                assert store.inputs.live_settings(item)['public_ai'] is False
         finally:
-            store.db.set_trace_callback(None)
+            store.db.trace = None
         assert not any('SELECT id AS publication_id,feed_id FROM publications' in q for q in sql)
         assert not any('SELECT m.id AS reader_source' in q for q in sql)
         with transaction(store.db):
             store.db.execute('UPDATE feeds SET public_ai=1 WHERE id=%s', (feeds[1],))
         with read_snapshot(store.db), reading_snapshot(), material_read.material_inputs(store.db, {item}):
-            assert processing_input.live_settings(store, item)['public_ai'] is True
+            assert store.inputs.live_settings(item)['public_ai'] is True
     finally:
         store.db.close()
 
@@ -110,7 +110,7 @@ def test_owner_inputs_remain_bounded_across_400_item_batch(tmp_path):
             )
         identities = {f'batch-{n}' for n in range(1, 402)}
         sql = []
-        store.db.set_trace_callback(sql.append)
+        store.db.trace = sql.append
         try:
             with read_snapshot(store.db), reading_snapshot(), material_read.material_inputs(store.db, identities):
                 value = material_read.current(store.db)
@@ -118,7 +118,7 @@ def test_owner_inputs_remain_bounded_across_400_item_batch(tmp_path):
                 assert len(value.owners) == 401
                 assert all(owners == {feeds[0]} for owners in value.owners.values())
         finally:
-            store.db.set_trace_callback(None)
+            store.db.trace = None
         reads = [query for query in sql if query.lstrip().upper().startswith('SELECT')]
         assert len(reads) <= 10, reads
         assert sum('FROM publications i WHERE i.id = ANY' in query for query in reads) == 2
@@ -150,6 +150,6 @@ def test_linked_owner_remains_in_public_ai_check_when_viewed_or_deleted(tmp_path
                 )
             }
             assert value.owners[item] == previous == set(feeds[:2])
-            assert processing_input.live_settings(store, item)['public_ai'] is False
+            assert store.inputs.live_settings(item)['public_ai'] is False
     finally:
         store.db.close()

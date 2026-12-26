@@ -51,14 +51,14 @@ def test_processor_change_invalidates_http_etag_and_rollback_preserves_it(tmp_pa
         assert updated.status_code == 200 and updated.headers['etag'] != etag
         assert any(p['code'] == 'processor_not_configured' for p in updated.json()['problems']['current'])
         statements = []
-        client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(statements.append))
+        client.portal.call(lambda: setattr(app.state.host.require_store().db, 'trace', statements.append))
         try:
             assert (
                 client.get('/api/v3/status/details', headers={'If-None-Match': updated.headers['etag']}).status_code
                 == 304
             )
         finally:
-            client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(None))
+            client.portal.call(lambda: setattr(app.state.host.require_store().db, 'trace', None))
         assert not any('FROM jobs\n' in sql for sql in statements)
 
 
@@ -74,7 +74,7 @@ def test_configure_codex_closes_last_preclaim_problem_before_status_get(tmp_path
             ).fetchone()[0]
         retry_job(store, Job(job_id, 'discover', 'feed', 1), 1, 'missing', code='processor-config')
         choice = CodexChoice(model='synthetic', reasoning_effort='low', fast=False)
-        storage_action(store, 'configure_codex', CodexSettings(filter=choice, theses=choice))
+        storage_action(store.effects, 'configure_codex', CodexSettings(filter=choice, theses=choice))
         assert not any(p['code'] == 'processor-config' for p in store.problems.current(1))
     finally:
         store.db.close()
@@ -96,7 +96,7 @@ def test_mark_viewed_through_store_keeps_processor_without_status_get(tmp_path, 
         before = store.problems.current(1)
         assert [p['code'] for p in before] == ['processor-config']
         with transaction(store.db):
-            assert store.viewed_set(['item'])
+            assert store.mutations.viewed_set(['item'])
         assert store.problems.current(1) == before
     finally:
         store.db.close()

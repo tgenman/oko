@@ -1,8 +1,9 @@
 """One synchronous write boundary shared by repositories on one connection."""
 
-from oko.storage.database import Database, Connection
-from collections.abc import Iterator, Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+
+from oko.storage.database import Connection, Database
 from oko.storage.postgres_connection import PostgresConnection
 from oko.storage.transaction_context import TransactionContext
 
@@ -89,3 +90,33 @@ def read_snapshot(db: Connection) -> Iterator[None]:
         finally:
             db.transaction_depth = 0
             db.transaction_failed = False
+
+
+_GRAPH_LOCK = 0x4F4B4F4752415048
+
+
+def lock_graph(db: Database) -> None:
+    begin_write(db)
+    db.execute('SELECT pg_advisory_xact_lock(hashtextextended(current_schema(),%s))', (_GRAPH_LOCK,))
+
+
+def require_transaction(db: Connection) -> None:
+    if not db.transaction_depth:
+        raise RuntimeError('Storage action requires an owning transaction')
+
+
+@contextmanager
+def rollback_on_error(db: Connection) -> Iterator[None]:
+    """An attempted write cannot be committed if its caller catches the failure."""
+    try:
+        yield
+    except BaseException:
+        if db.transaction_depth:
+            db.transaction_failed = True
+        raise
+
+
+def require_write(db: Connection) -> None:
+    if not db.in_transaction:
+        raise RuntimeError('Storage action requires an owning transaction')
+    require_transaction(db)

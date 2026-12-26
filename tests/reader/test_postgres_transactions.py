@@ -1,15 +1,15 @@
 """Repository transaction ownership against real PostgreSQL and independent readers."""
 
-from tests.support.storage_action import storage_action
-from tests.support.publications import body_text
-from tests.support.cards import read_all_cards
-from tests.support.storage import ensure_fixture
 from contextlib import contextmanager
 
 import pytest
 
 from oko.storage.postgres_connection import PostgresConnection
 from oko.storage.transaction import TransactionAborted, transaction
+from tests.support.cards import read_all_cards
+from tests.support.publications import body_text
+from tests.support.storage import ensure_fixture
+from tests.support.storage_action import storage_action
 
 
 @pytest.fixture
@@ -65,8 +65,10 @@ def test_caught_inner_failure_aborts_every_write_and_drops_callbacks(database):
 
 def test_reader_http_collection_media_settings_viewed_and_restart(postgres_url, tmp_path):
     import time
+
     import httpx
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.reader import HEADERS, wait_for
     from tests.support.rss import rss, wait_cards
@@ -161,10 +163,13 @@ def test_reader_http_collection_media_settings_viewed_and_restart(postgres_url, 
 
 def test_reader_role_needs_no_schema_ownership_or_migration_credentials(postgres_url, tmp_path):
     from uuid import uuid4
+
     import psycopg
     from psycopg import sql
     from psycopg.conninfo import make_conninfo
-    from oko.storage.postgres_migrations import migrate, Migration
+
+    from oko.storage.postgres_schema import Migration
+    from oko.storage.postgres_migrations import migrate
     from oko.storage.postgres_schema import MIGRATIONS
     from tests.support.storage import Store
 
@@ -198,8 +203,8 @@ def test_reader_role_needs_no_schema_ownership_or_migration_credentials(postgres
             try:
                 ensure_fixture(store.db)
                 assert store.subscriptions.feeds()[0]['id'] == 'fixture'
-                storage_action(store, 'set_work_enabled', True)
-                assert store.work_enabled() is True
+                storage_action(store.subscriptions, 'set_work_enabled', True)
+                assert store.subscriptions.work_enabled() is True
             finally:
                 store.db.close()
             with psycopg.connect(reader_dsn, autocommit=True) as reader:
@@ -231,7 +236,7 @@ def test_one_store_owns_recovery_even_with_a_different_data_root(postgres_url, t
     try:
         with pytest.raises(ValueError, match='Another Oko reader'):
             Store(tmp_path / 'contender', lambda _: None, database_url=postgres_url)
-        assert owner.work_enabled() is False
+        assert owner.subscriptions.work_enabled() is False
     finally:
         owner.db.close()
     successor = Store(tmp_path / 'owner', lambda _: None, database_url=postgres_url)
@@ -240,9 +245,10 @@ def test_one_store_owns_recovery_even_with_a_different_data_root(postgres_url, t
 
 def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_path):
     import psycopg
-    from tests.support.storage import Store
+
     from oko.storage.postgres_migrations import migrate
     from oko.storage.postgres_schema import MIGRATIONS
+    from tests.support.storage import Store
 
     reader = Store(tmp_path, lambda _: None, database_url=postgres_url)
     assert isinstance(reader.db, PostgresConnection)
@@ -251,7 +257,7 @@ def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_pat
         try:
             with pytest.raises(RuntimeError, match='another reader or migration'):
                 migrate(migrator, MIGRATIONS)
-            assert reader.work_enabled() is False
+            assert reader.subscriptions.work_enabled() is False
         finally:
             reader.db.close()
         assert not migrator.execute(
@@ -262,10 +268,12 @@ def test_migration_cannot_run_while_reader_owns_the_schema(postgres_url, tmp_pat
 
 def test_close_waits_for_connection_owner_before_releasing_schema(postgres_url, tmp_path):
     import threading
+
     import psycopg
-    from tests.support.storage import Store
+
     from oko.storage.postgres_migrations import migrate
     from oko.storage.postgres_schema import MIGRATIONS
+    from tests.support.storage import Store
 
     reader = Store(tmp_path, lambda _: None, database_url=postgres_url)
     held, release, closed = threading.Event(), threading.Event(), threading.Event()
@@ -301,6 +309,7 @@ def test_close_waits_for_connection_owner_before_releasing_schema(postgres_url, 
 
 def test_read_snapshot_is_consistent_and_rejects_writes(database):
     import psycopg
+
     from oko.storage.transaction import read_snapshot
 
     with database() as writer, database() as reader:

@@ -1,24 +1,25 @@
 """Synthetic PostgreSQL schemas owned by test data directories, never production."""
 
-from contextlib import contextmanager
-from pathlib import Path
-from collections.abc import Iterator
 import atexit
 import os
 import threading
 import time
-from uuid import uuid4
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
-from oko.storage.store import Store as ProductionStore
+
 from oko.collection.adapters import ExternalKey, ExternalReference, Platform, PublicationContent, PublicationMetadata
-from datetime import datetime, timezone
 from oko.storage.postgres_connection import PostgresConnection
 from oko.storage.postgres_migrations import migrate
 from oko.storage.postgres_schema import MIGRATIONS
+from oko.storage.store import Store as ProductionStore
 
 _lock = threading.RLock()
 _owned: list[tuple[str, str]] = []
@@ -63,7 +64,7 @@ def ensure_fixture(db: Any, wall_clock: Any = time.time) -> None:
             "INSERT INTO feeds(id,identity,title,kind,folder_id,original_urls,connection,transport) VALUES ('fixture','https://fixture.invalid/feed','Synthetic source','rss','fixture',ARRAY['https://fixture.invalid/feed'],'connected','rss') ON CONFLICT DO NOTHING"
         )
         if inserted.rowcount:
-            from oko.subscriptions.details import FeedDetails
+            from oko.storage.feeds.details import FeedDetails
 
             FeedDetails(db, wall_clock).created('fixture')
 

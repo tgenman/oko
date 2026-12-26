@@ -81,19 +81,19 @@ def test_stop_checks_pending_subtitles_in_batches(tmp_path, postgres_url):
 
 
 def test_scoped_stop_checks_only_affected_publications(tmp_path, postgres_url, monkeypatch):
-    from oko.storage import processing_input
+    from oko.storage.processing import processing_input
     from oko.storage.transaction import transaction
     from tests.support.storage import Store
 
     store = Store(tmp_path, lambda _: None, database_url=postgres_url)
     checked = []
-    actual_revision = processing_input.revision
+    actual_revision = processing_input.ProcessingInputs.revision
 
     def record_revision(store, item):
         checked.append(item)
         return actual_revision(store, item)
 
-    monkeypatch.setattr(processing_input, 'revision', record_revision)
+    monkeypatch.setattr(processing_input.ProcessingInputs, 'revision', record_revision)
     try:
         with transaction(store.db):
             store.db.execute(

@@ -4,11 +4,10 @@ import json
 
 import psycopg
 import pytest
-
 from fastapi.testclient import TestClient
 
 from oko.collection.adapters import AdapterErrorKind, AdapterIssue
-from oko.domain.job import Job, TELEGRAM_ONLY
+from oko.domain.job import TELEGRAM_ONLY, Job
 from oko.storage.transaction import transaction
 from tests.support.app import create_app
 from tests.support.job_claim import claim_job, retry_job
@@ -70,7 +69,7 @@ class Library:
 
     def fail(self, job, code, message='failure', kind=AdapterErrorKind.temporary):
         with transaction(self.db):
-            self.store.jobs.fail_media(job, AdapterIssue(code, message, kind))
+            self.store.collection_jobs.fail_media(job, AdapterIssue(code, message, kind))
 
     def rerun(self, job):
         with self.db:
@@ -290,17 +289,16 @@ def test_ordinary_turn_in_the_youtube_queue_is_not_a_problem(library):
     job = library.job('download_media', 'captions')
     with transaction(library.db):
         youtube_action(library.store, 'start', library.now)
-        library.store.jobs.defer_captions(job, library.store.clock(), 10, 'waiting')
+        library.store.queue.defer_captions(job, library.store.clock(), 10, 'waiting')
     assert library.problems() == []
     library.now += 11
     assert [p['code'] for p in library.problems()] == ['work-download_media']
 
 
 def test_missing_codex_model_follows_settings_without_a_saved_copy(library):
-    from oko.application.subscription_service import subscription_service
     from oko.subscriptions.subscriptions import Overrides
 
-    service = subscription_service(lambda: library.store)
+    service = library.store.effects
     with pytest.raises(ValueError, match='rollback'):
         with transaction(library.db):
             service.update_settings('oko', 'global', Overrides(processor='codex', theses=True))

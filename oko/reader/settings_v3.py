@@ -1,6 +1,5 @@
-from oko.execution import read_locked
-
 """Settings boundary: one typed operation for all inheritance levels."""
+
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Request
@@ -9,8 +8,8 @@ from oko.application.reader import ReaderApplication
 from oko.reader import snapshots as facts
 from oko.reader.generated import models as wire
 from oko.reader.http_schemas import SchemaRoute
-from oko.storage.transaction import read_snapshot
-from oko.subscriptions.subscriptions import Overrides
+from oko.reader.projection_v3 import subscription, timestamp
+from oko.subscriptions.subscriptions import FeedPatch, Overrides
 
 
 def snapshot(
@@ -68,7 +67,6 @@ def snapshot(
                 scope='folder', owner=wire.OpaqueId(owner), effective=values, overrides=overrides
             )
         )
-    from oko.reader.projection_v3 import subscription
 
     if not isinstance(value.feed, facts.SubscriptionFeed):
         raise ValueError('Feed settings require a feed')
@@ -93,9 +91,8 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
     def activity_for(scope: str, owner: str) -> wire.FeedActivity | None:
         if scope != 'feed':
             return None
-        from oko.reader.projection_v3 import timestamp
 
-        result = runtime.queries.feed_details(owner)
+        result = runtime.subscriptions.details.snapshot(owner)
         for field in ('created', 'modified', 'updated', 'marked_read'):
             if result[field] is not None:
                 result[field] = timestamp(result[field])
@@ -119,7 +116,7 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
 
             raise ApiError(422, invalid()) from None
         try:
-            runtime.queries.check_owner(scope, owner)
+            runtime.subscriptions.check_visible_owner(scope, owner)
         except LookupError:
             raise ApiError(
                 404,
@@ -130,36 +127,35 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         return result
 
     @router.get('/api/v3/settings/feed-refresh', response_model=wire.EffectiveFeedRefreshMinutes)
-    @read_locked(runtime.execution)
     async def feed_refresh_settings() -> wire.EffectiveFeedRefreshMinutes:
-        value = runtime.queries.effective('oko', 'global')['effective']['feed_refresh_minutes']
-        return wire.EffectiveFeedRefreshMinutes.model_validate(
-            {
-                'value': value['value'],
-                'origin': {'scope': value['scope'], **({'owner': 'global'} if value['scope'] == 'oko' else {})},
-            }
-        )
+        with runtime.execution.read_access():
+            value = runtime.subscriptions.effective('oko', 'global')['effective']['feed_refresh_minutes']
+            return wire.EffectiveFeedRefreshMinutes.model_validate(
+                {
+                    'value': value['value'],
+                    'origin': {'scope': value['scope'], **({'owner': 'global'} if value['scope'] == 'oko' else {})},
+                }
+            )
 
     @router.get('/api/v3/settings/telegram-http', response_model=wire.EffectiveTelegramHttpRps)
-    @read_locked(runtime.execution)
     async def telegram_http_settings() -> wire.EffectiveTelegramHttpRps:
-        return wire.EffectiveTelegramHttpRps.model_validate(runtime.queries.telegram_http_settings())
+        with runtime.execution.read_access():
+            return wire.EffectiveTelegramHttpRps.model_validate(runtime.subscriptions.telegram_http_settings())
 
     @router.get('/api/v3/settings/retries', response_model=wire.RetrySettings)
-    @read_locked(runtime.execution)
     async def retry_settings() -> wire.RetrySettings:
-        return wire.RetrySettings.model_validate(runtime.queries.retry_settings())
+        with runtime.execution.read_access():
+            return wire.RetrySettings.model_validate(runtime.subscriptions.retry_settings())
 
     @router.get('/api/v3/settings/{scope}/{owner}', response_model=wire.EffectiveSettingsSnapshot)
-    @read_locked(runtime.execution)
     async def settings(scope: Literal['oko', 'folder', 'feed'], owner: str) -> wire.EffectiveSettingsSnapshot:
-        with read_snapshot(runtime.require_store().db):
+        with runtime.snapshot():
             target(scope, owner)
             return snapshot(
                 scope,
                 owner,
-                facts.EffectiveSettings.model_validate(runtime.queries.effective(scope, owner)),
-                runtime.queries.binding(owner) if scope == 'feed' else None,
+                facts.EffectiveSettings.model_validate(runtime.subscriptions.effective(scope, owner)),
+                runtime.subscriptions.telegram.binding(owner) if scope == 'feed' else None,
                 activity_for(scope, owner),
             )
 
@@ -168,55 +164,57 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         scope: Literal['oko', 'folder', 'feed'], owner: str, body: wire.SettingsPatch
     ) -> wire.EffectiveSettingsSnapshot:
 
-        target(scope, owner)
-        retry_keys = {'retry_initial_seconds', 'retry_max_seconds'} & body.model_fields_set
-        if retry_keys and scope != 'oko':
-            raise ApiError(
-                400,
-                wire.ErrorEnvelope(
-                    code='setting_scope_invalid',
-                    message='Задержки повторов задаются только в Настройках Око',
-                    diagnostic_id=None,
-                    details=None,
-                ),
-            )
-        if retry_keys:
-            try:
-                runtime.queries.validate_retry_settings(body.model_dump(exclude_unset=True))
-            except ValueError:
-                from oko.reader.api_v3 import invalid
+        with runtime.execution.read_access():
+            target(scope, owner)
+            retry_keys = {'retry_initial_seconds', 'retry_max_seconds'} & body.model_fields_set
+            if retry_keys and scope != 'oko':
+                raise ApiError(
+                    400,
+                    wire.ErrorEnvelope(
+                        code='setting_scope_invalid',
+                        message='Задержки повторов задаются только в Настройках Око',
+                        diagnostic_id=None,
+                        details=None,
+                    ),
+                )
+            if retry_keys:
+                try:
+                    runtime.subscriptions.validate_retry_settings(body.model_dump(exclude_unset=True))
+                except ValueError:
+                    from oko.reader.api_v3 import invalid
 
-                raise ApiError(422, invalid()) from None
-        if scope != 'oko' and 'feed_refresh_minutes' in body.model_fields_set:
-            raise ApiError(
-                400,
-                wire.ErrorEnvelope(
-                    code='setting_scope_invalid',
-                    message='Интервал обновления задаётся только в Настройках Око',
-                    diagnostic_id=None,
-                    details=None,
-                ),
-            )
-        if scope != 'oko' and 'telegram_http_rps' in body.model_fields_set:
-            raise ApiError(
-                400,
-                wire.ErrorEnvelope(
-                    code='setting_scope_invalid',
-                    message='Лимит Telegram задаётся только в Настройках Око',
-                    diagnostic_id=None,
-                    details=None,
-                ),
-            )
+                    raise ApiError(422, invalid()) from None
+            if scope != 'oko' and 'feed_refresh_minutes' in body.model_fields_set:
+                raise ApiError(
+                    400,
+                    wire.ErrorEnvelope(
+                        code='setting_scope_invalid',
+                        message='Интервал обновления задаётся только в Настройках Око',
+                        diagnostic_id=None,
+                        details=None,
+                    ),
+                )
+            if scope != 'oko' and 'telegram_http_rps' in body.model_fields_set:
+                raise ApiError(
+                    400,
+                    wire.ErrorEnvelope(
+                        code='setting_scope_invalid',
+                        message='Лимит Telegram задаётся только в Настройках Око',
+                        diagnostic_id=None,
+                        details=None,
+                    ),
+                )
         result = await runtime.update_settings(
             scope, owner, Overrides.model_validate(body.model_dump(exclude_unset=True))
         )
-        return snapshot(
-            scope,
-            owner,
-            facts.EffectiveSettings.model_validate(result),
-            runtime.queries.binding(owner) if scope == 'feed' else None,
-            activity_for(scope, owner),
-        )
+        with runtime.execution.read_access():
+            return snapshot(
+                scope,
+                owner,
+                facts.EffectiveSettings.model_validate(result),
+                runtime.subscriptions.telegram.binding(owner) if scope == 'feed' else None,
+                activity_for(scope, owner),
+            )
 
     async def immutable_access(request: Request, identity: str) -> None:
         # Check immutable bindings before request DTO rejection; no write occurs.
@@ -228,7 +226,8 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
             ('access', 'account', 'peer', 'profile', 'telegram_account', 'telegram_peer', 'role')
         ):
             return
-        feeds = runtime.queries.feeds(identity)
+        with runtime.execution.read_access():
+            feeds = runtime.subscriptions.feeds(identity)
         if feeds and feeds[0]['kind'] == 'telegram':
             raise ApiError(
                 409,
@@ -244,28 +243,30 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
         '/api/v3/feeds/{identity}', response_model=wire.SubscriptionFeed, dependencies=[Depends(immutable_access)]
     )
     async def patch_feed(identity: str, body: wire.FeedPatchRequest) -> wire.SubscriptionFeed:
-        from oko.reader.projection_v3 import subscription
-        from oko.subscriptions.subscriptions import FeedPatch
 
-        target('feed', identity)
-        if 'title' in body.model_fields_set and (
-            not isinstance(body.title, str) or not 1 <= len(body.title.strip()) <= 200
-        ):
-            from oko.reader.api_v3 import invalid
+        with runtime.execution.read_access():
+            target('feed', identity)
+            if 'title' in body.model_fields_set and (
+                not isinstance(body.title, str) or not 1 <= len(body.title.strip()) <= 200
+            ):
+                from oko.reader.api_v3 import invalid
 
-            raise ApiError(422, invalid())
-        feed = facts.SubscriptionFeed.model_validate(runtime.queries.feeds(identity)[0])
-        if feed.kind == 'telegram' and 'transport' in body.model_fields_set:
-            raise ApiError(
-                409,
-                wire.ErrorEnvelope(
-                    code='access_immutable',
-                    message='Способ доступа Telegram нельзя менять настройкой фида',
-                    diagnostic_id=None,
-                    details=None,
-                ),
-            )
+                raise ApiError(422, invalid())
+            feed = facts.SubscriptionFeed.model_validate(runtime.subscriptions.feeds(identity)[0])
+            if feed.kind == 'telegram' and 'transport' in body.model_fields_set:
+                raise ApiError(
+                    409,
+                    wire.ErrorEnvelope(
+                        code='access_immutable',
+                        message='Способ доступа Telegram нельзя менять настройкой фида',
+                        diagnostic_id=None,
+                        details=None,
+                    ),
+                )
         result = await runtime.patch_feed(identity, FeedPatch.model_validate(body.model_dump(exclude_unset=True)))
-        return subscription(facts.SubscriptionFeed.model_validate(result), runtime.queries.binding(identity))
+        with runtime.execution.read_access():
+            return subscription(
+                facts.SubscriptionFeed.model_validate(result), runtime.subscriptions.telegram.binding(identity)
+            )
 
     app.include_router(router)

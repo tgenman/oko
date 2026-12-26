@@ -1,10 +1,9 @@
-from oko.execution import ActionError, read_locked
-
 """Versioned HTTP boundary; domain execution remains owned by ReaderApplication.
 
 Execution policy, neutral client presence and migrated domain families share
 this boundary. Remaining operations migrate with their domain consumers.
 """
+
 import hashlib
 import json
 from datetime import UTC, datetime
@@ -14,10 +13,11 @@ from fastapi.responses import JSONResponse, Response
 
 from oko.application.reader import ReaderApplication
 from oko.diagnostics import Journal
+from oko.execution import ActionError
 from oko.reader import projection_v3 as project
 from oko.reader import snapshots as facts
 from oko.reader.generated import models as wire
-from oko.storage.reading import stable_reader_time
+from oko.storage.snapshot import stable_reader_time
 
 
 class ApiError(Exception):
@@ -125,17 +125,17 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
 
     def status_tag(details: bool) -> str:
         nonlocal status_storage, status_version, status_changed
-        queries = runtime.final_queries if runtime.has_storage and runtime._error is None else None
-        if queries is not None:
-            status_storage = queries.versions.identity
-            version = queries.versions.version('status', 'runtime')
+        versions = runtime.retained_versions if runtime.has_storage and runtime._error is None else None
+        if versions is not None:
+            status_storage = versions.identity
+            version = versions.version('status', 'runtime')
             if version is not None:
                 status_version = version['version']
                 status_changed = version['changed']
         inputs = (
             metadata(),
-            queries.versions.time_boundaries() if queries else None,
-            queries.versions.source_revision() if queries else None,
+            versions.time_boundaries() if versions else None,
+            runtime.retained_subscriptions.source_revision() if versions else None,
         )
         stamp = json.dumps(
             [status_storage, status_version, details, *inputs], sort_keys=True, separators=(',', ':')
@@ -194,24 +194,24 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
         return Response(encoded, media_type='application/json', headers=headers)
 
     @app.get('/api/v3/status', dependencies=[Depends(no_query)])
-    @read_locked(runtime.execution)
     async def status(request: Request) -> Response:
-        now, wall = runtime._clock(), runtime._wall_clock()
-        with stable_reader_time(wall - now, now, wall):
-            return status_response(request, False)
+        with runtime.execution.read_access():
+            now, wall = runtime._clock(), runtime._wall_clock()
+            with stable_reader_time(wall - now, now, wall):
+                return status_response(request, False)
 
     @app.get('/api/v3/status/details', dependencies=[Depends(no_query)])
-    @read_locked(runtime.execution)
     async def status_details(request: Request) -> Response:
-        now, wall = runtime._clock(), runtime._wall_clock()
-        with stable_reader_time(wall - now, now, wall):
-            return status_response(request, True)
+        with runtime.execution.read_access():
+            now, wall = runtime._clock(), runtime._wall_clock()
+            with stable_reader_time(wall - now, now, wall):
+                return status_response(request, True)
 
     def status_data() -> wire.RuntimeStatus:
         if final_status is not None and runtime.stopped:
             return final_status
         old = facts.Status.model_validate(runtime.status_snapshot())
-        current = runtime.queries if runtime.has_storage and not runtime.stopped else None
+        current = runtime.facts if runtime.has_storage and not runtime.stopped else None
         identities = {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'material'}
         material_feeds = current.material_feeds(identities) if current else {}
         feed_ids = {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'feed'}
@@ -250,7 +250,7 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
             if not runtime.enabled
             else 'running',
             lifetime=wire.ExplicitLifetimePolicy(kind='explicit'),
-            work_allowed=runtime._live(),
+            work_allowed=runtime.execution._live(),
             work=[
                 wire.WorkEntry(
                     wire.WorkWaiting(phase='waiting', reason=wire.WaitingReason('storage_unavailable'), retry_at=None)
@@ -291,7 +291,7 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
         return dict(
             enabled=runtime.enabled,
             stopped=runtime.stopped,
-            work_allowed=runtime._live(),
+            work_allowed=runtime.execution._live(),
             sources=sorted(runtime._sources),
             diagnostics=[(r['id'], r['count'], r['last_time']) for r in journal.records],
             diagnostic_error=journal.persistence_error,
@@ -299,20 +299,21 @@ def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None
             lifetime='explicit',
         )
 
-    runtime.check_storage = lambda: runtime.queries.versions.check_connection()
+    runtime.execution.check_storage = runtime.check_connection
 
     async def finish_status() -> None:
         nonlocal final_status, status_storage
         if runtime.has_storage:
-            queries = runtime.final_queries
-            status_storage = queries.versions.identity
-            queries.versions.check_connection()
-            final_status = status_data()
-            version = queries.versions.version('status', 'runtime')
-            if version is not None:
-                final_status.problems.updated_at = timestamp(version['changed'])
+            with runtime.execution.read_access():
+                versions = runtime.retained_versions
+                status_storage = versions.identity
+                versions.check_connection()
+                final_status = status_data()
+                version = versions.version('status', 'runtime')
+                if version is not None:
+                    final_status.problems.updated_at = timestamp(version['changed'])
 
-    runtime.reader_finish = finish_status
+    runtime.execution.reader_finish = finish_status
 
     @app.put('/api/v3/power', response_model=wire.Acknowledgement)
     async def power(request: Request, body: wire.PowerRequest) -> wire.Acknowledgement:

@@ -28,7 +28,7 @@ def test_http_etag_stays_stable_when_admission_and_subtitle_materialize(tmp_path
                     "INSERT INTO jobs(kind,item,status,generation) VALUES ('download_media','m','running',1) RETURNING id"
                 ).fetchone()[0]
                 youtube_action(store, 'blocked', 100, 20)
-                store.jobs.defer_captions(Job(job, 'download_media', 'm', 1), 100, 10, 'waiting')
+                store.queue.defer_captions(Job(job, 'download_media', 'm', 1), 100, 10, 'waiting')
             app.state.host.execution.check_storage = None
 
         client.portal.call(setup)

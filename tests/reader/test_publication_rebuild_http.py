@@ -435,7 +435,7 @@ def test_replaced_file_without_prior_job_is_cleaned_after_restart(tmp_path):
 
         # Model an interruption between the DB commit and eager file pruning.
         def disable_prune():
-            client.app.state.host.require_store().publications.prune = lambda _item: None
+            client.app.state.host.require_store().publications.preparation.prune = lambda _item: None
 
         client.portal.call(disable_prune)
         phase[0] = 1

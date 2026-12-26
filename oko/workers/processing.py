@@ -4,20 +4,23 @@ import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import replace
+
 import httpx
-from oko.execution import Execution
-from oko.workers.control import JobControl
-from oko.storage.store import Store
+
+from oko.diagnostics import diagnostic_materials, diagnostic_source, record_caught
 from oko.domain.job import Job
-from oko.storage.job_repository import JobRepository, JobRejected
 from oko.domain.processing import Kind, ProcessingInput
-from oko.services.processing import StaleInput
-from oko.workers.processing_service import processing_service
+from oko.execution import Execution
+from oko.observability import event
 from oko.processing.codex import Codex, CodexClient
-from oko.processing.llamacpp import LlamaCpp, GENERATION_PARAMETERS
-from oko.processing.execution import CodexChoice
 from oko.processing.contracts import ProcessingError
-from oko.diagnostics import record_caught, diagnostic_materials, diagnostic_source
+from oko.processing.execution import CodexChoice
+from oko.processing.llamacpp import GENERATION_PARAMETERS, LlamaCpp
+from oko.storage.library.publication_files import PublicationFiles
+from oko.storage.processing.processing_state import StaleInput
+from oko.storage.processing.scheduling import Scheduling
+from oko.storage.work.job_repository import JobRejected
+from oko.workers.control import JobControl
 
 
 class ProcessingWorker:
@@ -38,7 +41,6 @@ class ProcessingWorker:
             codex,
             transport,
         )
-        self.service = processing_service(execution.require_store)
 
     async def run(self) -> None:
         while not self.execution.stopped:
@@ -54,12 +56,12 @@ class ProcessingWorker:
             store = self.execution._store
             if store is None or not self.execution._live() or self.tasks._cancelling:
                 return False
-            jobs = JobRepository(store)
+            jobs = store.jobs
             if not store.processing.background:
-                with jobs.transaction(self.execution._live):
+                with jobs.queue.transaction(self.execution._live):
                     if not self.execution._live():
                         return False
-                    self.service.reconcile()
+                    store.processing.sync()
             if self.tasks._ai and self.tasks._ai.done():
                 if not self.tasks._ai.cancelled():
                     await self.tasks._ai
@@ -67,15 +69,16 @@ class ProcessingWorker:
                 self.tasks._ai_job = None
             if self.tasks._ai or self.tasks._detached_ai:
                 return True
-            if not jobs.has_due_job(self.clock(), ai_only=True, processing_kind=self.kind):
-                return False
-            with jobs.transaction(self.execution._live):
+            with store.db.access_lock:
+                if not jobs.has_due_job(self.clock(), ai_only=True, processing_kind=self.kind):
+                    return False
+            with jobs.queue.transaction(self.execution._live):
                 if not self.execution._live():
                     return False
                 job = jobs.claim_processing(self.kind, self.clock())
                 if job is None:
                     return False
-                prepared = self.service.prepare(job.item, self.kind)
+                prepared = store.results.prepare(job.item, self.kind)
                 work = prepared.input
                 if work is None:
                     if prepared.reason == 'stage_disabled':
@@ -86,10 +89,10 @@ class ProcessingWorker:
                 # Snapshot and successful claim are committed together.
                 jobs.save_input(job, work)
                 request = work.request.model_copy(update={'generation': job.generation})
-                origin = jobs.origin(job, work.input_hash)
+                origin = jobs.queue.saved_execution(job, work.input_hash)
                 if origin is None or request.processor != 'codex':
                     if request.processor == 'codex':
-                        codex_config = self.service.codex_config()
+                        codex_config = store.subscriptions.codex_config()
                         origin = (
                             dict(processor='codex', **codex_config.choice(request.operation).model_dump())
                             if codex_config
@@ -103,7 +106,7 @@ class ProcessingWorker:
                             parameters=dict(GENERATION_PARAMETERS),
                         )
                     if origin:
-                        jobs.save_origin(job, work.input_hash, origin)
+                        jobs.queue.save_execution(job, work.input_hash, origin)
                 if origin and origin['processor'] == 'codex':
                     request = request.model_copy(
                         update={
@@ -113,25 +116,29 @@ class ProcessingWorker:
                         }
                     )
                 work = replace(work, request=request)
-                self.tasks._ai_feed = self.service.feed(job.item)
+                self.tasks._ai_feed = store.inputs.processing_feed(job.item)
                 self.tasks._ai_job = job
-            self.tasks._ai = asyncio.create_task(self.execute_attempt(store, job, work, origin))
+            self.tasks._ai = asyncio.create_task(self.execute_attempt(jobs, store.publication_files, job, work, origin))
             return True
 
-    def current(self, store: Store, jobs: JobRepository, job: Job, work: ProcessingInput) -> bool:
-        return (
-            self.execution._store is store and self.execution._live() and jobs.valid(job) and self.service.current(work)
-        )
+    def _owns(self, jobs: Scheduling) -> bool:
+        current = self.execution._store
+        return current is not None and current.jobs is jobs and self.execution._live()
+
+    def current(self, jobs: Scheduling, job: Job, work: ProcessingInput) -> bool:
+        return self._owns(jobs) and jobs.queue.valid(job) and jobs.processing.results.current(work)
 
     async def execute_attempt(
-        self, store: Store, job: Job, work: ProcessingInput, origin: dict[str, object] | None
+        self,
+        jobs: Scheduling,
+        files: PublicationFiles,
+        job: Job,
+        work: ProcessingInput,
+        origin: dict[str, object] | None,
     ) -> None:
-        jobs = JobRepository(store)
         started, outcome = time.monotonic(), 'stale'
         observed_error: BaseException | None = None
         if self.tasks.metrics:
-            from oko.observability import event
-
             event('job_started', job_id=job.id, kind=self.kind)
         try:
             diagnostic_materials.set(tuple(source.id for source in work.request.sources))
@@ -161,48 +168,53 @@ class ProcessingWorker:
                 if isinstance(adapter, Codex) and self.tasks.metrics:
                     self.tasks.metrics.observe_codex(bool(checked.get('available')))
                 async with self.execution._actions:
-                    permitted = self.service.public_allowed(job.item)
-                    work = replace(
-                        work,
-                        public_processor=not checked['local'],
-                        public_ai=work.public_ai or (not checked['local'] and permitted),
-                    )
-                    if not checked['local'] and not permitted:
-                        with jobs.transaction(self.execution._live):
-                            if jobs.valid(job):
+                    with jobs.db.access_lock:
+                        if not self._owns(jobs):
+                            return
+                        permitted = jobs.processing.results.public_allowed(job.item)
+                        work = replace(
+                            work,
+                            public_processor=not checked['local'],
+                            public_ai=work.public_ai or (not checked['local'] and permitted),
+                        )
+                        denied = not checked['local'] and not permitted
+                        current = not denied and self.current(jobs, job, work)
+                    if denied:
+                        with jobs.queue.transaction(self.execution._live):
+                            if jobs.queue.valid(job):
                                 jobs.fail(
                                     job,
                                     'Запрещена публичная AI-обработка; выберите локальную модель',
                                     code='ai-permission',
                                 )
                         return
-                    if not self.current(store, jobs, job, work):
-                        if self.execution._store is store and self.execution._live():
-                            with jobs.transaction(self.execution._live):
-                                if jobs.valid(job):
+                    if not current:
+                        if self._owns(jobs):
+                            with jobs.queue.transaction(self.execution._live):
+                                if jobs.queue.valid(job):
                                     jobs.cancel(job)
                         return
-                    with jobs.transaction(self.execution._live):
-                        jobs.set_public_processor(job, not checked['local'], work.public_ai)
+                    with jobs.queue.transaction(self.execution._live):
+                        jobs.queue.set_public_processor(job, not checked['local'], work.public_ai)
                 result = (
-                    await adapter.generate(work.request, store.publication_files.workspace(job.item))
+                    await adapter.generate(work.request, files.workspace(job.item))
                     if isinstance(adapter, Codex)
                     else await adapter.generate(work.request)
                 )
             async with self.execution._actions:
-                if self.execution._store is not store or not self.execution._live():
+                if not self._owns(jobs):
                     return
-                with jobs.transaction(self.execution._live):
-                    if not self.current(store, jobs, job, work):
-                        if jobs.valid(job):
+                with jobs.queue.transaction(self.execution._live):
+                    if not self.current(jobs, job, work):
+                        if jobs.queue.valid(job):
                             jobs.cancel(job)
                         return
-                    self.service.accept(work, result, origin)
-                    jobs.checkpoint('processing_after_result')
+                    jobs.processing.results.accept(work, result, origin)
+                    jobs.queue.fault('processing_after_result')
                     jobs.finish(job)
-                    self.service.refresh(job.item)
-                    jobs.checkpoint('processing_after_finish')
-                jobs.checkpoint('processing_after_commit')
+                    jobs.processing.results.status(job.item)
+                    jobs.queue.fault('processing_after_finish')
+                jobs.queue.fault('processing_after_commit')
                 outcome = 'accepted'
         except asyncio.CancelledError:
             outcome = 'cancelled'
@@ -210,29 +222,27 @@ class ProcessingWorker:
         except (StaleInput, JobRejected):
             # Roll back the rejected result first, then cancel only this attempt.
             async with self.execution._actions:
-                if self.execution._store is store and self.execution._live():
-                    with jobs.transaction(self.execution._live):
-                        if jobs.valid(job):
+                if self._owns(jobs):
+                    with jobs.queue.transaction(self.execution._live):
+                        if jobs.queue.valid(job):
                             jobs.cancel(job)
         except Exception as error:
             outcome, observed_error = 'error', error
             record_caught('Воркер ' + self.kind)
             async with self.execution._actions:
-                if self.execution._store is not store or not self.execution._live():
+                if not self._owns(jobs):
                     return
-                with jobs.transaction(self.execution._live):
-                    if self.current(store, jobs, job, work):
+                with jobs.queue.transaction(self.execution._live):
+                    if self.current(jobs, job, work):
                         jobs.fail(
                             job,
                             error.label if isinstance(error, ProcessingError) else 'Ошибка AI-обработки',
                             code=error.code if isinstance(error, ProcessingError) else 'processing-failed',
                         )
-                    elif jobs.valid(job):
+                    elif jobs.queue.valid(job):
                         jobs.cancel(job)
         finally:
             if self.tasks.metrics:
-                from oko.observability import event
-
                 elapsed = time.monotonic() - started
                 self.tasks.metrics.attempt(self.kind, outcome, elapsed)
                 event(

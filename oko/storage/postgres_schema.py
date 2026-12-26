@@ -1,8 +1,20 @@
 """Current PostgreSQL schema: the installed baseline and the releases after it."""
 
+import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 
-from oko.storage.postgres_migrations import Migration
+
+@dataclass(frozen=True)
+class Migration:
+    version: int
+    name: str
+    sql: str
+
+    @property
+    def checksum(self) -> str:
+        return hashlib.sha256(self.sql.encode('utf-8')).hexdigest()
+
 
 _SQL = Path(__file__).parent / 'postgres'
 

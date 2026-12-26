@@ -1,9 +1,10 @@
 """A late model response cannot become current after A → B → A."""
 
 import asyncio
+
 from fastapi.testclient import TestClient
+
 from oko.storage.transaction import transaction
-from oko.workers.collection import collection_service
 from tests.processing.test_url_input_http_independent import GatedModel
 from tests.support.app import create_app
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
@@ -45,7 +46,7 @@ def test_http_rejects_late_summary_after_text_roundtrip(tmp_path):
                             stored_publication(store, item), synthetic_material(row['title'], text)
                         )
                         job = running_collection_job(store, 'fetch', item)
-                        _, effects = collection_service(lambda: store).collected_content(item, material)
+                        _, effects = store.collected_publication.accept_content(item, material)
                         apply_simulated_collection(store, effects, job=job)
 
             try:

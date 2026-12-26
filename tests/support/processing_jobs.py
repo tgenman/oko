@@ -10,8 +10,8 @@ def reconcile(store, kind):
 
 def save_derivative(store, job, signature, result, text, *, provenance=None):
     with transaction(store.db):
-        if not store.jobs.valid(job):
+        if not store.queue.valid(job):
             return
-        store.publications.accept_result(job.item, job.kind, signature, result, provenance)
+        store.results.accept_result(job.item, job.kind, signature, result, provenance)
         store.jobs.finish(job)
-        store.publications.status(job.item)
+        store.results.status(job.item)

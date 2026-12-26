@@ -1,6 +1,6 @@
 # Обработка последнего состояния Publication (#93)
 
-Целевой путь использует ProcessingService, FilterResults/SummaryResults и jobs.
+Обработка использует ProcessingInputs, ProcessingRepository и ProcessingState.
 FilterWorker и SummaryWorker запускают собственные кроны; предыдущий этап меняет
 только доменное состояние. Каждый воркер согласует свои Job через JobRepository.
 Общий лимит модели сохранён; [слои #114](application-layers.md) заменяют Runtime из #89.

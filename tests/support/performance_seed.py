@@ -1,28 +1,28 @@
-from tests.support.storage_action import storage_action
-from tests.support.subscription_action import subscription_action
 from tests.support.job_claim import claim_job
 from tests.support.source import save_material
+from tests.support.storage_action import storage_action
+from tests.support.subscription_action import subscription_action
 
 """Deterministic temporary libraries for HTTP/browser performance acceptance."""
-from pathlib import Path
 import argparse
 import json
+from pathlib import Path
 
-from tests.support.synthetic_material import material as Material
 from oko.processing.config import ProcessorConfig
 from oko.storage.transaction import transaction
-from tests.support.storage import Store
 from oko.subscriptions.subscriptions import Overrides
 from tests.support.library_templates import templates
+from tests.support.storage import Store
+from tests.support.synthetic_material import material as Material
 
 
 def saved_library(root: Path, per_feed: int) -> dict[str, object]:
     """Clone one real accepted publication into a closed synthetic library."""
     from uuid import uuid4
-    from tests.support.collection_acceptance import discovered
-    from tests.support.source import publication
-    from tests.support.source import publication_packet
+
     from oko.subscriptions.subscriptions import AddFeed
+    from tests.support.collection_acceptance import discovered
+    from tests.support.source import publication, publication_packet
 
     store = Store(root, lambda _: None)
     try:
@@ -44,7 +44,7 @@ def saved_library(root: Path, per_feed: int) -> dict[str, object]:
             store, 'update_settings', 'oko', 'global', Overrides(theses=False, prompt_filters='', processor='llamacpp')
         )
         with transaction(store.db):
-            store.jobs.enqueue_discovery(feeds[0])
+            store.collection_jobs.enqueue_discovery(feeds[0])
         discovery = claim_job(store, store.clock(), feeds=[feeds[0]])
         assert discovery is not None
         discovered(
@@ -79,18 +79,18 @@ def saved_library(root: Path, per_feed: int) -> dict[str, object]:
                 rows,
             )
         storage_action(
-            store,
+            store.effects,
             'configure_processor',
             ProcessorConfig(endpoint='http://localhost:9931', model='local:latest', local_execution=True),
         )
         subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=False))
-        storage_action(store, 'settings_changed')
+        storage_action(store.effects, 'settings_changed')
         with transaction(store.db):
             for row in rows:
-                store.publications.reconcile(row[0])
+                store.results.reconcile(row[0])
         with transaction(store.db):
             store.processing.sync()
-        storage_action(store, 'set_work_enabled', False)
+        storage_action(store.subscriptions, 'set_work_enabled', False)
         count = store.db.execute("SELECT count(*) FROM publications WHERE content <> '{}'::jsonb").fetchone()[0]
         assert count == per_feed * 4
     finally:
@@ -104,10 +104,10 @@ def seed(root: Path, per_feed: int, active: bool = False) -> dict[str, object]:
         store = Store(root, lambda _: None)
         try:
             subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=True))
-            storage_action(store, 'settings_changed')
+            storage_action(store.effects, 'settings_changed')
             with transaction(store.db):
                 store.processing.sync()
-            storage_action(store, 'set_work_enabled', True)
+            storage_action(store.subscriptions, 'set_work_enabled', True)
         finally:
             store.db.close()
     return dict(result, active=active)

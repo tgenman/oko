@@ -9,7 +9,6 @@ from oko.collection.contracts import SourceError
 from oko.storage.transaction import transaction
 from oko.subscriptions.history import InitialHistory
 from tests.support.job_claim import claim_job
-
 from tests.support.source import StructuredSource
 from tests.support.storage import cleanup, database_url, owned_schemas
 from tests.support.synthetic_material import material as Material
@@ -20,7 +19,7 @@ def setup_history(store, item):
     with transaction(store.db):
         store.subscriptions.history.configure('fixture', InitialHistory(count=1))
         store.subscriptions.history.enroll('fixture', [item], False)
-        store.jobs.enqueue_fetch(item)
+        store.queue.enqueue_fetch(item)
 
 
 @pytest.mark.parametrize('mode', ['paused', 'selecting'])
@@ -33,7 +32,7 @@ def test_paused_or_selecting_feed_does_not_starve_other_fetch(tmp_path, mode):
             store.db.execute(
                 "INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('other','rss','other','fixture')"
             )
-            store.jobs.enqueue_fetch('other')
+            store.queue.enqueue_fetch('other')
         with psycopg.connect(database_url(tmp_path), autocommit=True) as other:
             other.execute(
                 'UPDATE initial_history SET paused=%s,scan_complete=%s WHERE feed=%s',

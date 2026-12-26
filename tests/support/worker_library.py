@@ -1,31 +1,31 @@
 """Real temporary storage for worker transaction and recovery scenarios."""
 
-from tests.support.storage_action import storage_action
-from tests.support.subscription_action import subscription_action
-from tests.support.job_claim import claim_job
 import json
-from tests.support.storage import Store, ensure_fixture
-from tests.support.source import publication
-from tests.support.synthetic_material import material as Material
-from oko.subscriptions.subscriptions import Overrides
-from oko.processing.config import ProcessorConfig
+
 from oko.execution import Execution
+from oko.processing.config import ProcessorConfig
 from oko.storage.transaction import transaction
+from oko.subscriptions.subscriptions import Overrides
 from oko.workers.control import JobControl
 from oko.workers.processing import FilterWorker, SummaryWorker
-from tests.support.collection_acceptance import discovered
-from tests.support.source import publication_packet
 from tests.support.codex import CodexService
+from tests.support.collection_acceptance import discovered
 from tests.support.filters import transport
+from tests.support.job_claim import claim_job
+from tests.support.source import publication, publication_packet
+from tests.support.storage import Store, ensure_fixture
+from tests.support.storage_action import storage_action
+from tests.support.subscription_action import subscription_action
+from tests.support.synthetic_material import material as Material
 
 
 def worker_library(root, *, text='Useful text', fault=lambda _: None, database_url=None):
     store = Store(root, fault, database_url=database_url)
     if database_url is not None:
-        storage_action(store, 'set_work_enabled', True)
+        storage_action(store.subscriptions, 'set_work_enabled', True)
     ensure_fixture(store.db)
     storage_action(
-        store,
+        store.effects,
         'configure_processor',
         ProcessorConfig(endpoint='http://localhost:9931', model='local:latest', local_execution=True),
     )
@@ -36,9 +36,9 @@ def worker_library(root, *, text='Useful text', fault=lambda _: None, database_u
         'global',
         Overrides(processor='llamacpp', theses=True, prompt_filters='Keep useful text'),
     )
-    storage_action(store, 'settings_changed')
+    storage_action(store.effects, 'settings_changed')
     with transaction(store.db):
-        store.jobs.enqueue_discovery('fixture')
+        store.collection_jobs.enqueue_discovery('fixture')
     job = claim_job(store, store.clock(), feeds=['fixture'])
     assert job.kind == 'discover'
     discovered(

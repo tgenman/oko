@@ -52,7 +52,7 @@ def test_navigation_omits_history_reads_and_other_views_keep_history(tmp_path):
 
 
 def test_refresh_resumes_paused_history_and_continues_other_work(tmp_path):
-    from oko.services.feed_refresh import FeedRefresh
+    from oko.storage.processing.scheduling import refresh_feed
     from oko.storage.transaction import transaction
 
     feeds, _ = library(tmp_path, [1, 1])
@@ -84,7 +84,7 @@ def test_refresh_resumes_paused_history_and_continues_other_work(tmp_path):
             with transaction(store.db):
                 store.subscriptions.history.pause(feeds[0], True)
                 for feed in feeds:
-                    FeedRefresh(Media(), store.subscriptions, Jobs()).refresh(feed)
+                    refresh_feed(Media(), store.subscriptions, Jobs(), feed)
             assert not store.subscriptions.history.status(feeds[0])['paused']
             return calls
 

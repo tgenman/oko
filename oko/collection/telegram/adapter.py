@@ -10,6 +10,8 @@ from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
 
 import httpx
 
+from oko.collection.web_adapter import reference as article_reference
+from oko.collection.telegram.preview import fragment
 from oko.collection.adapters import (
     AdapterErrorKind,
     AdapterException,
@@ -172,18 +174,12 @@ def content(post: TelegramPost, *, linked_descriptions: bool = False) -> Publica
         metadata,
         dict(blocks=blocks, extra=extra),
         tuple(media),
-        linked_publications=tuple(_article_reference(url) for url in direct_articles(post.text))
+        linked_publications=tuple(article_reference(url) for url in direct_articles(post.text))
         if linked_descriptions and not post.restricted
         else (),
         needs_fetch=bool(issues or post.restricted),
         issues=tuple(issues),
     )
-
-
-def _article_reference(url: str) -> ExternalReference:
-    from oko.collection.web_adapter import reference as article_reference
-
-    return article_reference(url)
 
 
 def resource_identity(locator: str) -> str:
@@ -317,8 +313,6 @@ class TelegramWebAdapter:
         if post.restricted:
             code, detail = TELEGRAM_ONLY, 'Публикация недоступна для веб-просмотра'
             if post.text.strip():
-                from oko.collection.telegram.preview import fragment
-
                 try:
                     preview, preview_error = await fragment(name, post.id, self.transport)
                 except SourceError as source_error:

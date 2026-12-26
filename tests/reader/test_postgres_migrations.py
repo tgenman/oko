@@ -6,7 +6,8 @@ from contextlib import contextmanager
 import psycopg
 import pytest
 
-from oko.storage.postgres_migrations import Migration, SchemaMismatch, migrate, verify
+from oko.storage.postgres_schema import Migration
+from oko.storage.postgres_migrations import SchemaMismatch, migrate, verify
 
 
 @pytest.fixture
@@ -285,8 +286,8 @@ def test_problem_start_survives_the_removal_of_saved_problems(connections):
 def test_typed_history_preserves_populated_release_and_rejects_invalid_writes(connections):
     from psycopg.rows import dict_row
 
+    from oko.storage.feeds.history import History
     from oko.storage.postgres_schema import MIGRATIONS
-    from oko.subscriptions.history import History
 
     with connections() as db:
         migrate(db, MIGRATIONS[:-2])

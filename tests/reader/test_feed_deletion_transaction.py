@@ -1,6 +1,7 @@
 """Removing a feed hides it atomically without discarding its publications."""
 
 import pytest
+
 from oko.storage.transaction import transaction
 from tests.support.storage import Store
 
@@ -15,12 +16,12 @@ def test_feed_removal_rolls_back_with_reader_transaction(tmp_path, postgres_url)
             store.db.execute("INSERT INTO publications(id,platform,external_id,feed_id) VALUES ('p','rss','p','f')")
         with pytest.raises(ValueError, match='rollback'):
             with transaction(store.db):
-                store.remove_feed('f')
+                store.subscriptions.remove_feed('f')
                 assert store.db.execute("SELECT deleted FROM feeds WHERE id='f'").fetchone()[0]
                 raise ValueError('rollback')
         assert not store.db.execute("SELECT deleted FROM feeds WHERE id='f'").fetchone()[0]
         with transaction(store.db):
-            store.remove_feed('f')
+            store.subscriptions.remove_feed('f')
         assert store.db.execute("SELECT deleted FROM feeds WHERE id='f'").fetchone()[0]
         assert store.db.execute("SELECT feed_id FROM publications WHERE id='p'").fetchone()[0] == 'f'
     finally:

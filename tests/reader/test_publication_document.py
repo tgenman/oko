@@ -1,7 +1,8 @@
 """A new publication cannot silently discard an obsolete stored field."""
 
 import pytest
-from oko.storage.publication_document import stored_content
+
+from oko.storage.library.publication_document import stored_content
 
 
 @pytest.mark.parametrize(

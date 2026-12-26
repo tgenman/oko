@@ -1,8 +1,9 @@
 """Single-feed HTTP setup and explicit pre-history database fixtures."""
 
-from tests.support.subscription_action import subscription_action
-from tests.support.presence import presence
 from pathlib import Path
+
+from tests.support.presence import presence
+from tests.support.subscription_action import subscription_action
 
 
 def add_source(client, url, title='Источник', folder='Без папки', *, count=None):
@@ -35,9 +36,9 @@ def add_sources(client, rows):
 
 def configured_sources(root: Path, rows, *, history=True):
     """Closed current subscription fixtures; no network verification is performed."""
-    from tests.support.storage import Store
-    from oko.subscriptions.subscriptions import AddFeed
     from oko.subscriptions.history import InitialHistory
+    from oko.subscriptions.subscriptions import AddFeed
+    from tests.support.storage import Store
 
     store = Store(root, lambda _: None)
     try:
@@ -59,6 +60,6 @@ def configured_sources(root: Path, rows, *, history=True):
         from oko.storage.transaction import transaction
 
         with transaction(store.db):
-            store.publications.sync_feeds([feed['id'] for feed in store.subscriptions.feeds()])
+            store.subscriptions.sync_feeds([feed['id'] for feed in store.subscriptions.feeds()])
     finally:
         store.db.close()

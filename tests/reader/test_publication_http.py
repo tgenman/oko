@@ -1,15 +1,16 @@
 """Publication HTTP contract: one representation with conditional retrieval."""
 
-from tests.support.job_claim import claim_job, retry_job
 from fastapi.testclient import TestClient
+
+from tests.support.job_claim import claim_job, retry_job
 from tests.support.reader import HEADERS
 from tests.support.reading_cost import library, traced_app
 
 
 def test_running_retry_takes_precedence_over_previous_processing_error(tmp_path):
-    from tests.support.synthetic_material import material as Material
-    from tests.support.source import save_material
     from tests.support.processing_jobs import reconcile
+    from tests.support.source import save_material
+    from tests.support.synthetic_material import material as Material
 
     _, items = library(tmp_path, [1])
     app = traced_app(tmp_path)
@@ -18,7 +19,7 @@ def test_running_retry_takes_precedence_over_previous_processing_error(tmp_path)
 
         def prepare():
             store = app.state.host.require_store()
-            fetch = claim_job(store, store.clock(), feeds=[store.item_feed(items[0])])
+            fetch = claim_job(store, store.clock(), feeds=[store.media.item_feed(items[0])])
             assert fetch and fetch.kind == 'fetch'
             save_material(store, fetch, Material('Synthetic', 'Original text'))
 

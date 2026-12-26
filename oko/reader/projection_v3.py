@@ -1,11 +1,9 @@
 """Project validated domain snapshots into the canonical v3 HTTP models."""
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
-if TYPE_CHECKING:
-    from oko.domain.reader import WorkSummary
-
+from oko.domain.reader import WorkSummary
 from oko.reader import snapshots as facts
 from oko.reader.generated import models as wire
 

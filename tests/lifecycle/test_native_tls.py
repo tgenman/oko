@@ -1,13 +1,12 @@
 """The actual CLI terminates TLS; local control verifies identity on loopback."""
 
-from tests.support.storage_action import storage_action
 import json
-from pathlib import Path
 import socket
 import ssl
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -15,6 +14,7 @@ import pytest
 from oko.reader.control import status
 from oko.reader.password_auth import PasswordAccess
 from tests.support.processes import ServerProcess, cleanup
+from tests.support.storage_action import storage_action
 
 
 def certificate(root: Path) -> tuple[Path, Path]:
@@ -58,7 +58,7 @@ def test_native_tls_login_control_and_certificate_validation(tmp_path):
     from tests.support.storage import Store
 
     seed = Store(data, lambda _: None)
-    storage_action(seed, 'set_work_enabled', False)
+    storage_action(seed.subscriptions, 'set_work_enabled', False)
     seed.db.close()
     log_path = tmp_path / 'server.log'
     with log_path.open('w') as log:

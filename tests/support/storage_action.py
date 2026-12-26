@@ -2,11 +2,10 @@
 
 from typing import Any
 
-from oko.storage.store import Store
 from oko.storage.transaction import transaction
 
 
-def storage_action(store: Store, method: str, *args: Any, **kwargs: Any) -> Any:
+def storage_action(store: Any, method: str, *args: Any, **kwargs: Any) -> Any:
     if store.db.transaction_depth:
         return getattr(store, method)(*args, **kwargs)
     with transaction(store.db):

@@ -34,7 +34,7 @@ def test_new_run_discards_late_discovery_result_and_error(tmp_path, failed):
         try:
             with transaction(store.db):
                 store.subscriptions.history.configure('fixture', InitialHistory(count=1))
-                store.jobs.enqueue_discovery('fixture')
+                store.collection_jobs.enqueue_discovery('fixture')
                 store.db.execute("UPDATE feeds SET cursor='' WHERE id='fixture'")
             job = claim_job(store, store.clock(), feeds=['fixture'])
             assert job and job.kind == 'discover'

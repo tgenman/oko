@@ -13,7 +13,7 @@ def test_manual_fetch_retry_clears_reason_but_preserves_source_wait(tmp_path, po
                 "INSERT INTO jobs(kind,item,status,generation,reason_code,reason_message,wait_scope,retry_at,next) VALUES ('fetch','article','unavailable',4,'source-wait','old','source',%s,123) RETURNING id",
                 (deadline,),
             ).fetchone()[0]
-            store.jobs.enqueue_fetch('article')
+            store.queue.enqueue_fetch('article')
             row = store.db.execute(
                 'SELECT status,generation,wait_scope,retry_at,reason_code,reason_message FROM jobs WHERE id=%s', (job,)
             ).fetchone()
@@ -42,7 +42,7 @@ def test_cancelling_history_does_not_mark_failed_fetch_successful(tmp_path, post
             job = store.db.execute(
                 "INSERT INTO jobs(kind,item,status,generation,reason_code,reason_message) VALUES ('fetch','article','failed',1,'fetch-failed','Unavailable') RETURNING id"
             ).fetchone()[0]
-            store.jobs.cancel_history('feed')
+            store.queue.cancel_history('feed')
             row = store.db.execute(
                 'SELECT status,generation,reason_code,reason_message FROM jobs WHERE id=%s', (job,)
             ).fetchone()

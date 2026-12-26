@@ -1,23 +1,22 @@
 """Real SQL failure boundaries for the three independent cron workers."""
 
-from oko.application.collection_effects import CollectionApplication
-from tests.support.storage_action import storage_action
-from tests.support.subscription_action import subscription_action
-from tests.support.job_claim import claim_job, retry_job
-from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
-from oko.domain.job import Job
 import asyncio
 import json
-from tests.support.storage import database
-import pytest
+
 import httpx
-from tests.support.storage import Store
+import pytest
+
+from oko.domain.job import Job
 from oko.storage.transaction import TransactionAborted, transaction
-from oko.workers.collection import collection_service
-from tests.support.synthetic_material import material as Material
-from tests.support.worker_library import worker_library, workers, pass_worker, saved
+from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.filters import transport
+from tests.support.job_claim import claim_job, retry_job
 from tests.support.source import StructuredSource
+from tests.support.storage import Store, database
+from tests.support.storage_action import storage_action
+from tests.support.subscription_action import subscription_action
+from tests.support.synthetic_material import material as Material
+from tests.support.worker_library import pass_worker, saved, worker_library, workers
 
 
 @pytest.mark.parametrize('phase', ['processing_after_result', 'processing_after_finish', 'processing_after_commit'])
@@ -82,16 +81,16 @@ def test_new_input_rejects_old_success_and_old_error_without_harming_replacement
         await asyncio.wait_for(entered.wait(), 2)
         old = dict(store.db.execute("SELECT * FROM jobs WHERE kind='filter'").fetchone())
         source = StructuredSource(None)
-        with store.jobs.transaction(execution._live):
+        with store.queue.transaction(execution._live):
             job_for_collection = running_collection_job(store, 'fetch', item)
-            _, effects = collection_service(execution.require_store).collected_content(
+            _, effects = execution.require_store().collected_publication.accept_content(
                 item, source.describe(store.publication(item), Material('Title', 'New input'))
             )
             apply_simulated_collection(store, effects, job=job_for_collection)
         changed = saved(store, item)
         assert '_revision' not in changed['processing_metadata']
-        with store.jobs.transaction(execution._live):
-            worker.service.reconcile()
+        with store.queue.transaction(execution._live):
+            store.processing.sync()
         replacement = dict(store.db.execute("SELECT * FROM jobs WHERE kind='filter'").fetchone())
         assert replacement['generation'] > old['generation']
         release.set()
@@ -234,7 +233,7 @@ def test_late_result_from_deleted_selected_feed_is_saved(tmp_path):
                 == second
             )
             with transaction(store.db):
-                store.remove_feed(second)
+                store.subscriptions.remove_feed(second)
             release.set()
             await tasks._ai
             assert store.db.execute('SELECT 1 FROM publications WHERE id=%s', (item,)).fetchone() is not None
@@ -255,7 +254,7 @@ def test_processing_waits_when_publication_feed_disallows_processor(tmp_path):
     try:
         with transaction(store.db):
             subscription_action(store, 'update_settings', 'feed', 'fixture', Overrides(processor='codex'))
-            storage_action(store, 'settings_changed', 'feed', 'fixture')
+            storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
             store.processing.reconcile_accepted_item(item)
         worker = workers(execution, tasks)[0]
         asyncio.run(pass_worker(worker, tasks))
@@ -266,10 +265,10 @@ def test_processing_waits_when_publication_feed_disallows_processor(tmp_path):
         assert saved(store, item)['filtered_content'] == {}
         with transaction(store.db):
             subscription_action(store, 'update_settings', 'feed', 'fixture', Overrides(processor='llamacpp'))
-            storage_action(store, 'settings_changed', 'feed', 'fixture')
+            storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
             store.processing.reconcile_accepted_item(item)
         asyncio.run(pass_worker(worker, tasks))
-        assert store.filters.read(item)['status'] == 'done'
+        assert store.inputs.filter_result(item)['status'] == 'done'
     finally:
         store.db.close()
 
@@ -289,10 +288,10 @@ def test_overlapping_cron_ticks_claim_one_attempt(tmp_path):
 
 
 def test_collection_failure_does_not_stop_filter_and_summary_crons(tmp_path):
+    from oko.collection.contracts import SourceError
     from tests.support.app import create_app
     from tests.support.reader import HEADERS, wait_for
     from tests.support.v3 import TestClient
-    from oko.collection.contracts import SourceError
 
     class FailedSource:
         changes = None
@@ -332,8 +331,8 @@ def test_new_revision_does_not_shorten_source_wait(tmp_path):
 
     store, item, execution, tasks = worker_library(tmp_path)
     worker = workers(execution, tasks)[0]
-    with store.jobs.transaction(lambda: True):
-        worker.service.reconcile()
+    with store.queue.transaction(lambda: True):
+        store.processing.sync()
         deadline = store.wall_clock() + 120
         next_at = store.clock() + 120
         store.db.execute(
@@ -341,8 +340,8 @@ def test_new_revision_does_not_shorten_source_wait(tmp_path):
             (deadline, next_at),
         )
         subscription_action(store, 'update_feed', 'fixture', FeedPatch(importance='high'))
-        storage_action(store, 'settings_changed', 'feed', 'fixture')
-        worker.service.reconcile()
+        storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
+        store.processing.sync()
     row = store.db.execute("SELECT retry_at,next,wait_scope,reason_message FROM jobs WHERE kind='filter'").fetchone()
     assert tuple(row) == (deadline, next_at, 'source:synthetic', 'source wait')
     with transaction(store.db):
@@ -351,7 +350,8 @@ def test_new_revision_does_not_shorten_source_wait(tmp_path):
 
 
 def test_linked_source_privacy_change_reconciles_parent_job_atomically(tmp_path):
-    from oko.storage import memberships
+    from oko.storage.library import memberships
+    from oko.storage.transaction import lock_graph
     from oko.subscriptions.subscriptions import AddFeed, FeedPatch
 
     store, item, _, _ = worker_library(tmp_path)
@@ -364,7 +364,7 @@ def test_linked_source_privacy_change_reconciles_parent_job_atomically(tmp_path)
         with transaction(store.db):
             subscription_action(store, 'update_feed', 'fixture', FeedPatch(public_ai=True))
             subscription_action(store, 'update_feed', other, FeedPatch(public_ai=True))
-            memberships.lock_graph(store.db)
+            lock_graph(store.db)
             store.db.execute(
                 """INSERT INTO publications(id,url,platform,external_id,status,content,title,discovered_at)
                 SELECT 'linked','https://example.org/linked','rss','linked','ready',content,title,discovered_at FROM publications WHERE id=%s""",
@@ -383,7 +383,7 @@ def test_linked_source_privacy_change_reconciles_parent_job_atomically(tmp_path)
 
         def change():
             subscription_action(store, 'update_feed', other, FeedPatch(public_ai=False))
-            storage_action(store, 'settings_changed', 'feed', other)
+            storage_action(store.effects, 'settings_changed', 'feed', other)
             after = store.db.execute(
                 "SELECT generation,input_snapshot->>'input_hash' FROM jobs WHERE kind='filter' AND item=%s", (item,)
             ).fetchone()
@@ -428,7 +428,7 @@ def test_discovery_page_and_continuation_roll_back_together(tmp_path):
     try:
         with transaction(store.db):
             store.db.execute("UPDATE feeds SET cursor='' WHERE id='fixture'")
-            store.jobs.enqueue_discovery('fixture')
+            store.collection_jobs.enqueue_discovery('fixture')
         job = claim_job(store, store.clock(), feeds=['fixture'])
         assert job and job.kind == 'discover'
         worker = collection_worker(tmp_path, store, StructuredSource(Paginated()))
@@ -446,7 +446,7 @@ def test_discovery_page_and_continuation_roll_back_together(tmp_path):
 
 
 def test_missing_subtitle_repair_is_rediscovered_after_restart(tmp_path):
-    from oko.storage import youtube_media
+    from oko.storage.library import youtube_media
     from oko.storage.transaction import read_snapshot
 
     store, item, _, _ = worker_library(tmp_path)
@@ -466,8 +466,8 @@ def test_missing_subtitle_repair_is_rediscovered_after_restart(tmp_path):
                 (item,),
             )
         with read_snapshot(store.db):
-            youtube_media.subtitle_path(store, 'missing-caption')
-            assert item in store.processing._repairs
+            youtube_media.subtitle_path(store.media, 'missing-caption')
+            assert item in store.media.repairs
         store.db.close()
         store = Store(tmp_path, lambda _: None)
         assert (
@@ -486,11 +486,11 @@ def test_missing_subtitle_repair_is_rediscovered_after_restart(tmp_path):
 
 def test_changed_telegram_album_key_is_rejected_without_duplicate_or_rekey(tmp_path):
     from dataclasses import replace
+
     from oko.collection.adapters import ExternalKey, ExternalReference, Platform
-    from tests.support.source import publication
     from oko.domain.publication import PublicationIdentityConflict
-    from tests.support.synthetic_material import material as Material
     from tests.support.source import StructuredSource
+    from tests.support.synthetic_material import material as Material
 
     store, item, _, _ = worker_library(tmp_path)
     old = 'https://t.me/fixture/6'
@@ -525,7 +525,6 @@ def test_changed_telegram_album_key_is_rejected_without_duplicate_or_rekey(tmp_p
 
 def test_existing_telegram_album_cannot_absorb_another_saved_publication(tmp_path):
     from oko.collection.adapters import ExternalKey, ExternalReference, Platform
-    from tests.support.source import publication
     from oko.domain.publication import PublicationIdentityConflict
 
     store, item, _, _ = worker_library(tmp_path)
@@ -559,8 +558,7 @@ def test_existing_telegram_album_cannot_absorb_another_saved_publication(tmp_pat
 
 
 def test_collection_diagnostics_are_scoped_to_owning_transaction(tmp_path):
-    from tests.support.source import publication
-    from tests.support.source import publication_packet
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -575,9 +573,7 @@ def test_collection_diagnostics_are_scoped_to_owning_transaction(tmp_path):
         with pytest.raises(TransactionAborted):
             with transaction(store.db):
                 with pytest.raises(RuntimeError, match='no capture'):
-                    CollectionApplication(store.jobs, store.publications, store.processing).apply(
-                        effects, job=Job(0, 'discover', 'fixture', 0)
-                    )
+                    store.jobs.apply_collection(effects, job=Job(0, 'discover', 'fixture', 0))
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/new'").fetchone()
             is None
@@ -588,8 +584,7 @@ def test_collection_diagnostics_are_scoped_to_owning_transaction(tmp_path):
 
 @pytest.mark.parametrize('ending', ['commit', 'rollback'])
 def test_collection_capture_does_not_outlive_failed_transaction_callback(tmp_path, ending):
-    from tests.support.source import publication
-    from tests.support.source import publication_packet
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
 
@@ -613,16 +608,13 @@ def test_collection_capture_does_not_outlive_failed_transaction_callback(tmp_pat
         with pytest.raises(TransactionAborted):
             with transaction(store.db):
                 with pytest.raises(RuntimeError, match='no capture'):
-                    CollectionApplication(store.jobs, store.publications, store.processing).apply(
-                        effects, job=Job(0, 'discover', 'fixture', 0)
-                    )
+                    store.jobs.apply_collection(effects, job=Job(0, 'discover', 'fixture', 0))
     finally:
         store.db.close()
 
 
 def test_unapplied_collection_effects_abort_publication_and_cursor_commit(tmp_path):
-    from tests.support.source import publication
-    from tests.support.source import publication_packet
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -645,8 +637,7 @@ def test_unapplied_collection_effects_abort_publication_and_cursor_commit(tmp_pa
 
 
 def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path):
-    from tests.support.source import publication
-    from tests.support.source import publication_packet
+    from tests.support.source import publication, publication_packet
 
     fail = [False]
 
@@ -665,7 +656,7 @@ def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path):
                 )
                 fail[0] = True
                 try:
-                    CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+                    store.jobs.apply_collection(effects, job=job)
                 except RuntimeError as error:
                     assert str(error) == 'synthetic effects failure'
         assert (
@@ -678,9 +669,8 @@ def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path):
 
 
 def test_retrying_caught_effect_failure_cannot_commit_partial_transaction(tmp_path):
-    from tests.support.source import publication
     from oko.storage.transaction import TransactionAborted
-    from tests.support.source import publication_packet
+    from tests.support.source import publication, publication_packet
 
     fail = [False]
 
@@ -698,9 +688,9 @@ def test_retrying_caught_effect_failure_cannot_commit_partial_transaction(tmp_pa
                 )
                 fail[0] = True
                 with pytest.raises(RuntimeError, match='synthetic effects failure'):
-                    CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+                    store.jobs.apply_collection(effects, job=job)
                 fail[0] = False
-                CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+                store.jobs.apply_collection(effects, job=job)
                 store.jobs.finish(job)
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/retried'").fetchone()
@@ -711,10 +701,9 @@ def test_retrying_caught_effect_failure_cannot_commit_partial_transaction(tmp_pa
 
 
 def test_caught_discovery_conflict_cannot_commit_earlier_page_items(tmp_path):
-    from tests.support.source import publication
     from oko.domain.publication import PublicationOwnershipConflict
     from oko.storage.transaction import TransactionAborted
-    from tests.support.source import publication_packet
+    from tests.support.source import publication, publication_packet
 
     store, item, _, _ = worker_library(tmp_path)
     try:
@@ -747,10 +736,10 @@ def test_caught_discovery_conflict_cannot_commit_earlier_page_items(tmp_path):
 @pytest.mark.parametrize('ending', ['forgotten', 'rejected'])
 def test_collection_requires_original_job_outcome_before_commit(tmp_path, ending):
     from dataclasses import replace
-    from tests.support.source import publication
+
     from oko.domain.job import Job
-    from oko.storage.job_repository import JobRejected
-    from tests.support.source import publication_packet
+    from oko.storage.work.job_repository import JobRejected
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -765,11 +754,11 @@ def test_collection_requires_original_job_outcome_before_commit(tmp_path, ending
         )
         with pytest.raises(expected, match=message):
             with transaction(store.db):
-                store.jobs.begin_collection(job)
+                store.queue.begin_collection(job)
                 effects = store.discovery.accept(
                     [publication_packet(publication('https://example.test/job-outcome', 100))], 'changed', 'fixture'
                 )
-                CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+                store.jobs.apply_collection(effects, job=job)
                 if ending == 'rejected':
                     with pytest.raises(JobRejected):
                         store.jobs.finish(replace(job, generation=job.generation + 1))
@@ -779,15 +768,15 @@ def test_collection_requires_original_job_outcome_before_commit(tmp_path, ending
             ).fetchone()
             is None
         )
-        assert store.jobs.valid(job)
+        assert store.queue.valid(job)
     finally:
         store.db.close()
 
 
 def test_caught_collected_publication_failure_cannot_commit_partial_content(tmp_path):
     from oko.storage.transaction import TransactionAborted
-    from tests.support.synthetic_material import material as Material
     from tests.support.source import StructuredSource
+    from tests.support.synthetic_material import material as Material
 
     fail = [False]
 
@@ -814,9 +803,8 @@ def test_caught_collected_publication_failure_cannot_commit_partial_content(tmp_
 
 @pytest.mark.parametrize('kind,target', [('discover', 'other'), ('fetch', 'fixture')])
 def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, target):
-    from tests.support.source import publication
-    from oko.storage.job_repository import JobRejected
-    from tests.support.source import publication_packet
+    from oko.storage.work.job_repository import JobRejected
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -828,7 +816,7 @@ def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, 
                     [publication_packet(publication('https://example.test/wrong-job', 100))], 'changed', 'fixture'
                 )
                 with pytest.raises(JobRejected, match='does not own this result'):
-                    CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+                    store.jobs.apply_collection(effects, job=job)
                 store.jobs.finish(job)
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/wrong-job'").fetchone()
@@ -839,10 +827,9 @@ def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, 
 
 
 def test_retry_after_wrong_collection_job_cannot_commit(tmp_path):
-    from tests.support.source import publication
-    from oko.storage.job_repository import JobRejected
     from oko.storage.transaction import TransactionAborted
-    from tests.support.source import publication_packet
+    from oko.storage.work.job_repository import JobRejected
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -856,8 +843,8 @@ def test_retry_after_wrong_collection_job_cannot_commit(tmp_path):
                     'fixture',
                 )
                 with pytest.raises(JobRejected):
-                    CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=wrong)
-                CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=correct)
+                    store.jobs.apply_collection(effects, job=wrong)
+                store.jobs.apply_collection(effects, job=correct)
                 store.jobs.finish(correct)
         assert (
             store.db.execute(
@@ -871,10 +858,10 @@ def test_retry_after_wrong_collection_job_cannot_commit(tmp_path):
 
 def test_collection_result_cannot_move_to_new_job_generation(tmp_path):
     from dataclasses import replace
-    from tests.support.source import publication
-    from oko.storage.job_repository import JobRejected
+
     from oko.storage.transaction import TransactionAborted
-    from tests.support.source import publication_packet
+    from oko.storage.work.job_repository import JobRejected
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -887,9 +874,7 @@ def test_collection_result_cannot_move_to_new_job_generation(tmp_path):
                 store.db.execute('UPDATE jobs SET generation=generation+1 WHERE id=%s', (job.id,))
                 replacement = replace(job, generation=job.generation + 1)
                 with pytest.raises(JobRejected):
-                    CollectionApplication(store.jobs, store.publications, store.processing).apply(
-                        effects, job=replacement
-                    )
+                    store.jobs.apply_collection(effects, job=replacement)
                 store.jobs.finish(replacement)
         assert (
             store.db.execute(
@@ -903,9 +888,9 @@ def test_collection_result_cannot_move_to_new_job_generation(tmp_path):
 
 def test_retry_after_rejected_collection_finish_cannot_commit(tmp_path):
     from dataclasses import replace
-    from tests.support.source import publication
-    from oko.storage.job_repository import JobRejected
-    from tests.support.source import publication_packet
+
+    from oko.storage.work.job_repository import JobRejected
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -915,7 +900,7 @@ def test_retry_after_rejected_collection_finish_cannot_commit(tmp_path):
                 effects = store.discovery.accept(
                     [publication_packet(publication('https://example.test/stale-finish', 100))], 'changed', 'fixture'
                 )
-                CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+                store.jobs.apply_collection(effects, job=job)
                 with pytest.raises(JobRejected):
                     store.jobs.finish(replace(job, generation=job.generation + 1))
                 store.jobs.finish(job)
@@ -931,9 +916,8 @@ def test_retry_after_rejected_collection_finish_cannot_commit(tmp_path):
 
 @pytest.mark.parametrize('kind,target', [(None, None), ('discover', 'other'), ('fetch', 'fixture')])
 def test_collection_accept_requires_matching_bound_job(tmp_path, kind, target):
-    from tests.support.source import publication
-    from oko.storage.job_repository import JobRejected
-    from tests.support.source import publication_packet
+    from oko.storage.work.job_repository import JobRejected
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -953,8 +937,7 @@ def test_collection_accept_requires_matching_bound_job(tmp_path, kind, target):
 
 
 def test_collection_result_and_retry_outcome_commit_together(tmp_path):
-    from tests.support.source import publication
-    from tests.support.source import publication_packet
+    from tests.support.source import publication, publication_packet
 
     store, _, _, _ = worker_library(tmp_path)
     try:
@@ -963,7 +946,7 @@ def test_collection_result_and_retry_outcome_commit_together(tmp_path):
             effects = store.discovery.accept(
                 [publication_packet(publication('https://example.test/retry', 100))], 'retry-cursor', 'fixture'
             )
-            CollectionApplication(store.jobs, store.publications, store.processing).apply(effects, job=job)
+            store.jobs.apply_collection(effects, job=job)
             retry_job(store, job, store.clock(), 'temporary failure', code='source-temporary')
         assert store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/retry'").fetchone()
         assert store.db.execute("SELECT cursor FROM feeds WHERE id='fixture'").fetchone()[0] == 'retry-cursor'
@@ -975,7 +958,6 @@ def test_collection_result_and_retry_outcome_commit_together(tmp_path):
 
 @pytest.mark.parametrize('complete', [True, False])
 def test_discovery_acceptance_invalidates_an_older_running_fetch(tmp_path, complete):
-    from dataclasses import replace
 
     store, item, _, _ = worker_library(tmp_path)
     try:
@@ -991,7 +973,7 @@ def test_discovery_acceptance_invalidates_an_older_running_fetch(tmp_path, compl
             discovery = running_collection_job(store, 'discover', 'fixture')
             effects = store.discovery.accept([packet], '{}', 'fixture')
             apply_simulated_collection(store, effects, job=discovery)
-        assert not store.jobs.valid(old)
+        assert not store.queue.valid(old)
         status = store.db.execute("SELECT status FROM jobs WHERE kind='fetch' AND item=%s", (item,)).fetchone()[0]
         assert status == ('cancelled' if complete else 'pending')
         if not complete:
@@ -1004,7 +986,6 @@ def test_discovery_acceptance_invalidates_an_older_running_fetch(tmp_path, compl
 
 
 def test_collection_admission_ignores_media_url_completion_but_detects_body_change(tmp_path):
-    from oko.workers.collection import collection_service
 
     store, item, _, _ = worker_library(tmp_path)
     try:
@@ -1017,7 +998,7 @@ def test_collection_admission_ignores_media_url_completion_but_detects_body_chan
         }
         with transaction(store.db):
             store.db.execute('UPDATE publications SET content=%s::jsonb WHERE id=%s', (json.dumps(content), item))
-        state = collection_service(lambda: store)
+        state = store.collection
         original = state.revision(item)
         content['blocks'][1]['source_url'] = 'https://cdn.example/image'
         with transaction(store.db):
@@ -1032,7 +1013,6 @@ def test_collection_admission_ignores_media_url_completion_but_detects_body_chan
 
 
 def test_unrequested_subtitles_do_not_complete_processing_when_theses_are_enabled(tmp_path):
-    from oko.storage.processing_state import ProcessingRepository
 
     store, item, _, _ = worker_library(tmp_path)
     try:
@@ -1052,7 +1032,7 @@ def test_unrequested_subtitles_do_not_complete_processing_when_theses_are_enable
         assert (
             store.db.execute("SELECT 1 FROM jobs WHERE kind='download_media' AND item='subtitles'").fetchone() is None
         )
-        preparation = ProcessingRepository(store).prepare(item, 'theses')
+        preparation = store.results.prepare(item, 'theses')
         assert preparation.outcome == 'waiting' and preparation.reason == 'input_pending'
         assert (
             store.db.execute('SELECT summarized_content FROM publications WHERE id=%s', (item,)).fetchone()[0] == '{}'

@@ -6,30 +6,19 @@ Migration SQL is trusted release code and must not contain transaction control.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-import hashlib
 from typing import Any
 
 import psycopg
 from psycopg.pq import TransactionStatus
 
+from oko.storage.credentials import private_database_url
+from oko.storage.postgres_schema import MIGRATIONS, Migration
 
 _LOCK = 0x4F4B4F534348454D
 
 
 class SchemaMismatch(RuntimeError):
     pass
-
-
-@dataclass(frozen=True)
-class Migration:
-    version: int
-    name: str
-    sql: str
-
-    @property
-    def checksum(self) -> str:
-        return hashlib.sha256(self.sql.encode('utf-8')).hexdigest()
 
 
 def _validate(migrations: Sequence[Migration]) -> None:
@@ -103,8 +92,6 @@ def verify_reader_permissions(db: psycopg.Connection[Any]) -> None:
 def main() -> None:
     import argparse
     from pathlib import Path
-    from oko.storage.credentials import private_database_url
-    from oko.storage.postgres_schema import MIGRATIONS
 
     parser = argparse.ArgumentParser(description='Oko PostgreSQL release schema')
     parser.add_argument('--database-url-file', type=Path, required=True)

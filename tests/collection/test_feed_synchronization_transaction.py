@@ -2,8 +2,8 @@
 
 import pytest
 
-from oko.storage.transaction import transaction
 from oko.domain.job import Job
+from oko.storage.transaction import transaction
 from oko.subscriptions.subscriptions import FeedPatch, Overrides
 from tests.support.storage import Store
 from tests.support.subscriptions import configured_sources
@@ -18,17 +18,17 @@ def test_feed_configuration_is_rolled_back_with_caller(tmp_path):
             store.db.execute('UPDATE feeds SET enabled = 0 WHERE id = %s', (feed,))
 
         with pytest.raises(RuntimeError, match='owning transaction'):
-            store.publications.sync_feeds([feed])
+            store.subscriptions.sync_feeds([feed])
 
         with pytest.raises(ValueError, match='abort action'):
             with transaction(store.db):
-                store.publications.sync_feeds([feed])
+                store.subscriptions.sync_feeds([feed])
                 assert store.db.execute('SELECT enabled FROM feeds WHERE id = %s', (feed,)).fetchone()[0] == 1
                 raise ValueError('abort action')
         assert store.db.execute('SELECT enabled FROM feeds WHERE id = %s', (feed,)).fetchone()[0] == 0
 
         with transaction(store.db):
-            store.publications.sync_feeds([feed])
+            store.subscriptions.sync_feeds([feed])
         assert store.db.execute('SELECT enabled FROM feeds WHERE id = %s', (feed,)).fetchone()[0] == 1
     finally:
         store.db.close()
@@ -45,19 +45,19 @@ def test_collection_attempt_joins_caller_transaction(tmp_path):
             ).fetchone()[0]
         job = Job(identity, 'discover', feed, 1)
         with pytest.raises(RuntimeError, match='owning transaction'):
-            store.jobs.collection_start(job, feed)
+            store.collection_status.start(job, feed)
         with pytest.raises(ValueError, match='abort action'):
             with transaction(store.db):
-                store.jobs.collection_start(job, feed)
+                store.collection_status.start(job, feed)
                 assert store.db.execute('SELECT collection_attempt FROM jobs WHERE id=%s', (identity,)).fetchone()[0]
                 raise ValueError('abort action')
         assert store.db.execute('SELECT collection_attempt FROM jobs WHERE id=%s', (identity,)).fetchone()[0] is None
         with transaction(store.db):
-            attempt = store.jobs.collection_start(job, feed)
+            attempt = store.collection_status.start(job, feed)
         with pytest.raises(ValueError, match='abort result'):
             with transaction(store.db):
                 store.db.execute("UPDATE jobs SET status='done' WHERE id=%s", (identity,))
-                store.jobs.collection_finish(
+                store.collection_status.finish(
                     job, feed, attempt, 1.0, {'error': None, 'requests': [], 'request_count': 0}
                 )
                 raise ValueError('abort result')
@@ -73,10 +73,10 @@ def test_discovery_scheduling_rolls_back_with_caller(tmp_path):
     try:
         feed = store.subscriptions.feeds()[0]['id']
         with pytest.raises(RuntimeError, match='owning transaction'):
-            store.jobs.enqueue_discovery(feed)
+            store.collection_jobs.enqueue_discovery(feed)
         with pytest.raises(ValueError, match='abort scheduling'):
             with transaction(store.db):
-                store.jobs.enqueue_discovery(feed)
+                store.collection_jobs.enqueue_discovery(feed)
                 assert store.db.execute("SELECT id FROM jobs WHERE kind='discover' AND item=%s", (feed,)).fetchone()
                 raise ValueError('abort scheduling')
         assert store.db.execute("SELECT id FROM jobs WHERE kind='discover' AND item=%s", (feed,)).fetchone() is None
@@ -97,7 +97,7 @@ def test_mark_viewed_rolls_back_with_owning_action(tmp_path):
         events.clear()
         with pytest.raises(ValueError, match='abort viewed'):
             with transaction(store.db):
-                assert store.viewed_set(['p'])
+                assert store.mutations.viewed_set(['p'])
                 raise ValueError('abort viewed')
         assert store.db.execute("SELECT feed_id FROM publications WHERE id='p'").fetchone()[0] == feed
         assert 'after_viewed_commit' not in events

@@ -1,7 +1,9 @@
-import asyncio, json
+import asyncio
+import json
+
 from oko.collection.adapters import ExternalKey, ExternalReference, Platform
 from oko.storage.transaction import transaction
-from tests.support.worker_library import worker_library, workers, pass_worker
+from tests.support.worker_library import pass_worker, worker_library, workers
 
 
 def test_saved_result_must_not_use_new_attempt_sources_as_its_provenance(tmp_path, postgres_url):
@@ -39,7 +41,7 @@ def test_saved_result_must_not_use_new_attempt_sources_as_its_provenance(tmp_pat
             store.db.execute('SELECT processing_metadata FROM publications WHERE id=%s', (item,)).fetchone()[0]
         )
         asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
-        assert store.processing.theses.read(item) is None
+        assert store.theses.read(item) is None
         assert meta['summary'].get('source_url_stale') is True
     finally:
         store.db.close()

@@ -66,7 +66,7 @@ def test_http_inherited_settings_use_one_consistent_database_snapshot(tmp_path, 
                 entered.set()
                 assert release.wait(5)
 
-        client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(trace))
+        client.portal.call(lambda: setattr(app.state.host.require_store().db, 'trace', trace))
         try:
             with ThreadPoolExecutor() as pool:
                 pending = pool.submit(client.get, path)
@@ -86,4 +86,4 @@ def test_http_inherited_settings_use_one_consistent_database_snapshot(tmp_path, 
             assert result.json()['effective']['prompt_filters']['value'] == 'before'
         finally:
             release.set()
-            client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(None))
+            client.portal.call(lambda: setattr(app.state.host.require_store().db, 'trace', None))

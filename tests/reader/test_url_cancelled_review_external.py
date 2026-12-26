@@ -1,7 +1,8 @@
-import asyncio, json
+import asyncio
+
 from oko.collection.adapters import ExternalKey, ExternalReference, Platform
 from oko.storage.transaction import transaction
-from tests.support.worker_library import worker_library, workers, pass_worker
+from tests.support.worker_library import pass_worker, worker_library, workers
 
 
 def test_cancelled_stays_cancelled_and_explicit_retry_replaces_stale_summary(tmp_path, postgres_url):
@@ -35,14 +36,14 @@ def test_cancelled_stays_cancelled_and_explicit_retry_replaces_stale_summary(tmp
             store.db.execute('SELECT summarized_content FROM publications WHERE id=%s', (item,)).fetchone()[0] == saved
         )
         asyncio.run(pass_worker(workers(execution, tasks)[0], tasks))
-        assert store.processing.theses.read(item) is None
+        assert store.theses.read(item) is None
         with transaction(store.db):
-            assert tasks.retry_theses(item)
+            assert tasks.retry_processing(item, 'theses')
         assert (
             store.db.execute("SELECT status FROM jobs WHERE item=%s AND kind='theses'", (item,)).fetchone()[0]
             == 'pending'
         )
         asyncio.run(pass_worker(workers(execution, tasks)[1], tasks))
-        assert store.processing.theses.read(item) is not None
+        assert store.theses.read(item) is not None
     finally:
         store.db.close()
