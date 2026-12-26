@@ -87,16 +87,6 @@ test('offline state keeps last problems without a false zero and distinguishes a
     await expect(r.page.locator('.status-action')).toBeDisabled();
     await status(r, [modelProblem]);
     await expect(r.page.locator('.status-action')).toBeEnabled();
-    await r.page.locator('#status-close').click();
-    await expect(r.page.locator('#status-panel')).toBeHidden();
-    await r.page.evaluate(() => (readerTransport.replies.get('/api/v3/status')!.body!.stopped = true));
-    await expect(r.page.locator('#collection-progress')).toContainText('Oko stopped');
-    await openAdmin(r.page);
-    await r.page.locator('#status-toggle').click();
-    await expect(r.page.locator('#status-panel')).toContainText('Oko stopped');
-    await expect(r.page.locator('.status-action')).toBeDisabled();
-    await status(r, [modelProblem]);
-    await expect(r.page.locator('.status-action')).toBeEnabled();
     const summary = r.page.locator('[data-problem-id="' + modelProblem.id + '"] summary');
     await summary.click();
     await status(r, [{...modelProblem, id: 'another'}, modelProblem]);
@@ -107,6 +97,16 @@ test('offline state keeps last problems without a false zero and distinguishes a
     await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 0');
     await expect(r.page.locator('.status-problem')).toHaveCount(0);
     await expect(r.page.locator('.status-empty')).toBeVisible();
+    await status(r, [modelProblem]);
+    await expect(r.page.locator('.status-action')).toBeEnabled();
+    await r.page.locator('#status-close').click();
+    await expect(r.page.locator('#status-panel')).toBeHidden();
+    await r.page.evaluate(() => (readerTransport.replies.get('/api/v3/status')!.body!.stopped = true));
+    await expect(r.page.locator('#collection-progress')).toContainText('Oko stopped');
+    await openAdmin(r.page);
+    await r.page.locator('#status-toggle').click();
+    await expect(r.page.locator('#status-panel')).toContainText('Oko stopped');
+    await expect(r.page.locator('.status-action')).toBeDisabled();
     expect(r.errors).toEqual([]);
   } finally {
     await r.close();

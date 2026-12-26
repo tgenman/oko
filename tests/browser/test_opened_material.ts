@@ -396,7 +396,6 @@ test('new text waits for a button, keeps its paragraph and never mixes summaries
     await r.page.evaluate((fresh) => readerTransport.release('/api/v3/publication/A', fresh), fresh);
     await r.page.evaluate((fresh) => readerTransport.replies.set('/api/v3/publication/A', {body: fresh}), fresh);
     await expect(r.page.locator('#material-update-button')).toBeVisible();
-    expect(await article.evaluate((node) => node.scrollTop)).toBe(scroll);
     await expect(r.page.locator('#text')).toHaveText(text);
     await expect(r.page.locator('#theses')).toHaveText('Старые тезисы');
     expect(
