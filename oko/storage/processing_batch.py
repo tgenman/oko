@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from oko.domain.processing import Kind
 from oko.storage import material_read, processing_input
 from oko.storage.job_writes import execute as job_write
+from oko.storage.reader_status import changed as status_changed
 from oko.storage.processing_state import ProcessingRepository
 from oko.storage.reading import reading_snapshot
 
@@ -30,6 +31,7 @@ def reconcile_settings(store: 'Store', identities: list[str], *, preserve_cancel
                 (item, status) for item in batch if (status := store.publications._status_change(item)) is not None
             ]
         if changes:
+            status_changed(store.db)
             store.db.execute(
                 """UPDATE publications i SET status=v.status FROM unnest(%s::text[],%s::text[]) AS v(id,status)
                 WHERE i.id=v.id AND i.status IS DISTINCT FROM v.status""",
@@ -175,6 +177,7 @@ def _stage(store: 'Store', batch: list[str], kind: Kind, *, preserve_cancelled: 
         job_write(
             store.db,
             """UPDATE jobs SET status='pending',
+            problem_since=CASE WHEN reason_code IN ('ai-permission','processor-config') OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE problem_since END,
             reason_code=CASE WHEN reason_code IN ('ai-permission','processor-config') OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_code END,
             reason_message=CASE WHEN reason_code IN ('ai-permission','processor-config') OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_message END,
             next=CASE WHEN reason_code IN ('ai-permission','processor-config') AND wait_scope IS NULL THEN 0 ELSE next END,
@@ -190,7 +193,7 @@ def _stage(store: 'Store', batch: list[str], kind: Kind, *, preserve_cancelled: 
     if cancel:
         job_write(
             store.db,
-            "UPDATE jobs SET status='cancelled',generation=generation+1,reason_code=NULL,reason_message=NULL,input_snapshot=NULL WHERE kind=%s AND item=ANY(%s)",
+            "UPDATE jobs SET status='cancelled',generation=generation+1,reason_code=NULL,reason_message=NULL,problem_since=NULL,input_snapshot=NULL WHERE kind=%s AND item=ANY(%s)",
             (kind, cancel),
         )
     if upsert:
@@ -204,6 +207,7 @@ def _stage(store: 'Store', batch: list[str], kind: Kind, *, preserve_cancelled: 
                 generation=jobs.generation+1,
                 next=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.next ELSE 0 END,
                 reason_code=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_code ELSE NULL END,
+                problem_since=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.problem_since ELSE NULL END,
                 reason_message=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END""",
-            (kind, *([row[index] for row in upsert] for index in range(4)), wall, wall, wall),
+            (kind, *([row[index] for row in upsert] for index in range(4)), wall, wall, wall, wall),
         )

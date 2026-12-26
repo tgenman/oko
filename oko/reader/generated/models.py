@@ -602,7 +602,6 @@ class ProblemCode(
     RootModel[
         Literal[
             "history_invalid",
-            "job_target_unknown",
             "processor_not_configured",
             "processor_configuration_invalid",
             "public_ai_not_allowed",
@@ -629,7 +628,6 @@ class ProblemCode(
     model_config = ConfigDict(allow_inf_nan=False)
     root: Literal[
         "history_invalid",
-        "job_target_unknown",
         "processor_not_configured",
         "processor_configuration_invalid",
         "public_ai_not_allowed",

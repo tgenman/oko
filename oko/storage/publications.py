@@ -11,18 +11,15 @@ from datetime import datetime, timezone
 from oko.storage import processing_input as publication_input
 from dataclasses import dataclass, replace
 import json
-import os
-from pathlib import Path
-import shutil
 from typing import Any, TYPE_CHECKING
 from uuid import uuid4
 
 from oko.storage.collection_diagnostics import CollectionDiagnostics
 from oko.domain.publication import PublicationIdentityConflict
-from oko.collection.adapters import ExternalKey, ExternalReference, Platform, PublicationContent
+from oko.collection.adapters import ExternalReference, PublicationContent
 from oko.collection.telegram.adapter import reference
 from oko.storage import publication_links, material_read, memberships
-from oko.storage.reading import reading_value
+from oko.storage.job_writes import execute as job_write, problem_since
 from oko.storage.reader_status import changed as status_changed
 
 if TYPE_CHECKING:
@@ -40,14 +37,6 @@ class PreparedPublication:
 @dataclass
 class DiscoveryProjection:
     item: str
-    fetch_problem_job: int | None = None
-    fetch_problem_children: tuple[str, ...] = ()
-    media_problem_exists: bool = False
-    media_problem_children: tuple[str, ...] = ()
-    processing_problem_exists: bool = False
-    source_problem_exists: bool = False
-    new_source_jobs: tuple[int, ...] = ()
-    processing_problem_children: tuple[str, ...] = ()
     content: PreparedPublication | None = None
 
 
@@ -143,7 +132,6 @@ class Publications:
         """Invalidate old opaque descriptions atomically with a binding change."""
         db = self.store.db
         db.execute("UPDATE feeds SET cursor = '' WHERE id = %s", (feed,))
-        from oko.storage.job_writes import execute as job_write, problem_since
 
         job_write(
             db,
@@ -353,11 +341,13 @@ class Publications:
             if row['id'] not in retained
         ]
         if removed:
-            store.db.execute(
+            job_write(
+                store.db,
                 """INSERT INTO jobs(kind,item,status,payload)
                 SELECT 'download_media',m.id,'cancelled',jsonb_build_object('retired_media_key',m.storage_key)
                 FROM media_files m WHERE m.id=ANY(%s)
                 ON CONFLICT(kind,item) DO UPDATE SET status='cancelled',generation=jobs.generation+1,
+                  reason_code=NULL,reason_message=NULL,problem_since=NULL,
                   payload=jsonb_set(jobs.payload,'{retired_media_key}',excluded.payload->'retired_media_key')""",
                 (removed,),
             )

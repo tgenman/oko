@@ -1,7 +1,5 @@
 from tests.support.storage_action import storage_action
 from tests.support.subscription_action import subscription_action
-from tests.support.job_claim import retry_job
-import json
 import pytest
 from oko.domain.job import Job
 from oko.storage.transaction import transaction

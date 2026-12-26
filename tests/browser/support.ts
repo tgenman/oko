@@ -210,18 +210,15 @@ async function reader() {
               message: p.reason || p.next_step,
               consequence: p.consequence,
               affected,
-              recovery: p.state === 'finished' ? [] : recovery,
+              recovery,
               created_at: new Date(p.created_at * 1000).toISOString(),
               state: p.state,
-              ...(p.state === 'finished'
-                ? {finished_at: new Date((p.finished_at || p.created_at) * 1000).toISOString(), outcome: p.outcome}
-                : p.state === 'retrying'
-                  ? {retry_at: p.next_at ? new Date(p.next_at * 1000).toISOString() : null}
-                  : {}),
+              ...(p.state === 'retrying'
+                ? {retry_at: p.next_at ? new Date(p.next_at * 1000).toISOString() : null}
+                : {}),
             };
           };
-          const current = (v.problems?.current || []).map(problem),
-            recent = (v.problems?.recent || []).map(problem);
+          const current = (v.problems?.current || []).map(problem);
           return {
             api_version: '3.0.0',
             runtime_state: v.stopped ? 'stopped' : v.error ? 'unavailable' : 'running',
@@ -255,7 +252,6 @@ async function reader() {
             total_sources: v.total_sources || 0,
             problems: {
               current,
-              recent,
               count: current.length,
               updated_at: new Date((v.problems?.updated_at || 0) * 1000).toISOString(),
             },

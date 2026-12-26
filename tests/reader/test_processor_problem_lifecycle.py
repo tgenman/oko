@@ -2,7 +2,6 @@ from tests.support.youtube_action import youtube_action
 from tests.support.storage_action import storage_action
 from tests.support.job_claim import retry_job
 import json
-import pytest
 from oko.domain.job import Job
 from oko.storage.transaction import transaction
 from tests.support.storage import Store

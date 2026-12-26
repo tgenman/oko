@@ -2,10 +2,9 @@
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
 import json
 
-from oko.collection.adapters import ExternalReference, PublicationContent
+from oko.collection.adapters import PublicationContent
 from oko.collection.telegram.contracts import HistoryEnvelope
 from oko.domain.collection import CollectionEffects
 from oko.storage.collection_diagnostics import CollectionDiagnostics

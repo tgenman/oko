@@ -22,9 +22,7 @@ class CommandRecords(Protocol):
     def command_error(self, identity: str, error_json: str) -> None: ...
     def action_finished(self, identity: str, succeeded: bool, now: float) -> None: ...
     def report_action(self, identity: str, context: dict[str, Any], result: str, now: float) -> str: ...
-    def abandon(
-        self, identity: str, now: float, validate_context: Callable[[Any, str, Any], bool] | None = None
-    ) -> bool: ...
+    def abandon(self, identity: str, validate_context: Callable[[Any, str, Any], bool] | None = None) -> bool: ...
 
 
 class CommandJournal:
@@ -60,5 +58,5 @@ class CommandJournal:
 
     @repository_access
     def abandon(self, identity: str, validate_context: Callable[[Any, str, Any], bool] | None = None) -> None:
-        if not self._records().abandon(identity, self._clock(), validate_context):
+        if not self._records().abandon(identity, validate_context):
             raise ActionError('invalid', 'Отмена доступна только ошибке соответствующего черновика', expected=True)

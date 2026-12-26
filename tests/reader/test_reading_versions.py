@@ -1,6 +1,5 @@
 """Conditional HTTP delivery, storage identity and publication changes."""
 
-import time
 from fastapi.testclient import TestClient
 from tests.support.reader import HEADERS
 from tests.support.reading_cost import library, traced_app, wait_for_recovery

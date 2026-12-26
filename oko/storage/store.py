@@ -1,8 +1,8 @@
 from oko.storage.database import expect_row, Connection, INTEGRITY_ERRORS
 from oko.storage.collection_status import CollectionStatus
-from oko.storage import material_read, collection_jobs, publication_links
+from oko.storage import material_read, collection_jobs
 from oko.storage import memberships as membership_graph
-from oko.storage.reading import reading_snapshot, reading_value, retry_time
+from oko.storage.reading import reading_value, retry_time
 import json
 from pathlib import Path
 import shutil
@@ -22,13 +22,11 @@ from oko.storage.youtube import YouTubeAccess
 from oko.storage.composition import FolderContents, ReadingComposition
 from oko.storage.filter_results import FilterResults
 from oko.storage.processing_coordination import ProcessingState
-from oko.collection.contracts import SourceError
 from oko.storage.subscriptions import SubscriptionRepository
 from oko.storage.job_writes import IS_PROBLEM, execute as job_write
 from oko.storage.transaction import begin_write, transaction
 from oko.storage.job_repository import JobRepository
 from oko.storage.source_waits import SourceWaits
-from oko.storage.collection_diagnostics import CollectionDiagnostics
 from oko.subscriptions.history import InitialHistory
 from oko.processing.config import ProcessorConfig
 from oko.processing.execution import CodexSettings
@@ -91,7 +89,7 @@ class Store:
             self.publications = Publications(self)
             self.media = MediaFiles(self)
             self.publication_files = PublicationFiles(self.root, self.media.active_paths, self.fault)
-            self.collection_status = CollectionStatus(self.db, self.clock, self.wall_clock, self)
+            self.collection_status = CollectionStatus(self.db, self.clock, self.wall_clock)
             self.filters = FilterResults(self)
             self.processing = ProcessingState(self)
             self.reading = ReadingComposition(self)
@@ -229,7 +227,7 @@ class Store:
             raise LookupError('Publication not found')
         if row['reader_feed_id'] is None:
             root = self.db.execute(
-                f'SELECT i.feed_id AS feed_id FROM publication_links l JOIN publications i ON i.id=l.source_publication_id WHERE l.target_publication_id = %s AND i.feed_id IS NOT NULL ORDER BY i.id LIMIT 1',
+                'SELECT i.feed_id AS feed_id FROM publication_links l JOIN publications i ON i.id=l.source_publication_id WHERE l.target_publication_id = %s AND i.feed_id IS NOT NULL ORDER BY i.id LIMIT 1',
                 (item,),
             ).fetchone()
             if root:
@@ -257,7 +255,7 @@ class Store:
         return int(
             expect_row(
                 self.db.execute(
-                    f"""SELECT count(*) FROM unnest(%s::text[]) f(id)
+                    """SELECT count(*) FROM unnest(%s::text[]) f(id)
             WHERE NOT EXISTS (SELECT 1 FROM jobs j
                 WHERE j.item=f.id
                     AND j.status IN ('pending','running') AND j.kind='discover' OFFSET 0)
@@ -399,7 +397,7 @@ class Store:
         self.subscriptions.settings.set_state('processor:codex', config.model_dump_json())
         job_write(
             self.db,
-            """UPDATE jobs SET status='pending',next=0,reason_message=NULL,reason_code=NULL,
+            """UPDATE jobs SET status='pending',next=0,reason_message=NULL,reason_code=NULL, problem_since=NULL,
             payload=(payload-'preclaim_blocked')
             WHERE status='pending' AND reason_code='processor-config' AND payload::jsonb->>'preclaim_blocked'='true'""",
         )

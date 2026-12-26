@@ -74,7 +74,7 @@ class ReaderVersions:
             (SELECT next FROM jobs WHERE status='pending' AND kind IN ('fetch','filter','theses') AND next>%s ORDER BY next LIMIT 1),
             (SELECT blocked_until FROM youtube_access WHERE id=1 AND blocked_until>%s),
             (SELECT greatest(next_at,blocked_until) FROM youtube_access WHERE id=1 AND greatest(next_at,blocked_until)>%s),
-            (SELECT jsonb_build_array(next_at,blocked_until,strikes) FROM youtube_access WHERE id=1),
+            (SELECT jsonb_build_array(next_at,blocked_until,blocked_since,strikes) FROM youtube_access WHERE id=1),
             (SELECT coalesce(jsonb_agg(jsonb_build_array(key,value) ORDER BY key),'[]'::jsonb)
              FROM state WHERE key='work-enabled' OR key='processor:codex' OR key LIKE 'feed-status:%%')""",
             (
@@ -88,7 +88,7 @@ class ReaderVersions:
     def advance(self, now: float | None = None, wall: float | None = None) -> None:
         now = self.store.clock() if now is None else now
         wall = self.store.wall_clock() if wall is None else wall
-        # The only database access of a paused reader: a lost connection must still stop the process.
+        # Check the connection even when local receipt cleanup is not due.
         self.db.execute('SELECT 1')
         if now >= self._next_action_cleanup:
             with self.db:

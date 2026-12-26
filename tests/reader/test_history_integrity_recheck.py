@@ -4,9 +4,6 @@ import psycopg
 from fastapi.testclient import TestClient
 from tests.support.reading_cost import library, traced_app, wait_for_recovery
 from tests.support.reader import HEADERS
-from tests.support.storage import Store
-from oko.storage.reading import reading_snapshot
-from oko.storage.transaction import transaction
 
 
 def test_invalid_member_outcome_changes_conditional_status_in_both_directions(tmp_path):
@@ -98,7 +95,7 @@ def test_readding_deleted_feed_with_damaged_history_refuses_without_reset(tmp_pa
         assert deleted and selection == '{broken'
 
 
-def test_deleted_feed_backlog_does_not_force_periodic_status_refresh(tmp_path):
+def test_deferred_events_invalidate_status_on_visibility_change_without_get_replay(tmp_path):
     import json
     from tests.support.reader import Clock
 
@@ -142,3 +139,19 @@ def test_deleted_feed_backlog_does_not_force_periodic_status_refresh(tmp_path):
         active = client.get('/api/v3/status/details', headers={'If-None-Match': refreshed.headers['ETag']})
         assert active.status_code == 200, active.text
         assert any(p['code'] == 'history_invalid' for p in active.json()['problems']['current'])
+        clock.now += 10
+        assert (
+            client.get('/api/v3/status/details').json()['problems']['current'] == active.json()['problems']['current']
+        )
+        same = client.get('/api/v3/status/details', headers={'If-None-Match': active.headers['ETag']})
+        assert same.status_code == 304
+        assert (
+            client.portal.call(
+                lambda: (
+                    app.state.host.require_store()
+                    .db.execute('SELECT count(*) FROM history_deferred_events WHERE feed=%s', (feeds[0],))
+                    .fetchone()[0]
+                )
+            )
+            == 1
+        )

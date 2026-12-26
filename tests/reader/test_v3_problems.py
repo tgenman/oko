@@ -2,8 +2,6 @@
 
 from tests.support.storage import database
 from oko.collection.contracts import DiscoveryResult
-import json
-import pytest
 
 from tests.support.app import create_app
 from tests.support.v3 import TestClient

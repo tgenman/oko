@@ -28,6 +28,6 @@ def problem_since(code: str = '%s::text') -> str:
     """
     now = "nullif(current_setting('oko.wall',true),'')::double precision"
     return (
-        f'CASE WHEN jobs.reason_message IS NOT NULL AND jobs.reason_code IS NOT DISTINCT FROM {code} '
+        f'CASE WHEN (jobs.reason_message IS NOT NULL OR jobs.reason_code IS NOT NULL) AND jobs.reason_code IS NOT DISTINCT FROM {code} '
         f'THEN coalesce(jobs.problem_since,{now}) ELSE {now} END'
     )

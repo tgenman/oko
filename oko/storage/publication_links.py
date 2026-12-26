@@ -1,7 +1,7 @@
 """Direct article dependencies; external identities come only from adapters."""
 
 from oko.storage.database import expect_row, Row
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from oko.collection.adapters import ExternalReference
@@ -23,7 +23,7 @@ def children(store: 'Store', item: str) -> list[Row]:
         return inputs.children[item]
     return list(
         store.db.execute(
-            f"SELECT i . * , i.feed_id AS reader_feed_id , j . reason_message AS fetch_error FROM publication_links l JOIN publications i ON i . id = l . target_publication_id LEFT JOIN jobs j ON j . kind = 'fetch' AND j . item = i . id WHERE l . source_publication_id = %s ORDER BY l . rowid",
+            "SELECT i . * , i.feed_id AS reader_feed_id , j . reason_message AS fetch_error FROM publication_links l JOIN publications i ON i . id = l . target_publication_id LEFT JOIN jobs j ON j . kind = 'fetch' AND j . item = i . id WHERE l . source_publication_id = %s ORDER BY l . rowid",
             (item,),
         ).fetchall()
     )
@@ -33,7 +33,7 @@ def sync(store: 'Store', item: str, references: tuple[ExternalReference, ...], e
     memberships.lock_graph(store.db)
     owner = expect_row(
         store.db.execute(
-            f'SELECT i.*, i.feed_id AS reader_feed_id FROM publications i WHERE i.id = %s', (item,)
+            'SELECT i.*, i.feed_id AS reader_feed_id FROM publications i WHERE i.id = %s', (item,)
         ).fetchone()
     )
     if owner['reader_feed_id'] is None:
@@ -79,7 +79,7 @@ def sync(store: 'Store', item: str, references: tuple[ExternalReference, ...], e
 def feedless(store: 'Store', item: str) -> bool:
     return (
         store.db.execute(
-            f'SELECT 1 FROM publications i WHERE i.id = %s AND i.platform IS NOT NULL AND i.feed_id IS NULL', (item,)
+            'SELECT 1 FROM publications i WHERE i.id = %s AND i.platform IS NOT NULL AND i.feed_id IS NULL', (item,)
         ).fetchone()
         is not None
     )

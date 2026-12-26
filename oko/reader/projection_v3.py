@@ -93,7 +93,6 @@ def command_recovery(context: wire.CommandContext) -> tuple[list[wire.AffectedRe
 def producer_code(raw: str, kind: str) -> str:
     known = {
         'history-invalid': 'history_invalid',
-        'legacy-unaddressable': 'job_target_unknown',
         'codex-choice': 'processor_not_configured',
         'processor-config': 'processor_not_configured',
         'ai-permission': 'public_ai_not_allowed',
@@ -128,7 +127,7 @@ def problem(
     command = wire.CommandId(value.request_id) if isinstance(value.request_id, str) and value.request_id else None
     context = None
     error = None
-    if isinstance(value.operation, str) and value.operation.startswith('{'):
+    if value.operation.startswith('{'):
         try:
             context = wire.CommandContext.model_validate_json(value.operation)
         except ValueError:
@@ -137,17 +136,12 @@ def problem(
                 context, error = facts.context, facts.error.root if facts.error else None
             except ValueError:
                 pass  # Historical unknown contexts retain facts, never execute.
-    live = isinstance(value.operation, str) and value.operation.startswith('producer:')
+    live = value.operation.startswith('producer:')
     resources = [affected(obj) for obj in value.objects]
     recovery: list[wire.RecoveryIntent] = []
-    code = (
-        'command_outcome_unknown'
-        if value.operation == 'legacy-action' and value.code == 'action-unknown'
-        else 'command_failed'
-    )
+    code = 'command_outcome_unknown' if value.code == 'action-unknown' else 'command_failed'
     if context is not None:
         resources, recovery = command_recovery(context)
-        code = 'command_outcome_unknown' if value.code == 'action-unknown' else 'command_failed'
         if code != 'command_outcome_unknown' and isinstance(
             error,
             (
@@ -179,7 +173,7 @@ def problem(
             ):
                 recovery = []
     elif live:
-        kind = value.operation.split(':', 1)[1] if isinstance(value.operation, str) else 'status'
+        kind = value.operation.split(':', 1)[1]
         code = producer_code(value.code, kind)
         materials = [r.root.material_id for r in resources if isinstance(r.root, wire.MaterialResource)]
         feeds = [r.root.feed_id.root for r in resources if isinstance(r.root, wire.FeedResource)]
@@ -265,7 +259,6 @@ def problem(
         ]
     unreadable_action = value.code in ('action-failed', 'action-unknown') and context is None and not live
     if unreadable_action:
-        code = 'command_outcome_unknown' if value.code == 'action-unknown' else 'command_failed'
         resources, recovery = [], []
     data = dict(
         id=value.id,

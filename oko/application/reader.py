@@ -16,13 +16,12 @@ from oko.processing.llamacpp import LlamaCpp
 from oko.processing.config import ProcessorConfig
 from oko.processing.contracts import ProcessingError
 from oko.processing.execution import CodexSettings
-from oko.processing.codex import Codex, CodexClient, status as codex_status
+from oko.processing.codex import CodexClient, status as codex_status
 from oko.collection.telegram.http import TelegramHTTP
 from oko.storage.store import Store
 from oko.storage.youtube import readable_timestamp
 from oko.subscriptions.subscriptions import AddFeed, FeedURL, Overrides, FeedPatch, FolderConflict, identify
 from oko.subscriptions.history import InitialHistory
-from oko.subscriptions.telegram import TelegramConflict
 from oko.diagnostics import Journal, diagnostic_source, record_caught
 from oko.execution import Execution, ActionError, _ExternalCheck
 from oko.workers.control import JobControl
@@ -278,7 +277,7 @@ class ReaderApplication:
     async def collect(self, feed: str | None = None, *, folder: str | None = None) -> None:
         async with self._actions:
             self.require_work()
-            current = self.require_store()
+            self.require_store()
             self._sync_sources()
             if feed is not None:
                 if not any(entry['id'] == feed for entry in self.queries.feeds()):

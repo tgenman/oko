@@ -1,5 +1,4 @@
 from tests.support.youtube_action import youtube_action
-from tests.support.storage import Store
 from oko.storage.transaction import transaction
 from oko.domain.job import Job
 

@@ -1,7 +1,6 @@
 """Storage-only snapshots needed to reconcile work after publication writes."""
 
 from dataclasses import dataclass, field, fields
-from typing import Any
 
 from oko.domain.collection import CollectionEffects
 

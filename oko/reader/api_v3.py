@@ -5,7 +5,6 @@ from oko.execution import read_locked
 Execution policy, neutral client presence and migrated domain families share
 this boundary. Remaining operations migrate with their domain consumers.
 """
-from collections.abc import Callable
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -100,7 +99,7 @@ def error_response(status: int, value: wire.ErrorEnvelope) -> JSONResponse:
     return JSONResponse(value.model_dump(mode='json'), status_code=status, headers={'Cache-Control': 'no-store'})
 
 
-def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], float], journal: Journal) -> None:
+def register(app: FastAPI, runtime: ReaderApplication, journal: Journal) -> None:
     from oko.reader import settings_v3, commands_v3, processors_v3, diagnostics_v3, reading_v3, connections_v3
     from oko.reader import telegram_v3
     from oko.reader import collection_v3
@@ -123,9 +122,7 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
     status_version: object = 0
     status_changed: float | None = None
 
-    def status_tag(
-        details: bool, previous: tuple[object, object, object, object, object] | None = None
-    ) -> tuple[str, tuple[object, object, object, object, object]]:
+    def status_tag(details: bool) -> str:
         nonlocal status_storage, status_version, status_changed
         queries = runtime.final_queries if runtime.has_storage and runtime._error is None else None
         if queries is not None:
@@ -134,37 +131,23 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             if version is not None:
                 status_version = version['version']
                 status_changed = version['changed']
-        if previous is None:
-            history_versions = queries.versions.history_versions() if queries else None
-            deferred_tick = (
-                int(wall_clock() // 5)
-                if history_versions
-                and any(
-                    isinstance(entry, list) and len(entry) == 2 and entry[1] == 'deferred' for entry in history_versions
-                )
-                else None
-            )
-            previous = (
-                metadata(),
-                queries.versions.time_boundaries() if queries else None,
-                queries.versions.source_revision() if queries else None,
-                history_versions,
-                deferred_tick,
-            )
+        inputs = (
+            metadata(),
+            queries.versions.time_boundaries() if queries else None,
+            queries.versions.source_revision() if queries else None,
+            queries.versions.history_versions() if queries else None,
+        )
         stamp = json.dumps(
-            [status_storage, status_version, details, *previous], sort_keys=True, separators=(',', ':')
+            [status_storage, status_version, details, *inputs], sort_keys=True, separators=(',', ':')
         ).encode()
-        return '"' + hashlib.sha256(stamp).hexdigest() + '"', previous
+        return '"' + hashlib.sha256(stamp).hexdigest() + '"'
 
     def status_response(request: Request, details: bool) -> Response:
-        nonlocal status_storage
-        etag, validator_inputs = status_tag(details)
+        etag = status_tag(details)
         headers = {'ETag': etag, 'X-Oko-Storage-Id': status_storage}
         if request.headers.get('if-none-match') == etag:
             return Response(status_code=304, headers=headers)
         value = status_data().model_dump(mode='json')
-        # A concurrent history change must invalidate this response on the next read.
-        etag, _ = status_tag(details, validator_inputs)
         if status_changed is not None:
             value['problems']['updated_at'] = timestamp(status_changed).model_dump(mode='json')
         if not details:
@@ -209,9 +192,6 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             )
             value = wire.StatusSummary.model_validate(summary).model_dump(mode='json')
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
-        headers = {'ETag': etag, 'X-Oko-Storage-Id': status_storage}
-        if request.headers.get('if-none-match') == etag:
-            return Response(status_code=304, headers=headers)
         return Response(encoded, media_type='application/json', headers=headers)
 
     @app.get('/api/v3/status', dependencies=[Depends(no_query)])
@@ -237,22 +217,14 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
         bindings = {
             identity: wire.TelegramAccess.model_validate(binding) for identity, binding in snapshot.bindings.items()
         }
-        identities = (
-            {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'material'}
-            if isinstance(old.problems, facts.ProblemSnapshot)
-            else set()
-        )
+        identities = {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'material'}
         material_feeds = current.material_feeds(identities) if current else {}
-        feed_ids = (
-            {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'feed'}
-            if isinstance(old.problems, facts.ProblemSnapshot)
-            else set()
-        )
+        feed_ids = {obj.id for p in old.problems.current for obj in p.objects if obj.kind == 'feed'}
         hidden_materials, hidden_feeds = (
             current.hidden_problem_objects(identities, feed_ids) if current else (set(), set())
         )
         problems = old.problems
-        if isinstance(problems, facts.ProblemSnapshot) and (hidden_materials or hidden_feeds):
+        if hidden_materials or hidden_feeds:
 
             def visible(entries: list[facts.Problem]) -> list[facts.Problem]:
                 result = []
@@ -311,9 +283,7 @@ def register(app: FastAPI, runtime: ReaderApplication, wall_clock: Callable[[], 
             initial_histories=[project.history(value) for value in old.initial_histories]
             if isinstance(old.initial_histories, list)
             else [],
-            problems=project.problems(problems, bindings, material_feeds, hidden_materials)
-            if isinstance(problems, facts.ProblemSnapshot)
-            else wire.ProblemSnapshot(current=[], count=0, updated_at=timestamp(wall_clock())),
+            problems=project.problems(problems, bindings, material_feeds, hidden_materials),
             diagnostic_count=len(journal.records),
             diagnostic_persistence_error=journal.persistence_error or None,
             viewed_ids=[wire.MaterialId(value) for value in old.viewed_ids] if isinstance(old.viewed_ids, list) else [],

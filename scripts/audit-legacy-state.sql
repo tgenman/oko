@@ -12,8 +12,6 @@ UNION ALL SELECT 'history: feed expects a missing row', count(*) FROM feeds f
 UNION ALL SELECT 'history: run differs from the feed', count(*) FROM initial_history h JOIN feeds f ON f.id=h.feed
  WHERE CASE WHEN pg_input_is_valid(h.selection,'jsonb') THEN nullif(h.selection::jsonb->>'run','') END
     IS DISTINCT FROM nullif(f.initial_history_run,'')
-UNION ALL SELECT 'reader_problems: current', count(*) FROM reader_problems WHERE finished IS NULL
-UNION ALL SELECT 'reader_problems: finished or reserved', count(*) FROM reader_problems WHERE finished IS NOT NULL
 UNION ALL SELECT 'publications', count(*) FROM publications
 ORDER BY 1;
 COMMIT;

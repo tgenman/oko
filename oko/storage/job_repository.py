@@ -1,9 +1,8 @@
 """Attempt identity, conditional transitions and saved execution parameters."""
 
-from oko.storage.publication_document import stored_content
 from oko.storage.reading import saved_content
 from oko.storage.job_writes import execute as job_write, problem_since
-from oko.storage.database import expect_row, Database, Row
+from oko.storage.database import Row
 import json
 from oko.domain.collection import CollectionEffects
 from oko.storage.collection_diagnostics import CollectionDiagnostics
@@ -12,12 +11,10 @@ from dataclasses import dataclass
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from oko.storage.transaction import transaction
-from oko.storage.reader_status import changed as status_changed
 from typing import TYPE_CHECKING
 from oko.storage import collection_jobs, material_read, processing_input, memberships
 from oko.collection.adapters import AdapterIssue, AdapterErrorKind
-from oko.storage import publication_links, youtube_media
-from oko.diagnostics import record_caught
+from oko.storage import youtube_media
 
 if TYPE_CHECKING:
     from oko.storage.store import Store
@@ -141,12 +138,21 @@ class JobRepository:
     def _finish(self, job: Job, *, reason_code: str | None, reason_message: str | None) -> None:
         if job.kind != 'discover':
             memberships.lock_graph(self.store.db)
+        carries_reason = reason_message is not None and reason_code is not None and job.kind == 'fetch'
         changed = job_write(
             self.store.db,
             "UPDATE jobs SET status='done',reason_code=%s,reason_message=%s,problem_since="
-            + problem_since()
+            + (problem_since() if carries_reason else 'NULL')
             + ",manual_once=false,retry_at=NULL,retry_delay=0,wait_scope=NULL WHERE id=%s AND generation=%s AND status='running' AND kind=%s AND item=%s",
-            (reason_code, reason_message, reason_code, job.id, job.generation, job.kind, job.item),
+            (
+                reason_code,
+                reason_message,
+                *((reason_code,) if carries_reason else ()),
+                job.id,
+                job.generation,
+                job.kind,
+                job.item,
+            ),
         )
         if not changed.rowcount:
             raise JobRejected('Attempt no longer owns this job')
@@ -181,10 +187,10 @@ class JobRepository:
             """UPDATE jobs SET item=%s
             WHERE id=%s AND kind='download_media' AND item=%s AND status='done' AND generation=%s
               AND EXISTS (SELECT 1 FROM media_files WHERE id=%s AND publication_id=%s)
-            RETURNING id""",
+            """,
             (identity, job.id, job.item, job.generation, identity, publication),
-        ).fetchone()
-        if changed is None:
+        )
+        if not changed.rowcount:
             self.store.db.transaction_failed = True
             raise JobRejected('Completed Job no longer owns its replacement media')
 
@@ -195,7 +201,7 @@ class JobRepository:
         db = self.store.db
         for item, input_hash, satisfied, revision in candidates:
             job = db.execute(
-                "SELECT status,payload,reason_code,input_snapshot->>'input_hash' AS input_hash,id,reason_message FROM jobs WHERE kind=%s AND item=%s",
+                "SELECT status,payload,input_snapshot->>'input_hash' AS input_hash FROM jobs WHERE kind=%s AND item=%s",
                 (kind, item),
             ).fetchone()
             transition = self.transition(
@@ -216,6 +222,7 @@ class JobRepository:
                     job_write(
                         db,
                         """UPDATE jobs SET status='pending',
+                        problem_since=CASE WHEN payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE problem_since END,
                         reason_code=CASE WHEN payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_code END,
                         reason_message=CASE WHEN payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_message END,
                         payload=(payload-'preclaim_blocked')
@@ -238,7 +245,7 @@ class JobRepository:
             if transition == 'cancel':
                 job_write(
                     db,
-                    "UPDATE jobs SET status='cancelled', generation=generation+1, reason_code=NULL, reason_message=NULL, input_snapshot=NULL WHERE kind=%s AND item=%s",
+                    "UPDATE jobs SET status='cancelled', generation=generation+1, reason_code=NULL, reason_message=NULL, problem_since=NULL, input_snapshot=NULL WHERE kind=%s AND item=%s",
                     (kind, item),
                 )
                 if kind == 'filter' and job:
@@ -247,13 +254,14 @@ class JobRepository:
                 wall = self.store.wall_clock()
                 job_write(
                     db,
-                    "INSERT INTO jobs (kind,item,status,payload,input_snapshot) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb) ON CONFLICT (kind,item) DO UPDATE SET status=excluded.status,payload=excluded.payload,input_snapshot=excluded.input_snapshot,generation=jobs.generation+1,next=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.next ELSE 0 END,reason_code=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_code ELSE NULL END,reason_message=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END",
+                    "INSERT INTO jobs (kind,item,status,payload,input_snapshot) VALUES (%s,%s,%s,%s::jsonb,%s::jsonb) ON CONFLICT (kind,item) DO UPDATE SET status=excluded.status,payload=excluded.payload,input_snapshot=excluded.input_snapshot,generation=jobs.generation+1,next=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.next ELSE 0 END,reason_code=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_code ELSE NULL END,problem_since=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.problem_since ELSE NULL END, reason_message=CASE WHEN excluded.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END",
                     (
                         kind,
                         item,
                         transition,
                         json.dumps(dict(input_revision=revision)),
                         json.dumps(dict(input_hash=input_hash)),
+                        wall,
                         wall,
                         wall,
                         wall,
@@ -346,16 +354,17 @@ class JobRepository:
             self.store.db,
             """UPDATE jobs SET status='pending',generation=generation+1,input_snapshot=NULL,
             next=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN next ELSE 0 END,
+            problem_since=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN problem_since ELSE NULL END,
             reason_message=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN reason_message ELSE NULL END,
             reason_code=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN reason_code ELSE NULL END
             WHERE id=%s AND status='running' AND generation=%s""",
-            (self.store.wall_clock(), self.store.wall_clock(), self.store.wall_clock(), row['id'], row['generation']),
+            (*([self.store.wall_clock()] * 4), row['id'], row['generation']),
         )
 
     def revoke_changed_running_inputs(self) -> None:
         """Revoke attempts only when their public AI permission is withdrawn."""
         memberships.lock_graph(self.store.db)
-        rows = self.store.db.execute("""SELECT id,kind,item,generation,reason_message,reason_code,input_snapshot
+        rows = self.store.db.execute("""SELECT id,kind,item,generation,input_snapshot
             FROM jobs WHERE status='running' AND kind IN ('filter','theses')""").fetchall()
         for row in rows:
             snapshot = row['input_snapshot'] or {}
@@ -381,7 +390,7 @@ class JobRepository:
         for targets in self.store.db.row_pages(target_query, params):
             ids = [row['id'] for row in targets]
             rows = self.store.db.execute(
-                """SELECT id,kind,item,generation,reason_message,reason_code,status,input_snapshot,payload
+                """SELECT id,kind,item,generation,status,input_snapshot,payload
                 FROM jobs WHERE kind IN ('filter','theses') AND item=ANY(%s)""",
                 (ids,),
             ).fetchall()
@@ -445,7 +454,7 @@ class JobRepository:
         self.store.jobs.forget_execution(kind, item)
         job_write(
             db,
-            "UPDATE jobs SET status = 'pending' , input_snapshot=jsonb_build_object('input_hash',%s::text), next = CASE WHEN wait_scope IS NOT NULL THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL THEN retry_at ELSE NULL END , reason_code = NULL , reason_message = NULL , generation = generation + 1 WHERE kind = %s AND item = %s",
+            "UPDATE jobs SET status = 'pending' , input_snapshot=jsonb_build_object('input_hash',%s::text), next = CASE WHEN wait_scope IS NOT NULL THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL THEN retry_at ELSE NULL END , reason_code = NULL , reason_message = NULL , problem_since = NULL , generation = generation + 1 WHERE kind = %s AND item = %s",
             (current_input, kind, item),
         )
         if kind == 'filter':
@@ -484,7 +493,11 @@ class JobRepository:
             not cancelled and job.kind in ('fetch', 'download_media', 'filter', 'theses')
         ):
             memberships.lock_graph(self.store.db)
-        transition = "status = 'cancelled', generation = generation + 1" if cancelled else "status = 'blocked'"
+        transition = (
+            "status = 'cancelled', generation = generation + 1, reason_code=NULL, reason_message=NULL, problem_since=NULL"
+            if cancelled
+            else "status = 'blocked'"
+        )
         changed = job_write(
             self.store.db,
             f"UPDATE jobs SET {transition} WHERE id = %s AND generation = %s AND status = 'running'",
@@ -516,17 +529,15 @@ class JobRepository:
 
     def consume_restored_discovery(self, job: Job) -> bool:
         return bool(
-            job_write(
-                self.store.db,
-                "UPDATE jobs SET payload=payload-'restore_discover' WHERE id=%s AND payload->>'restore_discover'='true' RETURNING id",
+            self.store.db.execute(
+                "UPDATE jobs SET payload=payload-'restore_discover' WHERE id=%s AND payload->>'restore_discover'='true'",
                 (job.id,),
-            ).fetchone()
+            ).rowcount
         )
 
     def restore_feed_discovery(self, feed: str) -> None:
         now = self.store.wall_clock()
-        job_write(
-            self.store.db,
+        self.store.db.execute(
             "UPDATE jobs SET payload=jsonb_set(payload,'{restore_discover}','true'::jsonb) WHERE kind='discover' AND item=%s AND status='running'",
             (feed,),
         )
@@ -534,10 +545,9 @@ class JobRepository:
             self.store.db,
             """UPDATE jobs SET status='pending',next=CASE WHEN retry_at>%s THEN next ELSE 0 END,
             retry_at=CASE WHEN retry_at>%s THEN retry_at ELSE NULL END,
-            reason_message=CASE WHEN retry_at>%s THEN reason_message ELSE NULL END,
-            reason_code=CASE WHEN retry_at>%s THEN reason_code ELSE NULL END
+            problem_since=NULL,reason_message=NULL,reason_code=NULL
             WHERE kind='discover' AND item=%s AND status IN ('done','cancelled')""",
-            (now, now, now, now, feed),
+            (now, now, feed),
         )
 
     def enqueue_discovery(self, feed: str, next_at: float = 0) -> None:
@@ -553,7 +563,8 @@ class JobRepository:
             """INSERT INTO jobs(kind,item,next,retry_at,queued_wall)
             VALUES ('discover',%s,%s,%s,extract(epoch FROM clock_timestamp()))
             ON CONFLICT(kind,item) DO UPDATE SET queued_wall=excluded.queued_wall,status='pending',
-                next=excluded.next,retry_at=excluded.retry_at,reason_message=NULL WHERE jobs.status='done' RETURNING id,reason_message,reason_code""",
+                next=excluded.next,retry_at=excluded.retry_at,reason_message=NULL,reason_code=NULL,problem_since=NULL
+            WHERE jobs.status='done'""",
             (feed, next_at, retry_at),
         )
 
@@ -569,7 +580,7 @@ class JobRepository:
             self.enqueue_discovery(feed)
             job_write(
                 self.store.db,
-                "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , reason_code = NULL , reason_message = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'discover' AND item = %s AND status != 'running'",
+                "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'discover' AND item = %s AND status != 'running'",
                 (self.store.wall_clock(), self.store.wall_clock(), discovery),
             )
 
@@ -577,7 +588,7 @@ class JobRepository:
         if not self.store.db.transaction_depth:
             raise RuntimeError('Feed refresh requires an owning transaction')
         for row in self.store.db.execute(
-            "SELECT i . id , j . id AS job_id, j . reason_message , j . reason_code, j . status FROM publications i JOIN jobs j ON j . item = i . id AND j . kind = 'fetch' WHERE i.feed_id = %s AND j . status != 'running'",
+            "SELECT i.id,j.reason_message,j.reason_code,j.status FROM publications i JOIN jobs j ON j . item = i . id AND j . kind = 'fetch' WHERE i.feed_id = %s AND j . status != 'running'",
             (feed,),
         ).fetchall():
             if (
@@ -589,7 +600,7 @@ class JobRepository:
                 continue
             job_write(
                 self.store.db,
-                "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , manual_once = CASE WHEN ( status = 'done' AND reason_message IS NOT NULL ) THEN true ELSE manual_once END , status = 'pending' , reason_code = NULL , reason_message = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'fetch' AND item = %s",
+                "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , manual_once = CASE WHEN ( status = 'done' AND reason_message IS NOT NULL ) THEN true ELSE manual_once END , status = 'pending' , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'fetch' AND item = %s",
                 (self.store.wall_clock(), self.store.wall_clock(), row['id']),
             )
 
@@ -598,7 +609,7 @@ class JobRepository:
             raise RuntimeError('Feed refresh requires an owning transaction')
         for kind in ('filter', 'theses'):
             for row in self.store.db.execute(
-                f'SELECT j.item FROM jobs j JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=j.item WHERE j.kind = %s AND j.reason_message IS NOT NULL',
+                'SELECT j.item FROM jobs j JOIN publications p ON p.id=j.item WHERE p.feed_id=%s AND j.kind=%s AND j.reason_message IS NOT NULL',
                 (feed, kind),
             ).fetchall():
                 self.retry_processing(row[0], kind)
@@ -615,10 +626,11 @@ class JobRepository:
             """INSERT INTO jobs(kind,item,status,queued_wall) VALUES ('rebuild',%s,'pending',extract(epoch FROM clock_timestamp()))
             ON CONFLICT(kind,item) DO UPDATE SET status='pending',generation=jobs.generation+1,
                 reason_code=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_code ELSE NULL END,
+                problem_since=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.problem_since ELSE NULL END,
                 reason_message=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END,
                 next=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.next ELSE 0 END,
                 retry_at=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.retry_at ELSE NULL END""",
-            (item, *([self.store.wall_clock()] * 4)),
+            (item, *([self.store.wall_clock()] * 5)),
         )
         return True
 
@@ -641,7 +653,7 @@ class JobRepository:
         now = self.store.wall_clock()
         job_write(
             self.store.db,
-            "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'fetch' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , manual_once = false , reason_code = NULL , reason_message = NULL , next = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . next ELSE 0 END , retry_at = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . retry_at ELSE NULL END , generation = jobs . generation + 1",
+            "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'fetch' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , manual_once = false , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . next ELSE 0 END , retry_at = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . retry_at ELSE NULL END , generation = jobs . generation + 1",
             (item, now, now),
         )
 
@@ -815,7 +827,8 @@ class JobRepository:
         if row['kind'] in ('fetch', 'download_media', 'filter', 'theses'):
             memberships.lock_graph(self.store.db)
         # Keep dispatch generations monotonic even when every old job was removed.
-        claimed = self.store.db.execute(
+        claimed = job_write(
+            self.store.db,
             """UPDATE jobs SET status='running',attempt=attempt+1,generation=1+greatest(generation,
                 coalesce((SELECT value::bigint FROM state WHERE key='job-dispatch-generation'),0))
             WHERE id=%s AND status='pending' AND generation=%s RETURNING id,kind,item,generation""",
@@ -823,8 +836,7 @@ class JobRepository:
         ).fetchone()
         if claimed is None:
             return None
-        job_write(
-            self.store.db,
+        self.store.db.execute(
             "INSERT INTO state VALUES ( 'job-dispatch-generation' , %s ) ON CONFLICT ( key ) DO UPDATE SET value = excluded . value",
             (str(claimed['generation']),),
         )
@@ -956,7 +968,7 @@ class JobRepository:
             memberships.lock_graph(self.store.db)
             job_write(
                 self.store.db,
-                f"UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_message = NULL , reason_code = NULL WHERE kind = 'download_media' AND status IN ( 'pending' , 'running' ) AND item IN ( SELECT m.id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id WHERE m.resource_key = 'youtube:subtitles' )",
+                "UPDATE jobs SET status='cancelled', generation=generation+1, reason_message=NULL, reason_code=NULL, problem_since=NULL WHERE kind = 'download_media' AND status IN ( 'pending' , 'running' ) AND item IN ( SELECT m.id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id WHERE m.resource_key = 'youtube:subtitles' )",
                 (feed,),
             )
             return
@@ -977,6 +989,7 @@ class JobRepository:
                     """INSERT INTO jobs(kind,item,status,queued_wall)
                     VALUES ('download_media',%s,'pending',extract(epoch FROM clock_timestamp()))
                     ON CONFLICT(kind,item) DO UPDATE SET status='pending',generation=jobs.generation+1,
+                      reason_code=NULL,reason_message=NULL,problem_since=NULL,
                       next=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.next ELSE 0 END
                     WHERE jobs.status='cancelled'""",
                     (subtitles, self.store.wall_clock()),
@@ -1090,7 +1103,7 @@ class JobRepository:
             else:
                 job_write(
                     db,
-                    "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'fetch' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.kind IN ('discover','fetch','download_media') AND jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , next = 0 , reason_message = NULL , generation = jobs . generation + 1 WHERE jobs . status = 'done' AND ( jobs . reason_message IS NULL OR jobs . reason_code IS NULL )",
+                    "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'fetch' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.kind IN ('discover','fetch','download_media') AND jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , next = 0 , reason_code = NULL , reason_message = NULL , problem_since = NULL , generation = jobs . generation + 1 WHERE jobs . status = 'done' AND ( jobs . reason_message IS NULL OR jobs . reason_code IS NULL )",
                     (item,),
                 )
         for item in effects.media:
@@ -1109,12 +1122,12 @@ class JobRepository:
         memberships.lock_graph(db)
         job_write(
             db,
-            f"UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_message = NULL , reason_code = NULL , retry_at = NULL , retry_delay = 0 , wait_scope = NULL , next = 0 WHERE kind = 'download_media' AND item IN ( SELECT m.id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id )",
+            "UPDATE jobs SET status='cancelled', generation=generation+1, reason_message=NULL, reason_code=NULL, problem_since=NULL, retry_at = NULL , retry_delay = 0 , wait_scope = NULL , next = 0 WHERE kind = 'download_media' AND item IN ( SELECT m.id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id )",
             (feed,),
         )
         job_write(
             db,
-            "INSERT INTO jobs ( kind , item , queued_wall ) SELECT 'fetch' , items.id , extract(epoch FROM clock_timestamp()) FROM publications items WHERE items.feed_id = %s ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.kind IN ('discover','fetch','download_media') AND jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , generation = jobs . generation + 1 , next = 0 , retry_at = NULL , retry_delay = 0 , wait_scope = NULL , reason_message = NULL , reason_code = NULL",
+            "INSERT INTO jobs ( kind , item , queued_wall ) SELECT 'fetch' , items.id , extract(epoch FROM clock_timestamp()) FROM publications items WHERE items.feed_id = %s ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.kind IN ('discover','fetch','download_media') AND jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , generation = jobs . generation + 1 , next = 0 , retry_at = NULL , retry_delay = 0 , wait_scope = NULL , reason_message = NULL , reason_code = NULL , problem_since = NULL",
             (feed,),
         )
         self.enqueue_discovery(feed)
@@ -1124,7 +1137,7 @@ class JobRepository:
         db = self.store.db
         job_write(
             db,
-            "UPDATE jobs SET status = 'cancelled' , generation = generation + 1 WHERE kind = 'download_media' AND status IN ( 'pending' , 'running' ) AND item IN ( SELECT id FROM media_files WHERE publication_id = %s AND status = 'unavailable' )",
+            "UPDATE jobs SET status='cancelled',generation=generation+1,reason_code=NULL,reason_message=NULL,problem_since=NULL WHERE kind = 'download_media' AND status IN ( 'pending' , 'running' ) AND item IN ( SELECT id FROM media_files WHERE publication_id = %s AND status = 'unavailable' )",
             (item,),
         )
         for row in db.execute(
@@ -1135,10 +1148,10 @@ class JobRepository:
                 continue
             job_write(
                 db,
-                "UPDATE jobs SET status='done',reason_code=NULL,reason_message=NULL WHERE id=%s AND status='unavailable' AND reason_code='media-metadata-changed'",
+                "UPDATE jobs SET status='done',reason_code=NULL,reason_message=NULL,problem_since=NULL WHERE id=%s AND status='unavailable' AND reason_code='media-metadata-changed'",
                 (row['id'],),
             )
-        owner = db.execute(f'SELECT p.feed_id AS feed_id FROM publications p WHERE p.id=%s', (item,)).fetchone()
+        owner = db.execute('SELECT feed_id FROM publications WHERE id=%s', (item,)).fetchone()
         captions_allowed = bool(
             owner and owner['feed_id'] and self.store.subscriptions.youtube_theses(owner['feed_id'])
         )
@@ -1151,7 +1164,7 @@ class JobRepository:
             now, wall = self.store.clock(), self.store.wall_clock()
             job_write(
                 db,
-                "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'download_media' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.kind IN ('discover','fetch','download_media') AND jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , generation = jobs . generation + 1 , reason_code = NULL , reason_message = NULL , next = %s + greatest ( jobs . retry_delay , coalesce ( jobs . retry_at , 0 ) - %s , 0 ) , retry_at = greatest ( coalesce ( jobs . retry_at , 0 ) , %s + jobs . retry_delay ) , wait_scope = CASE WHEN jobs . retry_at > %s THEN jobs . wait_scope ELSE NULL END WHERE (jobs . status IN ( 'cancelled' , 'done' ) OR (jobs.status='unavailable' AND jobs.reason_code='media-metadata-changed'))",
+                "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'download_media' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.kind IN ('discover','fetch','download_media') AND jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , generation = jobs . generation + 1 , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = %s + greatest ( jobs . retry_delay , coalesce ( jobs . retry_at , 0 ) - %s , 0 ) , retry_at = greatest ( coalesce ( jobs . retry_at , 0 ) , %s + jobs . retry_delay ) , wait_scope = CASE WHEN jobs . retry_at > %s THEN jobs . wait_scope ELSE NULL END WHERE (jobs . status IN ( 'cancelled' , 'done' ) OR (jobs.status='unavailable' AND jobs.reason_code='media-metadata-changed'))",
                 (row['id'], now, wall, wall, wall),
             )
 
@@ -1159,9 +1172,7 @@ class JobRepository:
         """Manual retry preserves source deadlines and the accumulated backoff."""
         store = self.store
         memberships.lock_graph(store.db)
-        owner = store.db.execute(
-            f'SELECT i.platform, i.feed_id AS feed_id FROM publications i WHERE i.id = %s', (item,)
-        ).fetchone()
+        owner = store.db.execute('SELECT platform,feed_id FROM publications WHERE id=%s', (item,)).fetchone()
         captions_allowed = (
             not owner or owner['platform'] != 'youtube' or store.subscriptions.youtube_theses(owner['feed_id'])
         )
@@ -1182,11 +1193,15 @@ class JobRepository:
                   next=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.next ELSE 0 END,
                   retry_at=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.retry_at ELSE NULL END,
                   reason_code=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_code ELSE NULL END,
+                  problem_since=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.problem_since ELSE NULL END,
                   reason_message=CASE WHEN jobs.wait_scope IS NOT NULL AND jobs.retry_at>%s THEN jobs.reason_message ELSE NULL END""",
-                (file['id'], store.wall_clock(), store.wall_clock(), store.wall_clock(), store.wall_clock()),
+                (file['id'], *([store.wall_clock()] * 5)),
             )
         rows = store.db.execute(
-            "SELECT j . * , m . resource_key , m . status AS media_status FROM jobs j JOIN media_files m ON m . id = j . item WHERE m . publication_id = %s AND j . kind = 'download_media' AND ( j . status IN ( 'failed' , 'unavailable' , 'pending' ) OR j . status = 'done' AND m . status = 'unavailable' )",
+            """SELECT j.id,j.item,j.next,j.retry_at,j.wait_scope,m.resource_key,m.status AS media_status
+                FROM jobs j JOIN media_files m ON m.id=j.item
+                WHERE m.publication_id=%s AND j.kind='download_media'
+                  AND (j.status IN ('failed','unavailable','pending') OR j.status='done' AND m.status='unavailable')""",
             (item,),
         ).fetchall()
         for row in rows:
@@ -1200,7 +1215,7 @@ class JobRepository:
             waiting = bool(row['wait_scope'] and row['retry_at'] and row['retry_at'] > store.wall_clock())
             job_write(
                 store.db,
-                "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , generation = generation + 1 , next = %s , retry_at = %s , reason_code = NULL , reason_message = NULL WHERE id = %s",
+                "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , generation = generation + 1 , next = %s , retry_at = %s , reason_code = NULL , reason_message = NULL , problem_since = NULL WHERE id = %s",
                 (row['next'] if waiting else 0, row['retry_at'] if waiting else None, row['id']),
             )
             store.db.execute(
@@ -1225,7 +1240,7 @@ class JobRepository:
         memberships.lock_graph(self.store.db)
         job_write(
             self.store.db,
-            "UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_code = NULL , reason_message = NULL WHERE kind = 'fetch' AND status <> 'done' AND item IN ( SELECT item FROM history_members WHERE feed = %s )",
+            "UPDATE jobs SET status = 'cancelled' , generation = generation + 1 , reason_code = NULL , reason_message = NULL , problem_since = NULL WHERE kind = 'fetch' AND status <> 'done' AND item IN ( SELECT item FROM history_members WHERE feed = %s )",
             (feed,),
         )
 
@@ -1260,8 +1275,15 @@ class JobRepository:
         memberships.lock_graph(self.store.db)
         job_write(
             self.store.db,
-            "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , generation = generation + 1 , next = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN next ELSE 0 END , reason_message = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN reason_message ELSE NULL END , reason_code = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN reason_code ELSE NULL END WHERE id = %s AND generation = %s AND status = 'running'",
-            (*([self.store.wall_clock()] * 3), job.id, job.generation),
+            """UPDATE jobs SET queued_wall=CASE WHEN kind IN ('discover','fetch','download_media') AND status<>'pending'
+                THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END,
+                status='pending', generation=generation+1,
+                next=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN next ELSE 0 END,
+                problem_since=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN problem_since ELSE NULL END,
+                reason_message=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN reason_message ELSE NULL END,
+                reason_code=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN reason_code ELSE NULL END
+                WHERE id=%s AND generation=%s AND status='running'""",
+            (*([self.store.wall_clock()] * 4), job.id, job.generation),
         )
 
     def invalidate_processing(self, feeds: set[str] | None = None) -> None:
@@ -1299,12 +1321,13 @@ class JobRepository:
             self.store.db,
             """UPDATE jobs SET
             status=CASE WHEN status='running' THEN 'pending' ELSE status END,generation=generation+1,
+            problem_since=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN problem_since ELSE NULL END,
             reason_message=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN reason_message ELSE NULL END,
             reason_code=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN reason_code ELSE NULL END,
             next=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN next ELSE 0 END,
             retry_at=CASE WHEN wait_scope IS NOT NULL AND retry_at>%s THEN retry_at ELSE NULL END
-            WHERE id=ANY(%s) RETURNING id,kind,item""",
-            (*([self.store.wall_clock()] * 4), ids),
+            WHERE id=ANY(%s) RETURNING kind,item""",
+            (*([self.store.wall_clock()] * 5), ids),
         ).fetchall()
         for row in changed:
             if row['kind'] == 'filter':

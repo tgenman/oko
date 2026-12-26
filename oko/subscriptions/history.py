@@ -5,11 +5,10 @@ from oko.domain.initial_history import History as HistoryFacts
 from dataclasses import dataclass
 from oko.storage.source_configuration import changed as source_changed
 from oko.storage.reader_status import changed as status_changed
-from datetime import date, datetime, time, timezone
+from datetime import datetime, timezone
 import json
 import secrets
 from typing import Any, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from oko.collection.telegram.contracts import HistorySelection
 

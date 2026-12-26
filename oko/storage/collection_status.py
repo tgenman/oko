@@ -1,15 +1,13 @@
 """Durable, bounded collection attempts; independent of processing and read sync."""
 
+from oko.storage.job_writes import execute as job_write
 from oko.storage.database import Connection, Row
 from oko.domain.job import TELEGRAM_ONLY
 from collections.abc import Callable
 from datetime import datetime, timezone
 import json
-from typing import Any, TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from oko.storage.store import Store
-from oko.diagnostics import redact, exception_details
+from typing import Any
+from oko.diagnostics import redact
 
 
 def timestamp(value: float | None) -> str | None:
@@ -22,8 +20,8 @@ def clipped(value: str, limit: int) -> tuple[str, bool]:
 
 
 class CollectionStatus:
-    def __init__(self, db: Connection, clock: Callable[[], float], wall: Callable[[], float], store: 'Store') -> None:
-        self.db, self.clock, self.wall, self.store = db, clock, wall, store
+    def __init__(self, db: Connection, clock: Callable[[], float], wall: Callable[[], float]) -> None:
+        self.db, self.clock, self.wall = db, clock, wall
 
     def read(self, job: int) -> dict[str, Any]:
         row = self.db.execute('SELECT collection_attempt FROM jobs WHERE id = %s', (job,)).fetchone()
@@ -49,8 +47,9 @@ class CollectionStatus:
         from oko.storage import memberships
 
         memberships.lock_graph(self.db)
-        changed = self.db.execute(
-            """UPDATE jobs SET feed_id=%s,collection_attempt=%s::jsonb WHERE id=%s""",
+        changed = job_write(
+            self.db,
+            'UPDATE jobs SET feed_id=%s,collection_attempt=%s::jsonb WHERE id=%s',
             (feed, json.dumps(data), job),
         )
         if not changed.rowcount:

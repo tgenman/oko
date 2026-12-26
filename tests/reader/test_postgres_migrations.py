@@ -258,7 +258,12 @@ def test_problem_start_survives_the_removal_of_saved_problems(connections):
             (json.dumps({'operation': 'producer:fetch', 'fetch_job_id': str(known)}),),
         )
         db.execute(
-            "INSERT INTO state(key,value) VALUES ('fetch-problems-recovered-v2','1'),('subtitle:reservation:x','1'),('work-enabled','true')"
+            "INSERT INTO reader_problems(id,identity,origin,body,created) VALUES ('pause','youtube:admission','background','{}',80)"
+        )
+        db.execute("UPDATE youtube_access SET blocked_until=200,youtube_admission_problem_id='pause' WHERE id=1")
+        original = dict(db.execute('SELECT key,value FROM state').fetchall())
+        db.execute(
+            "INSERT INTO state(key,value) VALUES ('fetch-problems-recovered-v2','1'),('subtitle:reservation:x','1')"
         )
         db.execute(
             "INSERT INTO reader_action_results(id,identity,body,started,result) VALUES ('a','a','{}',1,'pending')"
@@ -271,5 +276,7 @@ def test_problem_start_survives_the_removal_of_saved_problems(connections):
             'healthy': None,
             'cancelled': None,
         }
-        assert db.execute('SELECT key FROM state').fetchall() == [('work-enabled',)]
+        assert db.execute('SELECT blocked_since,blocked_until FROM youtube_access').fetchone() == (80, 200)
+        assert db.execute("SELECT to_regclass('reader_problems')").fetchone() == (None,)
+        assert dict(db.execute('SELECT key,value FROM state').fetchall()) == original
         assert db.execute('SELECT result FROM reader_action_results').fetchone() == ('unknown',)

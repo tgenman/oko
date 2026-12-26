@@ -1,6 +1,5 @@
 """Current processing work and reconciliation of dependent reader results."""
 
-from oko.storage import material_read
 from oko.storage.publication_document import stored_content
 from oko.storage.transaction import begin_write
 from oko.storage.media_paths import existing_file
@@ -157,7 +156,8 @@ class ProcessingState:
                 job_write(
                     self.store.db,
                     """INSERT INTO jobs(kind,item,status) VALUES ('download_media',%s,'pending')
-                    ON CONFLICT(kind,item) DO UPDATE SET status='pending',generation=jobs.generation+1
+                    ON CONFLICT(kind,item) DO UPDATE SET status='pending',generation=jobs.generation+1,
+                      reason_code=NULL,reason_message=NULL,problem_since=NULL
                     WHERE jobs.status IN ('done','cancelled','failed','unavailable')""",
                     (identity,),
                 )

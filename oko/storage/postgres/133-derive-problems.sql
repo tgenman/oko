@@ -2,17 +2,28 @@
 -- started having its present reason; every other copy is removed.
 ALTER TABLE jobs ADD COLUMN problem_since double precision;
 
--- Keep the known start of present problems.
-UPDATE jobs j SET problem_since=coalesce(
-    (SELECT min(p.created) FROM reader_problems p WHERE p.finished IS NULL
-        AND j.id::text IN (p.body::jsonb->>'fetch_job_id',p.body::jsonb->>'media_job_id',p.body::jsonb->>'processing_job_id')),
-    j.queued_wall, extract(epoch FROM clock_timestamp()))
-WHERE j.status IN ('failed','unavailable')
+-- Read the old bodies once. Damaged or unrelated records cannot establish a start.
+WITH starts AS (
+    SELECT ref.id, min(p.created) AS started
+    FROM reader_problems p
+    CROSS JOIN LATERAL (SELECT CASE WHEN pg_input_is_valid(p.body,'jsonb') THEN p.body::jsonb END AS body) saved
+    CROSS JOIN LATERAL (VALUES (saved.body->>'fetch_job_id'),(saved.body->>'media_job_id'),
+                               (saved.body->>'processing_job_id')) ref(id)
+    WHERE p.finished IS NULL AND ref.id IS NOT NULL
+    GROUP BY ref.id
+)
+UPDATE jobs j SET problem_since=coalesce(starts.started,j.queued_wall,extract(epoch FROM statement_timestamp()))
+FROM (SELECT id FROM jobs) candidate LEFT JOIN starts ON starts.id=candidate.id::text
+WHERE j.id=candidate.id AND (j.status IN ('failed','unavailable')
     OR (j.status IN ('pending','running','blocked') AND (j.reason_code IS NOT NULL OR j.reason_message IS NOT NULL))
-    OR (j.kind='fetch' AND j.status='done' AND j.reason_code IS NOT NULL AND j.reason_message IS NOT NULL);
+    OR (j.kind='fetch' AND j.status='done' AND j.reason_code IS NOT NULL AND j.reason_message IS NOT NULL));
 
 -- An interrupted command has an unknown outcome; no separate record repeats it.
 UPDATE reader_action_results SET result='unknown' WHERE result='pending';
+
+ALTER TABLE youtube_access ADD COLUMN blocked_since double precision;
+UPDATE youtube_access y SET blocked_since=p.created FROM reader_problems p
+WHERE y.youtube_admission_problem_id=p.id AND p.finished IS NULL AND y.blocked_until>0;
 
 DROP TABLE reader_problems;
 
@@ -39,7 +50,7 @@ ALTER TABLE jobs DROP COLUMN processor_visible, DROP COLUMN processor_caption, D
     DROP COLUMN media_null_owned;
 
 ALTER TABLE youtube_access DROP COLUMN processor_reservation_id, DROP COLUMN youtube_admission_problem_id,
-    DROP COLUMN youtube_admission_recovered, ADD COLUMN blocked_since double precision;
+    DROP COLUMN youtube_admission_recovered;
 
 DELETE FROM state WHERE key ~ '^[a-z-]+-recovered-v[0-9]+$'
     OR key IN ('experimental-incomplete-groups-v1','experimental-incomplete-problems-v1','fetch-delete-legacy-finished-v1')

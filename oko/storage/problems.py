@@ -153,7 +153,7 @@ class Problems:
     def _job_rows(self) -> list[Row]:
         return list(
             self.db.execute(
-                f"""SELECT jobs.id,jobs.kind,jobs.item,jobs.status,jobs.reason_code,jobs.reason_message,jobs.problem_since,m.resource_key,
+                f"""SELECT jobs.kind,jobs.status,jobs.reason_code,jobs.reason_message,jobs.problem_since,m.resource_key,
                 CASE WHEN jobs.kind='discover' THEN jobs.item ELSE coalesce(own.feed_id,root.feed_id,jobs.feed_id,'') END AS feed,
                 CASE WHEN jobs.kind='discover' THEN NULL ELSE coalesce(root.id,own.id) END AS affected
                 FROM jobs
@@ -343,14 +343,14 @@ class Problems:
     def _actions(self) -> list[dict[str, Any]]:
         """The latest attempt of each command is a problem while it failed or its outcome is unknown."""
         rows = self.db.execute(
-            """SELECT * FROM reader_action_results r WHERE result IN ('failed','unknown')
+            """SELECT id,identity,body,started,result FROM reader_action_results r WHERE result IN ('failed','unknown')
             AND NOT EXISTS (SELECT 1 FROM reader_action_results newer WHERE newer.identity=r.identity AND newer.sequence>r.sequence)"""
         ).fetchall()
         result = []
         for receipt in rows:
             unknown = receipt['result'] == 'unknown'
             context = _action_receipt_context(receipt['body'], receipt['identity'])
-            operation = receipt['identity']
+            operation = 'legacy-action'
             if context and context.get('command_context'):
                 error = json.loads(context['command_error']) if context.get('command_error') else None
                 operation = json.dumps(dict(context=context['command_context'], error=error))
@@ -358,7 +358,7 @@ class Problems:
                 dict(
                     id=receipt['id'],
                     code='action-unknown' if unknown else 'action-failed',
-                    operation=operation if context else 'legacy-action',
+                    operation=operation,
                     title='Результат действия пока неизвестен' if unknown or not context else context['title'],
                     consequence='Око сверяет результат; действие не повторяется автоматически.'
                     if unknown
@@ -384,7 +384,9 @@ class Problems:
             self._receipt_cleanup_cursor = current
 
     def command_record(self, identity: str) -> CommandRecord | None:
-        row = self.db.execute('SELECT * FROM reader_action_results WHERE id = %s', (identity,)).fetchone()
+        row = self.db.execute(
+            'SELECT identity,body,result,completed,started FROM reader_action_results WHERE id = %s', (identity,)
+        ).fetchone()
         if row is None:
             return None
         body = _action_receipt_context(row['body'], row['identity'])
@@ -443,7 +445,11 @@ class Problems:
     def report_action(self, identity: str, context: dict[str, Any], result: str, now: float) -> str:
         existed = self.command_record(identity)
         self.action_started(identity, context, now)
-        row = expect_row(self.db.execute('SELECT * FROM reader_action_results WHERE id = %s', (identity,)).fetchone())
+        row = expect_row(
+            self.db.execute(
+                'SELECT identity,body,result,completed,started FROM reader_action_results WHERE id = %s', (identity,)
+            ).fetchone()
+        )
         if row['identity'] != context['identity']:
             raise CommandContextMismatch('Контекст действия не совпадает')
         if existed and existed.result == 'pending' and existed.context_json:
@@ -455,12 +461,12 @@ class Problems:
             return result
         return str(row['result'])
 
-    def abandon(
-        self, identity: str, now: float, validate_context: Callable[[Any, str, Any], bool] | None = None
-    ) -> bool:
+    def abandon(self, identity: str, validate_context: Callable[[Any, str, Any], bool] | None = None) -> bool:
         if '\x00' in identity:
             return False
-        receipt = self.db.execute('SELECT * FROM reader_action_results WHERE id = %s', (identity,)).fetchone()
+        receipt = self.db.execute(
+            'SELECT identity,body,result,completed,started FROM reader_action_results WHERE id = %s', (identity,)
+        ).fetchone()
         context = _action_context(receipt['body']) if receipt else None
         if not receipt or receipt['result'] != 'failed' or context is None or context.get('discardable') is not True:
             return False

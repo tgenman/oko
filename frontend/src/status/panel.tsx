@@ -114,13 +114,11 @@ function Card({
         </p>
         <p>{consequence}</p>
         <p className="status-next">
-          {problem.code === 'job_target_unknown'
-            ? 'Check the diagnostic journal.'
-            : problem.code === 'command_outcome_unknown'
-              ? 'This action is not retried automatically.'
-              : problem.recovery.length
-                ? 'Choose a recovery action.'
-                : 'State is saved; bindings are not changed automatically.'}
+          {problem.code === 'command_outcome_unknown'
+            ? 'This action is not retried automatically.'
+            : problem.recovery.length
+              ? 'Choose a recovery action.'
+              : 'State is saved; bindings are not changed automatically.'}
           {'retry_at' in problem && problem.retry_at
             ? ' · ' + new Date(problem.retry_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
             : ''}
@@ -401,6 +399,8 @@ export function createStatusPanel({
     },
     isOpen: () => !panel.hidden,
     summary(value: StatusSummary) {
+      // A new occurrence can reuse a resolved group's ID.
+      for (const id of dismissed) if (!value.problems.some((p) => p.id === id)) dismissed.delete(id);
       summaryState = value;
       observedAt = Date.now();
       online = true;
@@ -431,6 +431,7 @@ export function createStatusPanel({
     update(value: ProblemSnapshot, state: RuntimeStatus) {
       detailError = '';
       const current = prune(value.current);
+      for (const problem of current) dismissed.delete(problem.id);
       snapshot = {...value, current, count: current.length};
       work = workText(state);
       if (work === 'Done') work = '';

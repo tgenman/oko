@@ -130,6 +130,7 @@ def test_failed_work_is_a_problem_until_it_succeeds(library, kind):
     with transaction(library.db):
         library.store.jobs.finish(last)
     assert library.problems() == []
+    assert library.db.execute('SELECT problem_since FROM jobs WHERE id=%s', (job.id,)).fetchone()[0] is None
 
 
 def test_problem_change_belongs_to_the_transaction_of_its_cause(library):
@@ -338,3 +339,21 @@ def test_status_read_writes_nothing_and_revalidates(tmp_path, postgres_url):
         etag = {'If-None-Match': response.headers['etag']}
         assert client.get('/api/v3/status/details', headers=etag).status_code == 304
         assert saved() == before
+
+
+def test_manual_retry_invalidates_status_and_restarts_the_same_cause(library):
+    library.feed('feed')
+    library.publication('article', 'feed', 'pending_collection', BLOCKS)
+    job = library.job('fetch', 'article', 'failed', 'failure-code', 'failure')
+    (old,) = library.problems()
+    versions = library.store.read_versions
+    before = versions.version('status', 'runtime')
+    with transaction(library.db):
+        assert library.store.jobs.retry_material('article')
+    assert library.problems() == []
+    assert versions.version('status', 'runtime')['version'] > before['version']
+    library.now = 2000
+    library.fail(library.rerun(job), 'failure-code')
+    (new,) = library.problems()
+    assert new['id'] == old['id']
+    assert new['created_at'] == 2000

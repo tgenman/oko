@@ -5,7 +5,6 @@ from oko.storage.reading import saved_content
 import asyncio
 from io import BufferedWriter
 from collections.abc import Callable
-from copy import deepcopy
 from dataclasses import dataclass
 import json
 import os

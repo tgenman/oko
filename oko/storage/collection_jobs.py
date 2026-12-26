@@ -23,7 +23,7 @@ def interrupt(store: 'Store', feeds: set[str] | None = None, *, backoff: bool = 
     initial = store.subscriptions.retry_settings()['initial_seconds']
     for row in store.db.execute(f"SELECT * FROM jobs WHERE status = 'running' AND {_TARGET}").fetchall():
         owner = store.media.owner(row['item']) if row['kind'] == 'download_media' else row['item']
-        feed = store.db.execute(f'SELECT i.feed_id AS feed_id FROM publications i WHERE i.id = %s', (owner,)).fetchone()
+        feed = store.db.execute('SELECT i.feed_id AS feed_id FROM publications i WHERE i.id = %s', (owner,)).fetchone()
         if feeds is not None and (
             row['item'] not in feeds if row['kind'] == 'discover' else feed is None or feed[0] not in feeds
         ):
@@ -81,11 +81,14 @@ def fail(store: 'Store', job: 'Job', issue: AdapterIssue, *, cancelled: bool = F
         if status == 'pending'
         else None
     )
+    since = 'NULL' if cancelled else problem_since()
     job_write(
         store.db,
-        "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' AND %s = 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = %s , next = %s , retry_at = %s , retry_delay = %s , wait_scope = %s , reason_message = %s , reason_code = %s , problem_since = "
-        + problem_since()
-        + ' WHERE id = %s AND generation = %s',
+        f"""UPDATE jobs SET queued_wall=CASE WHEN kind IN ('discover','fetch','download_media')
+            AND status<>'pending' AND %s='pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END,
+            status=%s,next=%s,retry_at=%s,retry_delay=%s,wait_scope=%s,reason_message=%s,reason_code=%s,
+            problem_since={since}
+            WHERE id=%s AND generation=%s AND status='running' AND kind=%s AND item=%s""",
         (
             status,
             status,
@@ -95,8 +98,10 @@ def fail(store: 'Store', job: 'Job', issue: AdapterIssue, *, cancelled: bool = F
             issue.scope if issue.kind == AdapterErrorKind.source_wait else None,
             None if cancelled else issue.message,
             None if cancelled else issue.code,
-            issue.code,
+            *((issue.code,) if not cancelled else ()),
             job.id,
             job.generation,
+            job.kind,
+            job.item,
         ),
     )

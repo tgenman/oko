@@ -14,7 +14,6 @@ from oko.collection.youtube.access import proxy_settings
 
 if TYPE_CHECKING:
     from oko.storage.store import Store
-from oko.domain.job import Job
 
 
 def readable_timestamp(value: Any) -> bool:
@@ -97,7 +96,9 @@ class YouTubeAccess:
     def blocked(self, wall: float, retry_after: float) -> None:
         if not self.db.transaction_depth:
             raise RuntimeError('YouTube admission requires an owning transaction')
-        row = expect_row(self.db.execute('SELECT strikes, blocked_until FROM youtube_access WHERE id = 1').fetchone())
+        row = expect_row(
+            self.db.execute('SELECT strikes, blocked_until FROM youtube_access WHERE id = 1 FOR UPDATE').fetchone()
+        )
         strikes = None if row['strikes'] is None else min(6, row['strikes'] + 1)
         delay = 21600 if strikes is None else min(900 * 2 ** (strikes - 1), 21600)
         until = wall + max(delay, retry_after)
