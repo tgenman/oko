@@ -908,14 +908,21 @@ def test_viewed_summary_is_preserved_and_marked_stale_after_settings_change(tmp_
     ) as client:
         client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
         presence(client, 'reader')
-        item = wait_cards(client, 3)[0]['id']
+        cards = wait_cards(client, 3)
+        item = cards[0]['id']
         configure_codex(client)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
         client.patch('/api/v3/settings/oko/global', json={'theses': True})
         url = '/api/v3/publication/' + item
-        before = wait_for(
-            client, lambda: value if (value := client.get(url).json())['summarized_content'].get('points') else None
+        # Summaries of the other cards must not run into the call count below.
+        wait_for(
+            client,
+            lambda: all(
+                client.get('/api/v3/publication/' + card['id']).json()['summarized_content'].get('points')
+                for card in cards
+            ),
         )
+        before = client.get(url).json()
         client.post('/api/v3/cards/read', json={'ids': [item]})
         calls = len(model.inputs)
         client.patch('/api/v3/settings/oko/global', json={'prompt_theses': 'A changed instruction'})
