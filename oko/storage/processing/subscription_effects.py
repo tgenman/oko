@@ -4,7 +4,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from oko.processing.config import ProcessorConfig
 from oko.processing.execution import CodexSettings
 from oko.storage.database import Connection
 from oko.storage.feeds.subscriptions import SubscriptionRepository
@@ -37,21 +36,12 @@ class SubscriptionEffects:
         status_changed(self.db)
         self.processing.sync()
 
-    def configure_processor(self, config: ProcessorConfig) -> bool:
-        require_transaction(self.db)
-        lock_graph(self.db)
-        if self.subscriptions.processor_config() == config:
-            return False
-        self.subscriptions.settings.set_state('processor:llamacpp', config.model_dump_json())
-        self.settings_changed()
-        return True
-
     def configure_codex(self, config: CodexSettings) -> None:
         require_transaction(self.db)
         # Future execution choice does not invalidate inputs or cancel work.
         lock_graph(self.db)
         self.subscriptions.settings.set_state('processor:codex', config.model_dump_json())
-        transitions.resume_configured(self.db)
+        transitions.resume_codex(self.db)
         status_changed(self.db)
 
     def update_settings(self, scope: str, owner: str, patch: Overrides) -> SettingsChange:
@@ -72,7 +62,7 @@ class SubscriptionEffects:
                 raise ValueError('Для включённой фильтрации нужен непустой промпт')
         self.fault('settings_after_values')
         changed = bool(patch.model_fields_set - GLOBAL_SERVICE_SETTINGS and value != previous)
-        processing_fields = {'filter_enabled', 'prompt_filters', 'theses', 'prompt_theses', 'processor'}
+        processing_fields = {'filter_enabled', 'prompt_filters', 'theses', 'prompt_theses'}
         if changed and patch.model_fields_set & processing_fields:
             self.settings_changed(scope, owner)
         self.fault('settings_after_invalidation')

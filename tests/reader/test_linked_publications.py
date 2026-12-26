@@ -1,3 +1,6 @@
+from tests.support.codex import allow_codex
+from tests.support.codex import CodexService
+
 """Linked articles remain independent publications at the reader HTTP boundary."""
 
 from tests.support.publications import body_text, summary, reasons
@@ -17,7 +20,6 @@ def test_rss_article_is_fetched_separately_and_does_not_become_a_feed_card(tmp_p
     import asyncio
     import threading
     from tests.support.storage import database
-    import json
     from tests.support.reader import wait_for
 
     root = publication_root(tmp_path)
@@ -107,19 +109,14 @@ def test_rss_article_is_fetched_separately_and_does_not_become_a_feed_card(tmp_p
 def test_article_arrival_reprocesses_root_and_keeps_actual_source_references(tmp_path):
     import asyncio
     import threading
-    import json
-    from tests.support.models import model_transport
     from tests.support.reader import wait_for
 
     root = publication_root(tmp_path)
     release = threading.Event()
     calls = []
-    native = model_transport([])
 
     def model(request):
-        if request.url.path != '/v1/chat/completions':
-            return native.handler(request)
-        task = json.loads(json.loads(request.content)['messages'][1]['content'])
+        task = request
         calls.append(task)
         result = {
             'points': [
@@ -128,12 +125,7 @@ def test_article_arrival_reprocesses_root_and_keeps_actual_source_references(tmp
                 if source['text']
             ]
         }
-        return httpx.Response(
-            200,
-            json={
-                'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}]
-            },
-        )
+        return result
 
     async def response(request):
         if request.url.host == 'web.example':
@@ -152,17 +144,14 @@ def test_article_arrival_reprocesses_root_and_keeps_actual_source_references(tmp
             api_only=True,
             rss_enabled=True,
             rss_transport=httpx.MockTransport(response),
-            ai_transport=httpx.MockTransport(model),
+            codex_client=CodexService(model),
         ),
         headers=HEADERS,
     ) as client:
         try:
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True})
-            import_feed(client)
+            client.patch('/api/v3/settings/oko/global', json={'theses': True})
+            feed = import_feed(client)
+            allow_codex(client, feed['id'])
             presence(client, 'rss')
             card = wait_for(client, lambda: next(iter(read_publications_for_cards(client, '/api/v3/cards')), None))
             assert summary(card) is None and calls == []

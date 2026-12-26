@@ -8,7 +8,6 @@ from typing import Any
 
 from oko.collection.contracts import ReplyPreview
 from oko.domain.processing import Kind
-from oko.processing.config import loopback
 from oko.processing.contracts import InputSource, ProcessingError, ProcessingRequest
 from oko.storage.database import Connection, expect_row
 from oko.storage.feeds.subscriptions import SubscriptionRepository
@@ -147,17 +146,7 @@ class ProcessingInputs:
         return str(row['feed_id']) if row['feed_id'] is not None else self.media.item_feed(item)
 
     def can_start(self, item: str, feed: str) -> bool:
-        rules = self.live_settings(item, feed)
-        processor = rules['values']['processor']
-        if processor == 'codex':
-            return bool(rules['public_ai'] and self.subscriptions.codex_config())
-
-        config = self.subscriptions.processor_config()
-        return bool(
-            config
-            and processor in ('llamacpp', 'llamacpp:' + config.model)
-            and (config.local_execution and loopback(config.endpoint) or rules['public_ai'])
-        )
+        return bool(self.live_settings(item, feed)['public_ai'] and self.subscriptions.codex_config())
 
     @reading_value
     def live_settings(self, item: str, feed: str | None = None) -> dict[str, Any]:
@@ -185,7 +174,7 @@ class ProcessingInputs:
             values={
                 key: value['value']
                 for key, value in current['effective'].items()
-                if key in ('prompt_filters', 'theses', 'prompt_theses', 'processor')
+                if key in ('prompt_filters', 'theses', 'prompt_theses')
             },
         )
         return rules
@@ -249,7 +238,6 @@ class ProcessingInputs:
             operation=kind,
             sources=self.sources(item, kind),
             prompt=values['prompt_filters' if kind == 'filter' else 'prompt_theses'],
-            processor=values['processor'],
             generation=0,
         )
         return request, signature, settings['public_ai']

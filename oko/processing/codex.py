@@ -1,9 +1,8 @@
-"""Ephemeral Codex CLI connection, isolated by audited macOS/Linux OS policies."""
+"""Ephemeral Codex CLI connection, isolated by the audited Linux policy."""
 
 from oko.diagnostics import record_caught
 import asyncio
 from contextlib import closing, contextmanager
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -47,7 +46,7 @@ def invocation_auth() -> Iterator[Path]:
         with credentials(original) as view:
             yield view
     else:
-        yield original
+        raise ProcessingError(UNAVAILABLE)
 
 
 async def _probe(binary: str, directory: str, *args: str) -> tuple[int, str]:
@@ -134,7 +133,6 @@ async def diagnose() -> dict[str, Any]:
 # External CLI boundary. Tests replace the service; the real connection always
 # applies the OS profile and owns its child process and scratch directory.
 
-APPROVED_SHA256 = '1afb28c01d7d49e892bd75f11076b10f1451e34e0ee308a95e5ab7f69f9c84fe'
 FEATURES = (
     'shell_tool',
     'unified_exec',
@@ -182,16 +180,11 @@ class CodexClient(Protocol):
     async def complete(self, prompt: str, schema: dict[str, Any], directory: Path, choice: CodexChoice) -> str: ...
 
 
-BUNDLED_BINARY = Path('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex')
-
-
 def binary_path() -> Path | None:
     explicit = os.environ.get('OKO_CODEX_BINARY')
     if explicit:
         candidate = Path(explicit).expanduser()
         return candidate.resolve() if candidate.is_file() else None
-    if BUNDLED_BINARY.is_file():
-        return BUNDLED_BINARY.resolve()
     installed = shutil.which('codex')
     return Path(installed).resolve() if installed else None
 
@@ -204,53 +197,7 @@ def supported_binary() -> Path | None:
         from oko.processing.codex_linux import approved
 
         return path.resolve() if approved(path.resolve()) else None
-    if sys.platform != 'darwin' or not Path('/usr/bin/sandbox-exec').exists():
-        return None
-    binary = path.resolve()
-    try:
-        with binary.open('rb') as handle:
-            digest = hashlib.file_digest(handle, 'sha256').hexdigest()
-        return binary if digest == APPROVED_SHA256 else None
-    except OSError:
-        record_caught('codex.supported_binary')
-        return None
-
-
-def sandbox_profile(binary: Path, directory: Path, auth_root: Path) -> str:
-    # Parent/child inherit the same policy. No other program may be executed.
-    # Root directory read is required by dyld, not a recursive root grant.
-    reads = [
-        '/System',
-        '/usr/lib',
-        '/private/etc',
-        '/dev',
-        '/usr/share/icu',
-        '/private/var/db/timezone',
-        str(binary.parent),
-        str(directory.resolve()),
-    ]
-    allowed = ' '.join('(subpath ' + json.dumps(p) + ')' for p in reads)
-    literals = [
-        '/',
-        '/Library/Preferences/com.apple.networkd.plist',
-        '/Library/Preferences/com.apple.security.plist',
-        str(auth_root / 'auth.json'),
-        str(auth_root / 'installation_id'),
-    ]
-    allowed += ' ' + ' '.join('(literal ' + json.dumps(p) + ')' for p in literals)
-    writes = (
-        '(subpath '
-        + json.dumps(str(directory.resolve()))
-        + ')(literal "/dev/null")(literal '
-        + json.dumps(str(auth_root / 'installation_id'))
-        + ')'
-    )
-    return (
-        '(version 1)(allow default)'
-        '(deny file-read-data (require-not (require-any ' + allowed + ')))'
-        '(deny file-write* (require-not (require-any ' + writes + ')))'
-        '(deny process-exec (require-not (literal ' + json.dumps(str(binary)) + ')))'
-    )
+    return None
 
 
 def sandbox_command(binary: Path, work: Path, auth: Path) -> list[str]:
@@ -258,7 +205,7 @@ def sandbox_command(binary: Path, work: Path, auth: Path) -> list[str]:
         from oko.processing.codex_linux import prefix
 
         return prefix(binary, work, auth)
-    return ['/usr/bin/sandbox-exec', '-p', sandbox_profile(binary, work, auth), str(binary)]
+    raise ProcessingError(UNAVAILABLE)
 
 
 async def run_isolated(args: list[str], prompt: bytes, directory: Path) -> tuple[int, bytes]:
@@ -423,6 +370,19 @@ async def quota_before_turn(binary: Path, work: Path, auth: Path) -> list[dict[s
         await process.communicate()
 
 
+class DisconnectedCodex:
+    message = 'Codex не подключён'
+
+    async def check(self) -> dict[str, Any]:
+        return dict(available=False, reason=self.message, limits_checked=False)
+
+    async def catalog(self) -> list[dict[str, Any]]:
+        raise ProcessingError(self.message)
+
+    async def complete(self, prompt: str, schema: dict[str, Any], directory: Path, choice: CodexChoice) -> str:
+        raise ProcessingError(self.message)
+
+
 class LocalCodex:
     async def catalog(self) -> list[dict[str, Any]]:
         from oko.processing.codex_catalog import catalog
@@ -454,7 +414,7 @@ class LocalCodex:
         except OSError:
             record_caught('codex.check')
             return dict(result, reason='Внешний sandbox Codex недоступен. ' + UNAVAILABLE)
-        return dict(result, available=True, local=False, reason='', limits_checked=True, quota_windows=windows)
+        return dict(result, available=True, reason='', limits_checked=True, quota_windows=windows)
 
     async def complete(self, prompt: str, schema: dict[str, Any], directory: Path, choice: CodexChoice) -> str:
         binary = await asyncio.to_thread(supported_binary)
@@ -605,7 +565,7 @@ class Codex:
             raise ProcessingError(result['reason'])
         if result.get('limits_checked') is not True:
             raise ProcessingError('Лимиты Codex не проверены; материалы не отправлены')
-        return dict(result, local=False)
+        return result
 
     async def generate(self, request: ProcessingRequest, directory: Path) -> Theses | FilterResult:
         if (
@@ -629,7 +589,3 @@ class Codex:
         except ValueError:
             record_caught('codex.generate')
             raise ProcessingError('Результат не соответствует схеме обработки') from None
-
-
-async def check() -> dict[str, Any]:
-    return await LocalCodex().check()

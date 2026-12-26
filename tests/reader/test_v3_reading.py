@@ -73,12 +73,12 @@ def test_reading_errors_are_typed_and_queries_strict(tmp_path):
 
 
 def test_hidden_filter_theses_restoration_and_processing(tmp_path):
-    from tests.support.filters import FilterSource, setup_filters, transport
+    from tests.support.filters import FilterSource, setup_filters, filter_model
     from tests.support.reader import wait_for
 
     with TestClient(
         create_app(
-            tmp_path, token='test', api_only=True, source=FilterSource(), ai_transport=transport([], theses=True)
+            tmp_path, token='test', api_only=True, source=FilterSource(), codex_client=filter_model([], theses=True)
         ),
         headers=HEADERS,
     ) as client:
@@ -95,7 +95,7 @@ def test_hidden_filter_theses_restoration_and_processing(tmp_path):
         hidden = next(c for c in cards if c['filtered_content']['hidden'])
         assert len(read_all_cards(client, '/api/v3/cards')) == 2
         assert client.get('/api/v3/reading-composition').json()['count'] == 2
-        assert hidden['processing_metadata']['filter']['processor'] == 'llamacpp'
+        assert hidden['processing_metadata']['filter']['processor'] == 'codex'
         assert client.post('/api/v3/materials/' + hidden['id'] + '/filter/restore').status_code == 404
         assert len(read_all_cards(client, '/api/v3/cards')) == 2
         client.patch('/api/v3/settings/oko/global', json={'theses': True})
@@ -106,7 +106,7 @@ def test_hidden_filter_theses_restoration_and_processing(tmp_path):
             client,
             lambda: v if (v := client.get(publication_path).json())['summarized_content'].get('points') else None,
         )
-        assert value['processing_metadata']['summary']['processor'] == 'llamacpp'
+        assert value['processing_metadata']['summary']['processor'] == 'codex'
         assert value['content']['blocks']
         for suffix in ['regenerate', 'theses/retry', 'filter/retry']:
             response = client.post(path + '/' + suffix)
@@ -125,7 +125,7 @@ def test_public_codex_denial_has_domain_waiting_reason(tmp_path):
         create_app(tmp_path, token='test', api_only=True, source=SyntheticSource()), headers=HEADERS
     ) as client:
         item = setup_reader(client, theses=False)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'processor': 'codex'})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         wait_for(
             client,
             lambda: any(

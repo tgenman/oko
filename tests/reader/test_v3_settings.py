@@ -5,6 +5,19 @@ from tests.support.reader import HEADERS
 from tests.support.synthetic_source import SyntheticSource
 
 
+def test_reader_without_a_socket_reports_disconnected(tmp_path):
+    from oko.processing.codex import DisconnectedCodex
+
+    app = create_app(tmp_path, token='test', api_only=True, codex_client=DisconnectedCodex())
+    with TestClient(app, headers=HEADERS) as client:
+        assert client.get('/api/v3/processors/codex').json()['availability']['message'] == 'Codex не подключён'
+        result = client.post('/api/v3/processors/codex/check')
+        assert result.status_code == 200
+        assert result.json()['state'] == 'unavailable'
+        assert result.json()['message'] == 'Codex не подключён'
+        assert client.get('/api/v3/processors/codex/models').status_code == 503
+
+
 def test_settings_inheritance_reset(tmp_path):
     with TestClient(
         create_app(tmp_path, token='test', api_only=True, source=SyntheticSource()), headers=HEADERS
@@ -12,6 +25,8 @@ def test_settings_inheritance_reset(tmp_path):
         path = '/api/v3/settings/oko/global'
         before = client.get(path)
         assert before.status_code == 200, before.text
+        assert client.patch(path, json={'processor': 'codex'}).status_code == 422
+        assert 'processor' not in before.json()['effective']
         assert before.json()['effective']['theses']['origin'] == {'scope': 'default'}
         saved = client.patch(path, json={'theses': False})
         assert saved.status_code == 200, saved.text
@@ -22,7 +37,7 @@ def test_settings_inheritance_reset(tmp_path):
         assert client.get('/api/v3/settings/folder/missing').status_code == 404
 
 
-def test_processor_configuration_and_checks(tmp_path):
+def test_codex_configuration_and_checks(tmp_path):
     from tests.support.codex import CodexService
 
     with TestClient(
@@ -39,7 +54,6 @@ def test_processor_configuration_and_checks(tmp_path):
         assert checked.json()['state'] == 'available'
         config['filter']['reasoning_effort'] = 'invalid'
         assert client.put('/api/v3/processors/codex', json=config).status_code == 400
-        assert client.get('/api/v3/processors/llamacpp').json() == {'configuration': None}
 
 
 def test_failed_edit_returns_error_and_preserves_saved_configuration(tmp_path):

@@ -148,7 +148,6 @@ async function reader() {
           const problem = (p: import('./scenario-data').Problem) => {
             const codes: Record<string, string> = {
               'codex-choice': 'processor_not_configured',
-              'processor-config': 'processor_not_configured',
               'ai-permission': 'public_ai_not_allowed',
               'source-connection': 'source_unavailable',
               'material-incomplete': 'material_incomplete',
@@ -167,7 +166,7 @@ async function reader() {
             const action = p.action,
               ids = p.objects.filter((o) => o.kind === 'material').map((o) => o.id);
             if (action) {
-              if (action.kind === 'settings' && (action.page === 'codex' || action.page === 'llamacpp')) {
+              if (action.kind === 'settings' && action.page === 'codex') {
                 recovery.push({kind: 'configure_processor', processor_id: action.page});
                 affected = [{kind: 'processor', processor_id: action.page}];
               } else if (action.kind === 'settings') {
@@ -177,7 +176,7 @@ async function reader() {
                   'prompt_theses',
                   'prompt_filters',
                   'filter_enabled',
-                  'processor',
+                  'public_ai',
                 ] as const;
                 const key = keys.find((key) => 'field/' + key === action.page);
                 if (key)
@@ -271,7 +270,6 @@ async function reader() {
           !('history' in body)
         )
           return {feed_id: url.split('/')[4], history: history(body)};
-        if (url === '/api/v3/processors/llamacpp' && method === 'GET' && body === null) return {configuration: null};
         if (!body || typeof body !== 'object') return body;
         if (url.startsWith('/api/v3/settings/') && 'effective' in body && 'overrides' in body && !('scope' in body)) {
           const [, , , , scope, owner] = url.split('/');
@@ -311,10 +309,6 @@ async function reader() {
               : {}),
           };
         }
-        if (url === '/api/v3/processors/llamacpp' && method === 'GET' && !('configuration' in body))
-          return {configuration: body};
-        if (url === '/api/v3/processors/llamacpp/check' && 'local' in body && 'model' in body && 'models' in body)
-          return {locality: body.local ? 'local' : 'remote', model: body.model, models: body.models};
         if (url === '/api/v3/processors/codex' && method === 'GET' && 'config' in body)
           return {
             configuration: body.config,
@@ -322,7 +316,6 @@ async function reader() {
               state: 'unavailable',
               auth: 'unchecked',
               version: null,
-              local: null,
               limits_checked: false,
               quota_windows: [],
               reason: 'unavailable',
@@ -597,7 +590,6 @@ async function reader() {
             prompt_theses: 'Тезисы',
             prompt_filters: '',
             filter_enabled: false,
-            processor: 'codex',
           };
           t.replies.set('/api/v3/settings/oko/global', {
             body: {
@@ -648,9 +640,7 @@ function card(value: FixtureMaterial): CardListItem {
   return structuredClone(metadata.card);
 }
 type Provenance =
-  | {kind: 'unknown'; reason: 'not_recorded'}
-  | {kind: 'codex'; model: string; reasoning_effort: string; fast: boolean}
-  | {kind: 'local'; processor_id: 'llamacpp'; model: {state: 'known'; name: string} | {state: 'unknown'}};
+  {kind: 'unknown'; reason: 'not_recorded'} | {kind: 'codex'; model: string; reasoning_effort: string; fast: boolean};
 type PublicationReference = {material_id: string; source_url: string};
 type FixtureInput = Partial<FixtureMaterial> & {
   folder_id?: string;
@@ -726,9 +716,7 @@ function material(id: string, extra: FixtureInput = {}): FixtureMaterial {
             parameters: {reasoning_effort: origin.reasoning_effort, fast: origin.fast},
           },
         }
-      : origin?.kind === 'local'
-        ? {summary: {processor: origin.processor_id, model: origin.model.state === 'known' ? origin.model.name : null}}
-        : {};
+      : {};
   const summaryJobs: FixtureMaterial['jobs'] =
     theses && theses.state !== 'disabled'
       ? [

@@ -1,3 +1,6 @@
+from tests.support.codex import allow_codex, configure_codex
+from tests.support.codex import CodexService
+
 """Telegram reply context through the reader HTTP interface."""
 
 from tests.support.telegram import configure_fast_web
@@ -77,19 +80,14 @@ def test_reply_is_separate_from_own_text_and_survives_restart(tmp_path, href):
 
 
 def test_both_ai_operations_receive_reply_and_reply_changes_invalidate_results(tmp_path):
-    import json
-    from tests.support.models import model_transport
     from tests.support.presence import presence
     from tests.support.reader import wait_for
 
     calls = []
-    native = model_transport([])
     phase = ['CONTEXT_ONE']
 
     def model(request):
-        if request.url.path != '/v1/chat/completions':
-            return native.handler(request)
-        task = json.loads(json.loads(request.content)['messages'][1]['content'])
+        task = request
         calls.append(task)
         source = task['sources'][0]
         if task['operation'] == 'filter':
@@ -100,12 +98,7 @@ def test_both_ai_operations_receive_reply_and_reply_changes_invalidate_results(t
             )
         else:
             result = dict(points=[dict(text='Summary ' + phase[0], sources=[dict(id=source['id'], url=source['url'])])])
-        return httpx.Response(
-            200,
-            json={
-                'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}]
-            },
-        )
+        return result
 
     async def response(request):
         reply = (
@@ -121,21 +114,19 @@ def test_both_ai_operations_receive_reply_and_reply_changes_invalidate_results(t
             token='test',
             api_only=True,
             rss_transport=httpx.MockTransport(response),
-            ai_transport=httpx.MockTransport(model),
+            codex_client=CodexService(model),
         ),
         headers={'Authorization': 'Bearer test'},
     ) as client:
         configure_fast_web(client)
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json=dict(endpoint='http://localhost:9931', model='local:latest', local_execution=True),
-        )
+        configure_codex(client)
         client.patch(
             '/api/v3/settings/oko/global',
-            json=dict(processor='llamacpp', theses=True, prompt_filters='Evaluate everything'),
+            json=dict(theses=True, prompt_filters='Evaluate everything'),
         )
         presence(client, 'reader')
-        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
+        connected = client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
+        allow_codex(client, connected.json()['feed_id'])
         card = settled(client)[0]
         url = '/api/v3/materials/' + card['id']
         first = wait_for(

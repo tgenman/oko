@@ -363,7 +363,7 @@ test('accepted summary remains visible while its new job runs', async () => {
       material('A', {
         theses: {state: 'disabled', result: null, error: null},
         summarized_content: {points: [{text: 'Accepted summary', source_publication_ids: ['A']}]},
-        processing_metadata: {summary: {processor: 'local', model: 'example', completed_at: 10}},
+        processing_metadata: {summary: {processor: 'codex', model: 'example', completed_at: 10}},
         jobs: [
           {
             operation: 'theses',

@@ -218,7 +218,7 @@ export function createMenus({
   mountSurface(host, <FeedLayout owner={owner} />);
   mountSurface(document.getElementById('add-dialog')!, <Add owner={owner} />);
   for (const page of document.querySelectorAll('#settings-dialog > [data-settings-page]'))
-    if (['models', 'llamacpp', 'codex'].includes((page as HTMLElement).dataset.settingsPage || '')) page.remove();
+    if (['models', 'codex'].includes((page as HTMLElement).dataset.settingsPage || '')) page.remove();
   const modelsHost = document.createElement('div');
   document.getElementById('settings-dialog')!.append(modelsHost);
   mountSurface(modelsHost, <Models owner={owner} />);
@@ -284,7 +284,8 @@ export function createMenus({
       } else if (target.kind === 'change_setting') {
         const settings = target.target;
         if (settings.scope !== 'oko') path = settings.scope + '/' + settings.owner;
-        if (target.kind === 'change_setting' && target.keys.length === 1) page = 'field/' + target.keys[0];
+        if (target.kind === 'change_setting' && target.keys.length === 1)
+          page = target.keys[0] === 'public_ai' ? 'feed-connection' : 'field/' + target.keys[0];
       } else if (target.kind === 'configure_processor' || target.kind === 'processor') page = target.processor_id;
       else return;
       const intent = await owner.open(path ? 'feeds' : 'settings', trigger, path);

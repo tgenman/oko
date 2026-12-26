@@ -17,12 +17,10 @@ from oko.diagnostics import diagnostic_source, record_caught
 from oko.domain.job import TELEGRAM_ONLY
 from oko.execution import ActionError, Execution, _ExternalCheck
 from oko.observability import Snapshot
-from oko.processing.codex import CodexClient
+from oko.processing.codex import CodexClient, DisconnectedCodex
 from oko.processing.codex import status as codex_status
-from oko.processing.config import ProcessorConfig
 from oko.processing.contracts import ProcessingError
 from oko.processing.execution import CodexSettings
-from oko.processing.llamacpp import LlamaCpp
 from oko.storage.database import INTEGRITY_ERRORS
 from oko.storage.feeds.subscriptions import SubscriptionRepository
 from oko.storage.library.reader_versions import ReaderVersions
@@ -51,7 +49,6 @@ class ReaderApplication:
         interval_changed: Callable[[float], None],
         source_description: Callable[[str], str | None],
         rss_transport: httpx.AsyncBaseTransport | None,
-        ai_transport: httpx.AsyncBaseTransport | None,
         telegram_http: TelegramHTTP,
         codex: CodexClient,
         stop: Callable[[], Awaitable[None]],
@@ -63,11 +60,13 @@ class ReaderApplication:
         self._sources = sources
         self._sync_sources, self._interval_changed = sync_sources, interval_changed
         self._source_description = source_description
-        self._rss_transport, self._ai_transport = rss_transport, ai_transport
+        self._rss_transport = rss_transport
         self._telegram_http, self._codex_client = telegram_http, codex
         self.stop, self.set_power = stop, set_power
         self._feed_checks: dict[str, str] = {}
         self._codex_status = codex_status()
+        if isinstance(codex, DisconnectedCodex):
+            self._codex_status['reason'] = codex.message
         self._collection_instance = secrets.token_hex(16)
         self._collection_revision = 0
 
@@ -508,35 +507,6 @@ class ReaderApplication:
             except ValueError as error:
                 record_caught('runtime.update_settings')
                 raise ActionError('invalid', str(error)) from None
-
-    async def configure_processor(self, config: ProcessorConfig) -> None:
-        async with self._actions:
-            current = self.execution.require_store()
-            with transaction(current.db):
-                changed = current.effects.configure_processor(config)
-            if changed:
-                await self.jobs.cancel_stale_ai()
-
-    async def check_processor(self) -> dict[str, Any]:
-        async with self._actions:
-            self.execution.require_work()
-            check = _ExternalCheck(self.execution)
-            if not self.execution._live():
-                raise ActionError('conflict', 'Откройте читатель для подключения', code='processor_unavailable')
-            with self.execution.read_access():
-                config = self.subscriptions.processor_config()
-            if not config:
-                raise ActionError('conflict', 'llama.cpp не настроен', code='processor_unavailable')
-            pending = check.start(LlamaCpp(config, self._ai_transport).check())
-        try:
-            result = await pending
-        except ProcessingError as error:
-            record_caught('runtime.check_processor')
-            raise ActionError('conflict', error.label, code='processor_unavailable') from None
-        except asyncio.CancelledError:
-            raise ActionError('conflict', 'Проверка прервана', expected=True, code='processor_unavailable') from None
-        async with check.accept():
-            return result
 
     def codex_status(self) -> dict[str, Any]:
         config = self.subscriptions.codex_config()

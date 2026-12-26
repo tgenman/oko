@@ -1,15 +1,17 @@
+from oko.processing.contracts import ProcessingError
+from tests.support.codex import CodexService
+
 """Real SQL failure boundaries for the three independent cron workers."""
 
 import asyncio
 import json
 
-import httpx
 import pytest
 
 from oko.domain.job import Job
 from oko.storage.transaction import TransactionAborted, transaction
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
-from tests.support.filters import transport
+from tests.support.filters import filter_model
 from tests.support.job_claim import claim_job, retry_job
 from tests.support.source import StructuredSource
 from tests.support.storage import Store, database
@@ -65,18 +67,17 @@ def test_conditional_finish_zero_rows_rolls_back_domain_result(tmp_path):
 def test_new_input_rejects_old_success_and_old_error_without_harming_replacement(tmp_path, error):
     async def scenario():
         entered, release = asyncio.Event(), asyncio.Event()
-        native = transport([], theses=True)
+        native = filter_model([], theses=True)
 
         async def model(request):
-            if request.url.path == '/v1/chat/completions':
-                entered.set()
-                await release.wait()
-                if error:
-                    return httpx.Response(503, text='old failure')
+            entered.set()
+            await release.wait()
+            if error:
+                raise ProcessingError('old failure')
             return native.handler(request)
 
         store, item, execution, tasks = worker_library(tmp_path)
-        worker = workers(execution, tasks, httpx.MockTransport(model))[0]
+        worker = workers(execution, tasks, CodexService(model))[0]
         await worker.tick()
         await asyncio.wait_for(entered.wait(), 2)
         old = dict(store.db.execute("SELECT * FROM jobs WHERE kind='filter'").fetchone())
@@ -180,13 +181,13 @@ def test_competing_workers_commit_one_shared_processing_context(tmp_path):
                     store, 'update_settings', 'feed', second, Overrides(filter_enabled=False, theses=True)
                 )
                 store.processing.reconcile_accepted_item(item)
-            filter_worker, summary_worker = workers(execution, tasks, transport(calls, theses=True))
+            filter_worker, summary_worker = workers(execution, tasks, filter_model(calls, theses=True))
             await asyncio.gather(filter_worker.tick(), summary_worker.tick())
             if tasks._ai:
                 await tasks._ai
             assert '_pass' not in saved(store, item)['processing_metadata']
             chosen = 'fixture'
-            assert len([call for call in calls if call.url.path == '/v1/chat/completions']) == 1
+            assert len(calls) == 1
             completed = store.db.execute(
                 "SELECT kind,input_snapshot->>'feed_id' AS feed FROM jobs WHERE item=%s AND kind IN ('filter','theses') AND status='done'",
                 (item,),
@@ -203,12 +204,11 @@ def test_late_result_from_deleted_selected_feed_is_saved(tmp_path):
 
     async def scenario():
         entered, release = asyncio.Event(), asyncio.Event()
-        native = transport([], theses=True)
+        native = filter_model([], theses=True)
 
         async def model(request):
-            if request.url.path == '/v1/chat/completions':
-                entered.set()
-                await release.wait()
+            entered.set()
+            await release.wait()
             return native.handler(request)
 
         store, item, execution, tasks = worker_library(tmp_path)
@@ -219,11 +219,12 @@ def test_late_result_from_deleted_selected_feed_is_saved(tmp_path):
                 AddFeed(url='https://fixture.test/other', title='Other', folder='Other', verification='synthetic'),
             )['id']
             with transaction(store.db):
+                store.db.execute('UPDATE feeds SET public_ai=1 WHERE id=%s', (second,))
                 store.db.execute('UPDATE publications SET feed_id=%s WHERE id=%s', (second, item))
                 subscription_action(store, 'update_settings', 'feed', 'fixture', Overrides(filter_enabled=False))
                 subscription_action(store, 'update_settings', 'feed', second, Overrides(filter_enabled=True))
                 store.processing.reconcile_accepted_item(item)
-            worker = workers(execution, tasks, httpx.MockTransport(model))[0]
+            worker = workers(execution, tasks, CodexService(model))[0]
             await worker.tick()
             await asyncio.wait_for(entered.wait(), 2)
             assert (
@@ -247,13 +248,11 @@ def test_late_result_from_deleted_selected_feed_is_saved(tmp_path):
     asyncio.run(scenario())
 
 
-def test_processing_waits_when_publication_feed_disallows_processor(tmp_path):
-    from oko.subscriptions.subscriptions import Overrides
-
+def test_processing_waits_when_publication_feed_forbids_codex(tmp_path):
     store, item, execution, tasks = worker_library(tmp_path)
     try:
         with transaction(store.db):
-            subscription_action(store, 'update_settings', 'feed', 'fixture', Overrides(processor='codex'))
+            store.db.execute("UPDATE feeds SET public_ai=0 WHERE id='fixture'")
             storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
             store.processing.reconcile_accepted_item(item)
         worker = workers(execution, tasks)[0]
@@ -264,7 +263,7 @@ def test_processing_waits_when_publication_feed_disallows_processor(tmp_path):
         assert job['reason_code'] == 'ai-permission'
         assert saved(store, item)['filtered_content'] == {}
         with transaction(store.db):
-            subscription_action(store, 'update_settings', 'feed', 'fixture', Overrides(processor='llamacpp'))
+            store.db.execute("UPDATE feeds SET public_ai=1 WHERE id='fixture'")
             storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
             store.processing.reconcile_accepted_item(item)
         asyncio.run(pass_worker(worker, tasks))
@@ -277,10 +276,10 @@ def test_overlapping_cron_ticks_claim_one_attempt(tmp_path):
     async def scenario():
         calls = []
         store, item, execution, tasks = worker_library(tmp_path)
-        worker = workers(execution, tasks, transport(calls, theses=True))[0]
+        worker = workers(execution, tasks, filter_model(calls, theses=True))[0]
         await asyncio.gather(worker.tick(), worker.tick())
         await tasks._ai
-        assert len([call for call in calls if call.url.path == '/v1/chat/completions']) == 1
+        assert len(calls) == 1
         assert store.db.execute("SELECT attempt,status FROM jobs WHERE kind='filter'").fetchone()[:] == (1, 'done')
         store.db.close()
 
@@ -308,7 +307,7 @@ def test_collection_failure_does_not_stop_filter_and_summary_crons(tmp_path):
     store.db.close()
     with TestClient(
         create_app(
-            tmp_path, source=FailedSource(), token='test', api_only=True, ai_transport=transport([], theses=True)
+            tmp_path, source=FailedSource(), token='test', api_only=True, codex_client=filter_model([], theses=True)
         ),
         headers=HEADERS,
     ) as client:

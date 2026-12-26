@@ -23,7 +23,6 @@ def affected(value: facts.ProblemObject) -> wire.AffectedResource:
 def producer_code(raw: str, kind: str) -> str:
     known = {
         'codex-choice': 'processor_not_configured',
-        'processor-config': 'processor_not_configured',
         'ai-permission': 'public_ai_not_allowed',
         'material-read-failed': 'material_read_failed',
         'material-save-failed': 'material_save_failed',
@@ -52,7 +51,7 @@ def problem(
     feeds = [r.root.feed_id.root for r in resources if isinstance(r.root, wire.FeedResource)]
     feeds += [(material_feeds or {})[m.root] for m in materials if m.root in (material_feeds or {})]
     if code == 'processor_not_configured':
-        processor = wire.ProcessorId('codex' if value.code == 'codex-choice' else 'llamacpp')
+        processor = wire.ProcessorId('codex')
         resources = [wire.AffectedResource(wire.ProcessorResource(kind='processor', processor_id=processor))]
         recovery.append(
             wire.RecoveryIntent(wire.RecoveryConfigureProcessor(kind='configure_processor', processor_id=processor))
@@ -64,7 +63,7 @@ def problem(
                     wire.RecoveryChangeSetting(
                         kind='change_setting',
                         target=wire.SettingsTarget(wire.FeedSettingsTarget(scope='feed', owner=wire.OpaqueId(feed))),
-                        keys=[wire.SettingKey('processor')],
+                        keys=[wire.SettingKey('public_ai')],
                     )
                 )
             )
@@ -319,7 +318,7 @@ def subscription(value: facts.SubscriptionFeed, binding: dict[str, object] | Non
 
 def codex(value: facts.CodexState) -> wire.CodexProcessorState:
     data = value.model_dump(exclude_unset=True)
-    availability = {key: data.get(key) for key in ('local', 'version')}
+    availability = {'version': data.get('version')}
     availability.update(
         auth=data.get('auth', 'unchecked'),
         limits_checked=value.limits_checked,

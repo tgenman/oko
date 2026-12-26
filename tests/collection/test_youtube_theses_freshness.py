@@ -1,14 +1,15 @@
+from tests.support.codex import configure_codex
+from tests.support.codex import CodexService
 from tests.support.publications import summary, subtitle_text, loading, filter_state
 from tests.support.cards import read_all_cards
 from tests.support.presence import presence
-import json
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
 from tests.support.reader import HEADERS, wait_for
-from tests.support.models import model_transport
+from tests.support.models import summary_model
 from tests.support.youtube import PNG, VIDEO, feed_xml, subscribe
 
 
@@ -55,21 +56,13 @@ def test_metadata_updates_reuse_caption_theses_across_restart(tmp_path, prompt_f
         assert request.url.host == 'i.ytimg.com'
         return httpx.Response(200, content=metadata['preview'], headers={'content-type': 'image/png'})
 
-    native = model_transport(calls)
+    native = summary_model(calls)
 
     def model_reply(request):
-        if request.url.path == '/v1/chat/completions':
-            task = json.loads(json.loads(request.content)['messages'][1]['content'])
-            if task['operation'] == 'filter':
-                result = {'hidden': False, 'reason': 'Advertisement', 'removed': ['Модель принимает только текст.']}
-                return httpx.Response(
-                    200,
-                    json={
-                        'choices': [
-                            {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}
-                        ]
-                    },
-                )
+        task = request
+        if task['operation'] == 'filter':
+            result = {'hidden': False, 'reason': 'Advertisement', 'removed': ['Модель принимает только текст.']}
+            return result
         return native.handler(request)
 
     options = dict(
@@ -77,24 +70,21 @@ def test_metadata_updates_reuse_caption_theses_across_restart(tmp_path, prompt_f
         rss_enabled=True,
         rss_transport=httpx.MockTransport(reply),
         youtube_captions=captions,
-        ai_transport=httpx.MockTransport(model_reply),
+        codex_client=CodexService(model_reply),
     )
 
     def summary_calls():
-        return sum(r.url.path == '/v1/chat/completions' for r in calls)
+        return len(calls)
 
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'prompt_filters': prompt_filters})
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-        )
+        client.patch('/api/v3/settings/oko/global', json={'prompt_filters': prompt_filters})
+        configure_codex(client)
         subscribe(client)
         presence(client, 'reader')
         original = wait(client, lambda m: summary(m) and not loading(m))
         assert summary_calls() == 1 and captions.calls == [VIDEO]
-        request = next(r for r in calls if r.url.path == '/v1/chat/completions')
-        task = json.loads(json.loads(request.content)['messages'][1]['content'])
+        request = calls[0]
+        task = request
         expected = ' Источники сохраняются точно.' if prompt_filters else subtitle_text(client, original)
         assert task['sources'][0]['text'] == expected
 
@@ -133,15 +123,11 @@ def test_changed_caption_text_requires_new_theses(tmp_path):
             rss_enabled=True,
             rss_transport=transport(),
             youtube_captions=captions,
-            ai_transport=model_transport(calls),
+            codex_client=summary_model(calls),
         ),
         headers=HEADERS,
     ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp'})
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-        )
+        configure_codex(client)
         subscribe(client)
         presence(client, 'reader')
         original = wait(client, lambda m: summary(m) and not loading(m))
@@ -153,11 +139,7 @@ def test_changed_caption_text_requires_new_theses(tmp_path):
             client,
             lambda m: summary(m) and not loading(m) and m['processing_metadata']['summary']['input_hash'] != old_hash,
         )
-        requests = [
-            json.loads(json.loads(r.content)['messages'][1]['content'])
-            for r in calls
-            if r.url.path == '/v1/chat/completions'
-        ]
+        requests = [r for r in calls]
         assert [r['sources'][0]['text'] for r in requests] == ['First saved transcript', captions.text]
         assert requests[0]['sources'][0]['version'] != requests[1]['sources'][0]['version']
         assert subtitle_text(client, updated) == captions.text

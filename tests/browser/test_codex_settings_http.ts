@@ -53,44 +53,28 @@ test(
   },
 );
 
-test(
-  'model screens save connection and independent Codex choices through production HTTP',
-  {timeout: 30000},
-  async (t) => {
-    const {page, api, openReader} = await productionReader(t);
-    await page.setViewportSize({width: 1280, height: 900});
-    await openReader();
-    await expect(page.locator('#collect')).toBeEnabled();
-    await page.locator('#settings-open').click();
-    await page.locator('[data-settings-target="models"]').click();
-    await page.getByRole('button', {name: 'llama.cpp', exact: true}).click();
-    await page.locator('#llamacpp-endpoint').fill('http://127.0.0.1:18080');
-    await page.locator('#llamacpp-model').fill('synthetic-local');
-    await page.locator('#llamacpp-local').check();
-    await page.locator('#llamacpp-save').click();
-    await expect(page.locator('#llamacpp-status')).toContainText('saved');
-    expect((await api('processors/llamacpp')).configuration).toMatchObject({
-      endpoint: 'http://127.0.0.1:18080',
-      model: 'synthetic-local',
-      local_execution: true,
-    });
-    await page.locator('#settings-dialog .settings-back').click();
-    await page.getByRole('button', {name: 'Codex', exact: true}).click();
-    await expect(page.locator('#codex-choices fieldset')).toHaveCount(2);
-    await expect(page.locator('#codex-theses-effort')).toHaveValue('low');
-    await expect(page.locator('#codex-theses-fast')).not.toBeChecked();
-    await page.locator('#codex-save').click();
-    await expect(page.locator('#codex-choice-status')).toContainText('saved');
-    const config = (await api('processors/codex')).configuration;
-    expect(config!.theses).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
-    expect(Object.keys(config!).sort()).toEqual(['filter', 'theses']);
-    expect(config!.filter).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
-    const width = await page
-      .locator('#settings-dialog')
-      .evaluate((dialog) => ({scroll: dialog.scrollWidth, client: dialog.clientWidth}));
-    expect(width.scroll).toBeLessThanOrEqual(width.client + 1);
-    const screenshot = artifactPath('react-models-desktop.png');
-    await page.screenshot({path: screenshot, fullPage: true});
-    console.log('Models screenshot: ' + screenshot);
-  },
-);
+test('model settings save independent Codex choices through production HTTP', {timeout: 30000}, async (t) => {
+  const {page, api, openReader} = await productionReader(t);
+  await page.setViewportSize({width: 1280, height: 900});
+  await openReader();
+  await expect(page.locator('#collect')).toBeEnabled();
+  await page.locator('#settings-open').click();
+  await page.locator('[data-settings-target="models"]').click();
+  await page.getByRole('button', {name: 'Codex', exact: true}).click();
+  await expect(page.locator('#codex-choices fieldset')).toHaveCount(2);
+  await expect(page.locator('#codex-theses-effort')).toHaveValue('low');
+  await expect(page.locator('#codex-theses-fast')).not.toBeChecked();
+  await page.locator('#codex-save').click();
+  await expect(page.locator('#codex-choice-status')).toContainText('saved');
+  const config = (await api('processors/codex')).configuration;
+  expect(config!.theses).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
+  expect(Object.keys(config!).sort()).toEqual(['filter', 'theses']);
+  expect(config!.filter).toEqual({model: 'synthetic', reasoning_effort: 'low', fast: false});
+  const width = await page
+    .locator('#settings-dialog')
+    .evaluate((dialog) => ({scroll: dialog.scrollWidth, client: dialog.clientWidth}));
+  expect(width.scroll).toBeLessThanOrEqual(width.client + 1);
+  const screenshot = artifactPath('react-models-desktop.png');
+  await page.screenshot({path: screenshot, fullPage: true});
+  console.log('Models screenshot: ' + screenshot);
+});

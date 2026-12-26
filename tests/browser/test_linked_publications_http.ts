@@ -1,3 +1,4 @@
+import {syntheticChoices} from './settings-actions.ts';
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
 import {productionReader} from './http-reader';
@@ -9,13 +10,8 @@ for (const kind of ['rss', 'telegram'] as const)
     const r = await productionReader(t, {publicationPipeline: true});
     await r.setArticleState('held');
     await r.setMediaState('held');
-    await r.api('processors/llamacpp', 'PUT', {
-      endpoint: 'http://localhost:9931',
-      model: 'local:latest',
-      local_execution: true,
-    });
+    await r.api('processors/codex', 'PUT', syntheticChoices);
     await r.api('settings/oko/global', 'PATCH', {
-      processor: 'llamacpp',
       theses: true,
       prompt_filters: '',
       telegram_http_rps: 10,
@@ -30,6 +26,8 @@ for (const kind of ['rss', 'telegram'] as const)
         folder: 'Inbox',
         initial_history: {mode: 'count', count: '1'},
       });
+    for (const feed of (await r.api('subscriptions')).feeds)
+      await r.api('feeds/' + feed.id, 'PATCH', {public_ai: true});
     await expect(r.page.locator('[data-card]')).toHaveCount(1);
     await r.page.locator('[data-card]').click();
     const own = kind === 'rss' ? 'Own announcement.' : 'Own Telegram post.';

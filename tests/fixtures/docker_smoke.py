@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Opt-in Docker Desktop/Mac integration using temporary data and synthetic AI.
+"""Opt-in Docker integration using temporary data and synthetic AI.
 
 Run with .venv/bin/python tests/fixtures/docker_smoke.py --image IMAGE.
-No host DNS, launchd, credentials or personal sources are touched.
+No personal credentials or feeds are used.
 """
 
 import argparse
@@ -15,17 +15,12 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import httpx
-import uvicorn
-from oko.processing.codex_bridge.protocol import BridgeConfig
-from oko.processing.codex_bridge.service import create_app
-from tests.support.codex import CodexService
 
 
 def docker(*args):
@@ -39,7 +34,7 @@ def docker(*args):
     return result.stdout.strip()
 
 
-def smoke(image, evidence, reader_port=8765, bridge_port=8767):
+def smoke(image, evidence, reader_port=8765):
     os.umask(0o077)
     evidence.mkdir(parents=True, exist_ok=True)
     report = {'image': docker('image', 'inspect', '--format', '{{.Id}}', image), 'checks': []}
@@ -48,8 +43,7 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
     name = 'oko-synthetic-' + uuid.uuid4().hex[:12]
     database_name = name + '-db'
     network = name + '-net'
-    server = None
-    thread = None
+    helper = name + '-codex'
     try:
         data = work / 'data'
         data.mkdir(mode=0o700)
@@ -97,27 +91,55 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             '--database-url-file',
             '/run/secrets/database-url',
         )
-        sock = socket.socket()
-        sock.bind(('127.0.0.1', bridge_port))
-        bridge_port = sock.getsockname()[1]
-        app = create_app(
-            BridgeConfig(
-                token_file=secret, scratch_root=work / 'scratch', release='synthetic-docker', port=bridge_port
-            ),
-            adapter_factory=CodexService,
+        bridge = work / 'bridge'
+        bridge.mkdir(mode=0o700)
+        # Share the Linux socket with the reader without exposing a helper port.
+        docker(
+            'run',
+            '--detach',
+            '--name',
+            helper,
+            '--network',
+            'none',
+            '--user',
+            f'{os.getuid()}:{os.getgid()}',
+            '--volume',
+            str(bridge) + ':/bridge',
+            '--volume',
+            str(secret) + ':/run/secrets/codex:ro',
+            '--volume',
+            str(ROOT / 'tests') + ':/app/tests:ro',
+            '--entrypoint',
+            'python',
+            image,
+            '-c',
+            """from pathlib import Path
+from oko.processing.codex_bridge.__main__ import serve
+from oko.processing.codex_bridge.protocol import BridgeConfig
+from tests.support.codex import CodexService
+serve(BridgeConfig(token_file=Path('/run/secrets/codex'), scratch_root=Path('/tmp/scratch'),
+                   release='synthetic-docker',socket_path=Path('/bridge/codex.sock')),
+      adapter_factory=CodexService)""",
         )
-        server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level='error'))
-        thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
-        thread.start()
-        for _ in range(200):
-            if server.started:
+        for _ in range(100):
+            if (
+                docker(
+                    'exec',
+                    helper,
+                    'python',
+                    '-c',
+                    "from pathlib import Path; print(Path('/bridge/codex.sock').is_socket())",
+                )
+                == 'True'
+            ):
                 break
-            time.sleep(0.01)
-        assert server.started, 'synthetic Mac bridge failed to start'
+            time.sleep(0.1)
+        else:
+            raise AssertionError('Synthetic Codex socket unavailable')
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', reader_port))
             reader_port = listener.getsockname()[1]
-        report['host_ports'] = {'reader': reader_port, 'bridge_loopback': bridge_port}
+        report['host_ports'] = {'reader': reader_port}
         arguments = [
             '--persistent',
             '--host',
@@ -126,8 +148,8 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             '8765',
             '--public-url',
             'http://localhost:8765',
-            '--codex-url',
-            f'http://host.docker.internal:{bridge_port}',
+            '--codex-socket',
+            '/bridge/codex.sock',
             '--codex-token-file',
             '/run/secrets/codex',
             '--database-url-file',
@@ -143,8 +165,6 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
                 '--detach',
                 '--name',
                 name,
-                '--platform',
-                'linux/arm64',
                 '--network',
                 network,
                 '--user',
@@ -160,6 +180,8 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
                 f'127.0.0.1:{reader_port}:8765',
                 '--volume',
                 str(data) + ':/data',
+                '--volume',
+                str(bridge) + ':/bridge:ro',
                 '--volume',
                 str(secret) + ':/run/secrets/codex:ro',
                 '--volume',
@@ -215,9 +237,7 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             checked = client.post('/api/v3/processors/codex/check')
             assert checked.status_code == 200, checked.text
             assert checked.json()['state'] == 'available', checked.text
-            report['checks'].append(
-                'reader HTTP catalog/configure/check reach loopback Mac synthetic Codex over host.docker.internal'
-            )
+            report['checks'].append('reader catalog/configure/check use the synthetic Codex Unix socket')
             prompt = 'Synthetic request\n' + json.dumps(
                 {'sources': [{'id': 'synthetic-source', 'url': 'https://example.invalid/synthetic'}]}
             )
@@ -227,7 +247,7 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
                     'from oko.processing.codex_bridge.client import RemoteCodex',
                     'from oko.processing.execution import CodexChoice',
                     'async def run():',
-                    f' c=RemoteCodex("http://host.docker.internal:{bridge_port}",Path("/run/secrets/codex").read_text())',
+                    ' c=RemoteCodex("http://localhost",Path("/run/secrets/codex").read_text(),socket_path=Path("/bridge/codex.sock"))',
                     f' result=await c.complete({prompt!r},{{"type":"object"}},Path("/tmp/unused"),CodexChoice(model="synthetic",reasoning_effort="low"))',
                     ' assert json.loads(result)["points"][0]["sources"][0]["id"] == "synthetic-source"',
                     ' print("synthetic complete returned validated source")',
@@ -236,7 +256,7 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             )
             result = docker('exec', name, 'python', '-c', code)
             assert 'validated source' in result
-            report['checks'].append('Linux RemoteCodex.complete receives synthetic result from supervised Mac job')
+            report['checks'].append('Linux RemoteCodex.complete receives synthetic result from supervised Linux job')
             assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
             cookie = dict(client.cookies)
             token = runtime['token']
@@ -253,7 +273,7 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             settings = client.get('/api/v3/processors/codex')
             assert settings.status_code == 200 and settings.json()['configuration'] == configuration, settings.text
             report['checks'].append(
-                'stop/recreate preserves disabled state, saved processor choices and browser cookie; process bearer rotates'
+                'stop/recreate preserves disabled state, saved Codex settings and browser cookie; process bearer rotates'
             )
         report['result'] = 'PASS'
     except Exception as error:
@@ -266,7 +286,7 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
         raise
     finally:
         subprocess.run(
-            ['docker', '--context', 'desktop-linux', 'rm', '--force', name, database_name],
+            ['docker', '--context', 'desktop-linux', 'rm', '--force', name, database_name, helper],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -275,10 +295,6 @@ def smoke(image, evidence, reader_port=8765, bridge_port=8767):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        if server:
-            server.should_exit = True
-        if thread:
-            thread.join(10)
         (evidence / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
         shutil.rmtree(work)
     print(json.dumps(report, indent=2))
@@ -289,6 +305,5 @@ if __name__ == '__main__':
     parser.add_argument('--image', default='oko-runtime-verification')
     parser.add_argument('--evidence', type=Path, required=True)
     parser.add_argument('--reader-port', type=int, default=8765)
-    parser.add_argument('--bridge-port', type=int, default=8767)
     args = parser.parse_args()
-    smoke(args.image, args.evidence, args.reader_port, args.bridge_port)
+    smoke(args.image, args.evidence, args.reader_port)

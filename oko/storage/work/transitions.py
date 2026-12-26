@@ -5,12 +5,12 @@ from oko.storage.database import Cursor, Database
 from oko.storage.work.job_writes import execute, problem_since
 
 
-def resume_configured(db: Database) -> Cursor:
+def resume_codex(db: Database) -> Cursor:
     return execute(
         db,
-        """UPDATE jobs SET status='pending',next=0,reason_message=NULL,reason_code=NULL, problem_since=NULL,
-            payload=(payload-'preclaim_blocked')
-            WHERE status='pending' AND reason_code='processor-config' AND payload::jsonb->>'preclaim_blocked'='true'""",
+        """UPDATE jobs SET next=0,reason_code=NULL,reason_message=NULL,problem_since=NULL
+            WHERE kind IN ('filter','theses') AND status='pending' AND reason_code='codex-choice'
+            AND wait_scope IS NULL""",
     )
 
 
@@ -110,10 +110,10 @@ def batch(
         execute(
             db,
             """UPDATE jobs SET status='pending',
-            problem_since=CASE WHEN reason_code IN ('ai-permission','processor-config') OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE problem_since END,
-            reason_code=CASE WHEN reason_code IN ('ai-permission','processor-config') OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_code END,
-            reason_message=CASE WHEN reason_code IN ('ai-permission','processor-config') OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_message END,
-            next=CASE WHEN reason_code IN ('ai-permission','processor-config') AND wait_scope IS NULL THEN 0 ELSE next END,
+            problem_since=CASE WHEN reason_code = 'ai-permission' OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE problem_since END,
+            reason_code=CASE WHEN reason_code = 'ai-permission' OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_code END,
+            reason_message=CASE WHEN reason_code = 'ai-permission' OR payload::jsonb->>'preclaim_blocked'='true' THEN NULL ELSE reason_message END,
+            next=CASE WHEN reason_code = 'ai-permission' AND wait_scope IS NULL THEN 0 ELSE next END,
             payload=(payload-'preclaim_blocked') WHERE kind=%s AND item=ANY(%s) AND status IN ('blocked','pending')""",
             (kind, unblock),
         )

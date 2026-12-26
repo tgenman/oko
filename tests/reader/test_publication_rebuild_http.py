@@ -1,3 +1,6 @@
+from tests.support.codex import allow_codex, configure_codex
+from tests.support.codex import CodexService
+
 """A rebuilt publication becomes visible only after its complete replacement."""
 
 import asyncio
@@ -133,17 +136,17 @@ def test_rebuild_failure_keeps_old_copy_and_retries_after_restart(tmp_path):
 
 def test_rebuild_shared_article_preserves_other_publication_results(tmp_path):
     from tests.support.cards import read_publications_for_cards
-    from tests.support.models import model_transport
+    from tests.support.models import summary_model
 
     phase = [0]
     started, release = threading.Event(), threading.Event()
     model_started, model_release = threading.Event(), threading.Event()
     hold_model = [False]
     calls = []
-    native = model_transport(calls)
+    native = summary_model(calls)
 
     async def model(request):
-        if hold_model[0] and request.url.path == '/v1/chat/completions':
+        if hold_model[0]:
             model_started.set()
             while not model_release.is_set():
                 await asyncio.sleep(0.01)
@@ -183,19 +186,15 @@ def test_rebuild_shared_article_preserves_other_publication_results(tmp_path):
         )
 
     options = dict(
-        token='test', api_only=True, rss_transport=httpx.MockTransport(source), ai_transport=httpx.MockTransport(model)
+        token='test', api_only=True, rss_transport=httpx.MockTransport(source), codex_client=CodexService(model)
     )
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
         try:
             configure_fast_web(client)
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch(
-                '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-            )
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
+            configure_codex(client)
+            client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
+            connected = client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
+            allow_codex(client, connected.json()['feed_id'])
 
             def ready():
                 values = read_publications_for_cards(client, '/api/v3/cards')
@@ -212,7 +211,7 @@ def test_rebuild_shared_article_preserves_other_publication_results(tmp_path):
                 and '_revision_input' not in before['processing_metadata']
             )
             assert 'Old shared article' in str(before['linked_publications'])
-            model_count = len([r for r in calls if r.url.path == '/v1/chat/completions'])
+            model_count = len([r for r in calls])
             hold_model[0] = True
             assert client.post('/api/v3/materials/' + b + '/regenerate').status_code == 200
             assert model_started.wait(10)
@@ -247,7 +246,7 @@ def test_rebuild_shared_article_preserves_other_publication_results(tmp_path):
             )
             assert after['processing_metadata']['summary']['stale'] is True
             assert after['status'] == before['status']
-            assert len([r for r in calls if r.url.path == '/v1/chat/completions']) <= model_count + 2
+            assert len([r for r in calls]) <= model_count + 2
         finally:
             release.set()
             model_release.set()
@@ -302,7 +301,7 @@ def test_viewed_while_rebuilding_accepts_late_file(tmp_path):
 
 def test_rebuild_reuses_results_only_when_its_input_is_unchanged(tmp_path):
     from tests.support.cards import read_publications_for_cards
-    from tests.support.models import model_transport
+    from tests.support.models import summary_model
 
     phase = [0]
     calls = []
@@ -316,19 +315,15 @@ def test_rebuild_reuses_results_only_when_its_input_is_unchanged(tmp_path):
             token='test',
             api_only=True,
             rss_transport=httpx.MockTransport(source),
-            ai_transport=model_transport(calls),
+            codex_client=summary_model(calls),
         ),
         headers=HEADERS,
     ) as client:
         configure_fast_web(client)
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
-        client.patch(
-            '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-        )
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
+        configure_codex(client)
+        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
+        connected = client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
+        allow_codex(client, connected.json()['feed_id'])
 
         def ready():
             cards = read_publications_for_cards(client, '/api/v3/cards')
@@ -336,7 +331,7 @@ def test_rebuild_reuses_results_only_when_its_input_is_unchanged(tmp_path):
 
         item = wait_for(client, ready, timeout=20)['id']
         before = client.get('/api/v3/publication/' + item).json()
-        count = len([r for r in calls if r.url.path == '/v1/chat/completions'])
+        count = len([r for r in calls])
         assert client.post('/api/v3/materials/' + item + '/rebuild').status_code == 200
 
         def rebuilt():
@@ -346,7 +341,7 @@ def test_rebuild_reuses_results_only_when_its_input_is_unchanged(tmp_path):
         same = wait_for(client, rebuilt, timeout=20)
         assert same['processing_metadata'] == before['processing_metadata']
         assert same['summarized_content'] == before['summarized_content']
-        assert len([r for r in calls if r.url.path == '/v1/chat/completions']) == count
+        assert len([r for r in calls]) == count
         phase[0] = 1
         assert client.post('/api/v3/materials/' + item + '/rebuild').status_code == 200
 
@@ -356,7 +351,7 @@ def test_rebuild_reuses_results_only_when_its_input_is_unchanged(tmp_path):
                 value
                 if body_text(value) == 'Changed input'
                 and value['summarized_content'].get('points')
-                and len([r for r in calls if r.url.path == '/v1/chat/completions']) > count
+                and len([r for r in calls]) > count
                 else None
             )
 

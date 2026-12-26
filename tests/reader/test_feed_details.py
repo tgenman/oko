@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
-from tests.support.filters import FilterSource, setup_filters, transport
+from tests.support.filters import FilterSource, setup_filters, filter_model
 from tests.support.reader import HEADERS, wait_for
 from tests.support.subscriptions import configured_sources
 
@@ -74,7 +74,7 @@ def test_unread_includes_hidden_and_viewed_dates_follow_actual_scope(tmp_path):
     clock = [1800000000.0]
     with TestClient(
         create_app(
-            tmp_path, token='test', source=FilterSource(), ai_transport=transport([]), wall_clock=lambda: clock[0]
+            tmp_path, token='test', source=FilterSource(), codex_client=filter_model([]), wall_clock=lambda: clock[0]
         ),
         headers=HEADERS,
     ) as client:

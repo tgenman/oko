@@ -42,7 +42,6 @@ def launch(
     lease: str = '6',
     grace: str = '15',
     *,
-    model_origin: str = '',
     clock: ProcessClock | None = None,
     api_only: bool = False,
     web_media: bool = False,
@@ -57,7 +56,6 @@ def launch(
         os.environ,
         PYTHONPATH=str(ROOT),
         OKO_TEST_FAULT=fault,
-        OKO_TEST_MODEL_ORIGIN=model_origin,
         OKO_TEST_CLOCK=str(clock.path) if clock else '',
         OKO_TEST_WEB_MEDIA='1' if web_media else '',
     )

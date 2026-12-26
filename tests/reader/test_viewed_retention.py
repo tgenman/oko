@@ -1,3 +1,6 @@
+from tests.support.codex import CodexService
+from tests.support.codex import allow_codex
+
 """Viewing a publication preserves its readable contents."""
 
 from fastapi.testclient import TestClient
@@ -778,7 +781,7 @@ def test_viewed_hidden_publication_keeps_stale_filter_until_refiltered(tmp_path)
     import asyncio
     import httpx
     from threading import Event
-    from tests.support.filters import transport
+    from tests.support.filters import filter_model
     from tests.support.reader import wait_for
     from tests.support.rss import import_feed, rss, wait_cards as wait_rss_cards
 
@@ -794,10 +797,10 @@ def test_viewed_hidden_publication_keeps_stale_filter_until_refiltered(tmp_path)
             else '<article>Body text</article>',
         )
 
-    model = transport(calls)
+    model = filter_model(calls)
 
     async def model_response(request):
-        if holding[0] and request.url.path == '/v1/chat/completions':
+        if holding[0]:
             started.set()
             await asyncio.to_thread(release.wait, 30)
         return model.handler(request)
@@ -807,23 +810,17 @@ def test_viewed_hidden_publication_keeps_stale_filter_until_refiltered(tmp_path)
         token='test-token',
         rss_enabled=True,
         rss_transport=httpx.MockTransport(response),
-        ai_transport=httpx.MockTransport(model_response),
+        codex_client=CodexService(model_response),
     )
     with TestClient(app, headers={'Authorization': 'Bearer test-token'}) as client:
-        import_feed(client)
+        feed = import_feed(client)
         presence(client, 'a')
         item = wait_rss_cards(client)[0]['id']
-        assert (
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-            ).status_code
-            == 200
-        )
+        allow_codex(client, feed['id'])
         assert (
             client.patch(
                 '/api/v3/settings/oko/global',
-                json={'processor': 'llamacpp', 'filter_enabled': True, 'prompt_filters': 'Filter advertisements'},
+                json={'filter_enabled': True, 'prompt_filters': 'Filter advertisements'},
             ).status_code
             == 200
         )

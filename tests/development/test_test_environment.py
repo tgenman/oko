@@ -1,7 +1,7 @@
 """Public test factory and CLI contract checking, without external services."""
 
 from tests.support.publications import captions_state, loading
-from tests.support.cards import read_all_cards, read_publications_for_cards
+from tests.support.cards import read_publications_for_cards
 from tests.support.presence import presence
 import asyncio
 from pathlib import Path
@@ -93,7 +93,7 @@ def test_contract_cli_checks_current_worktree(tmp_path):
     assert result.returncode == 1 and 'CodexService.complete' in result.stderr
 
 
-def test_factory_does_not_contact_even_a_local_model_without_explicit_transport(tmp_path, monkeypatch):
+def test_factory_does_not_contact_codex_without_explicit_client(tmp_path, monkeypatch):
     import httpx
     from tests.support.app import create_app
 
@@ -106,9 +106,5 @@ def test_factory_does_not_contact_even_a_local_model_without_explicit_transport(
     monkeypatch.setattr(httpx.AsyncHTTPTransport, 'handle_async_request', connect)
     with TestClient(create_app(tmp_path, token='test'), headers=HEADERS) as client:
         presence(client, 'reader')
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://127.0.0.1:9931', 'model': 'local', 'local_execution': True},
-        )
-        assert client.post('/api/v3/processors/llamacpp/check').status_code == 503
+        assert client.post('/api/v3/processors/codex/check').json()['state'] == 'unavailable'
     assert calls == []

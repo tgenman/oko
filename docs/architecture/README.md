@@ -13,7 +13,7 @@ flowchart TB
     Host[Host · technical lifecycle] --> Workers[CollectionWorker · FilterWorker · SummaryWorker]
     Workers --> Jobs[JobControl · cancellation · model capacity]
     Workers --> Adapters[Source and model adapters]
-    Adapters <--> External[RSS · Telegram · YouTube · Codex · llama.cpp]
+    Adapters <--> External[RSS · Telegram · YouTube · Codex]
     Workers --> Storage
     Storage <--> DB[(PostgreSQL · publications · jobs · settings)]
     Storage <--> Files[Media files]
@@ -32,7 +32,7 @@ The diagram shows responsibilities and collaborations rather than a sequence of 
 | `oko/domain/` | Shared errors, prepared processing input, and collection effects |
 | `oko/workers/` | CollectionWorker, FilterWorker, SummaryWorker, and JobControl |
 | `oko/collection/` | Source contracts, discovery, fetching, media streams, adapters, and protocol clients |
-| `oko/processing/` | AI contracts, attribution, instructions, validation, and Codex/llama.cpp adapters |
+| `oko/processing/` | AI contracts, attribution, instructions, validation, and the Codex adapter |
 | `oko/storage/` | PostgreSQL, work, library, feeds, processing, reading, and recovery |
 | `oko/subscriptions/` | Feed models and settings inheritance |
 | `oko/execution.py` | Shared admission and user-action serialization |
@@ -97,7 +97,7 @@ Filtering and summary results are stored as JSON with input/settings hashes, sig
 
 Codex model, reasoning effort, and Fast selections apply to future work. They do not invalidate completed results or change the settings captured by an active attempt. Provenance remains separate from freshness. See [publication processing](publication-processing.md), [processing coordination](processing-coordination.md), and [ADR 0001](../adr/0001-codex-execution-settings.md).
 
-Public AI processing requires feed permission. Local llama.cpp use requires explicit confirmation and the adapter's loopback/model checks; these do not attest an arbitrary server. Codex has binary admission and supported sign-in/quota checks. There is no automatic processor fallback.
+Codex requires permission from each contributing feed. The Linux helper verifies the CLI, sign-in and quota before processing.
 
 ## Content, media, and deletion
 

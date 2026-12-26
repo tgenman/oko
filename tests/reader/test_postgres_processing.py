@@ -1,3 +1,4 @@
+from tests.support.codex import CodexService
 from tests.support.publications import filter_result, filter_state, summary
 from tests.support.storage_action import storage_action
 from tests.support.subscription_action import subscription_action
@@ -15,7 +16,6 @@ def test_codex_choice_changes_only_future_work_on_postgres(postgres_url, tmp_pat
     from fastapi.testclient import TestClient
 
     from tests.support.app import create_app
-    from tests.support.codex import CodexService
     from tests.support.reader import HEADERS, wait_for
     from tests.support.rss import wait_cards
     from tests.support.synthetic_source import SyntheticSource
@@ -63,9 +63,7 @@ def test_codex_choice_changes_only_future_work_on_postgres(postgres_url, tmp_pat
         item = wait_cards(client, 3)[0]['id']
         assert client.put('/api/v3/processors/codex', json=configuration('test-small')).status_code == 200
         assert client.patch('/api/v3/feeds/fixture', json={'public_ai': True}).status_code == 200
-        assert (
-            client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True}).status_code == 200
-        )
+        assert client.patch('/api/v3/settings/oko/global', json={'theses': True}).status_code == 200
         wait_for(
             client,
             lambda: all(
@@ -123,11 +121,10 @@ def test_disabling_filter_keeps_ready_result_and_hiddenness_over_http(postgres_u
 def test_http_disabling_filter_does_not_cancel_started_model_call(postgres_url, tmp_path):
     import threading
 
-    import httpx
     from fastapi.testclient import TestClient
 
     from tests.support.app import create_app
-    from tests.support.filters import transport
+    from tests.support.filters import filter_model
     from tests.support.reader import HEADERS, wait_for
 
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
@@ -135,16 +132,15 @@ def test_http_disabling_filter_does_not_cancel_started_model_call(postgres_url, 
     store.db.close()
     started, release = threading.Event(), threading.Event()
     calls = []
-    upstream = transport(calls)
+    upstream = filter_model(calls)
 
     async def respond(request):
-        if request.url.path == '/v1/chat/completions':
-            started.set()
-            await asyncio.to_thread(release.wait, 10)
+        started.set()
+        await asyncio.to_thread(release.wait, 10)
         return upstream.handler(request)
 
     app = create_app(
-        tmp_path, token='test', api_only=True, database_url=postgres_url, ai_transport=httpx.MockTransport(respond)
+        tmp_path, token='test', api_only=True, database_url=postgres_url, codex_client=CodexService(respond)
     )
     with TestClient(app, headers=HEADERS) as client:
         try:
@@ -246,12 +242,11 @@ def test_disabled_theses_without_result_are_reported_disabled_over_http(postgres
 def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
     import threading
 
-    import httpx
     import psycopg
     from fastapi.testclient import TestClient
 
     from tests.support.app import create_app
-    from tests.support.filters import transport
+    from tests.support.filters import filter_model
     from tests.support.reader import HEADERS, wait_for
 
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
@@ -259,30 +254,23 @@ def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
     store.db.close()
     started, release = threading.Event(), threading.Event()
     requests = []
-    upstream = transport([], theses=True)
+    upstream = filter_model([], theses=True)
 
     async def respond(request):
-        if request.url.path == '/v1/chat/completions':
-            task = json.loads(json.loads(request.content)['messages'][1]['content'])
-            if task['operation'] == 'filter':
-                requests.append(task)
-                if len(requests) == 1:
-                    started.set()
-                    try:
-                        await asyncio.to_thread(release.wait, 10)
-                    except asyncio.CancelledError:
-                        await asyncio.to_thread(release.wait, 10)
-                    payload = json.dumps(dict(hidden=True, reason='Old rules', removed=[]))
-                    return httpx.Response(
-                        200,
-                        json={
-                            'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': payload}}]
-                        },
-                    )
+        task = request
+        if task['operation'] == 'filter':
+            requests.append(task)
+            if len(requests) == 1:
+                started.set()
+                try:
+                    await asyncio.to_thread(release.wait, 10)
+                except asyncio.CancelledError:
+                    await asyncio.to_thread(release.wait, 10)
+                return dict(hidden=True, reason='Old rules', removed=[])
         return upstream.handler(request)
 
     app = create_app(
-        tmp_path, token='test', api_only=True, database_url=postgres_url, ai_transport=httpx.MockTransport(respond)
+        tmp_path, token='test', api_only=True, database_url=postgres_url, codex_client=CodexService(respond)
     )
     with TestClient(app, headers=HEADERS) as client:
         try:
@@ -302,14 +290,13 @@ def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
             release.set()
 
 
-def test_http_processor_model_change_keeps_started_filter(postgres_url, tmp_path):
+def test_http_codex_model_change_keeps_started_filter(postgres_url, tmp_path):
     import threading
 
-    import httpx
     from fastapi.testclient import TestClient
 
     from tests.support.app import create_app
-    from tests.support.filters import transport
+    from tests.support.filters import filter_model
     from tests.support.reader import HEADERS, wait_for
 
     store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
@@ -317,28 +304,28 @@ def test_http_processor_model_change_keeps_started_filter(postgres_url, tmp_path
     store.db.close()
     started, release = threading.Event(), threading.Event()
     attempts = []
-    upstream = transport([], theses=True)
+    upstream = filter_model([], theses=True)
 
     async def respond(request):
-        if (
-            request.url.path == '/v1/chat/completions'
-            and json.loads(json.loads(request.content)['messages'][1]['content'])['operation'] == 'filter'
-        ):
+        if request['operation'] == 'filter':
             attempts.append(request)
             started.set()
             await asyncio.to_thread(release.wait, 10)
         return upstream.handler(request)
 
     app = create_app(
-        tmp_path, token='test', api_only=True, database_url=postgres_url, ai_transport=httpx.MockTransport(respond)
+        tmp_path, token='test', api_only=True, database_url=postgres_url, codex_client=CodexService(respond)
     )
     with TestClient(app, headers=HEADERS) as client:
         try:
             assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
             assert started.wait(5)
             response = client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:new', 'local_execution': True},
+                '/api/v3/processors/codex',
+                json={
+                    kind: dict(model='synthetic-second', reasoning_effort='low', fast=False)
+                    for kind in ('filter', 'theses')
+                },
             )
             assert response.status_code == 200, response.text
             release.set()
@@ -352,6 +339,8 @@ def test_http_processor_model_change_keeps_started_filter(postgres_url, tmp_path
             )
             assert filter_result(result) is not None
             assert len(attempts) == 1
+            assert attempts[0]['codex_choice']['model'] == 'synthetic'
+            assert result['processing_metadata']['filter']['model'] == 'synthetic'
         finally:
             release.set()
 
@@ -361,7 +350,7 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
 
     from oko.execution import Execution
     from oko.processing.execution import CodexSettings
-    from oko.subscriptions.subscriptions import FeedPatch, Overrides
+    from oko.subscriptions.subscriptions import FeedPatch
     from oko.workers.control import JobControl
     from oko.workers.processing import FilterWorker
     from tests.reader.test_codex_settings import Models, configuration
@@ -374,7 +363,7 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
     store, item, execution, tasks = worker_library(tmp_path, database_url=postgres_url)
     try:
         subscription_action(store, 'update_feed', 'fixture', FeedPatch(public_ai=True))
-        subscription_action(store, 'update_settings', 'oko', 'global', Overrides(processor='codex'))
+
         storage_action(store.effects, 'settings_changed')
         storage_action(store.effects, 'configure_codex', CodexSettings.model_validate(configuration()))
         worker = workers(execution, tasks)[0]
@@ -387,7 +376,7 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
             store.queue.save_execution(
                 job,
                 prepared.input.input_hash,
-                {'processor': 'codex', 'model': 'test-small', 'reasoning_effort': 'low', 'fast': False},
+                {'model': 'test-small', 'reasoning_effort': 'low', 'fast': False},
             )
         storage_action(
             store.effects, 'configure_codex', CodexSettings.model_validate(configuration('test-large', 'high'))
@@ -399,7 +388,7 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
     execution._store = restarted
     tasks = JobControl(execution, restarted.clock)
     model = Recording()
-    worker = FilterWorker(execution, tasks, lambda: restarted.clock() + 3601, model, None)
+    worker = FilterWorker(execution, tasks, lambda: restarted.clock() + 3601, model)
     try:
         asyncio.run(pass_worker(worker, tasks))
         assert model.inputs == ['test-large']

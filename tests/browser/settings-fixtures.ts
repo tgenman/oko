@@ -15,9 +15,6 @@ async function objects(r: Awaited<ReturnType<typeof reader>>) {
     t.replies.set('/api/v3/subscriptions', {body: {folders: [{id: 'f', title: 'Учёба'}], feeds}});
     for (const path of ['folder/f', 'feed/one', 'feed/two'])
       t.replies.set('/api/v3/settings/' + path, t.replies.get('/api/v3/settings/oko/global')!);
-    t.replies.set('/api/v3/processors/llamacpp', {
-      body: {endpoint: 'http://127.0.0.1:8080', model: 'local', local_execution: true},
-    });
   });
 }
 

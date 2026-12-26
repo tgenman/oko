@@ -117,15 +117,6 @@ class JobRepository:
             and row['item'] == job.item
         )
 
-    def set_public_processor(self, job: Job, public: bool, permitted: bool) -> None:
-        changed = self.db.execute(
-            """UPDATE jobs SET input_snapshot=jsonb_set(jsonb_set(input_snapshot,'{public_processor}',to_jsonb(%s::integer<>0),true),'{public_ai}',to_jsonb(%s::integer<>0),true)
-            WHERE id=%s AND generation=%s AND status='running' AND input_snapshot IS NOT NULL""",
-            (public, permitted, job.id, job.generation),
-        ).rowcount
-        if changed != 1:
-            raise JobRejected('Attempt no longer owns this input')
-
     def revoke_running_input(self, row: Any) -> None:
         job_write(
             self.db,

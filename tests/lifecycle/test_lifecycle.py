@@ -1,3 +1,4 @@
+from tests.support.codex import configure_codex
 import time
 from fastapi.testclient import TestClient
 from tests.support.app import create_app
@@ -49,29 +50,21 @@ def test_power_remains_stopped_without_browser_and_after_restart(tmp_path):
 
 
 def test_processing_completes_without_browser_after_restart(tmp_path):
-    from tests.support.models import model_transport
+    from tests.support.models import summary_model
 
     calls = []
     with TestClient(
-        create_app(tmp_path, token='test-token', ai_transport=model_transport(calls)), headers=HEADERS
+        create_app(tmp_path, token='test-token', codex_client=summary_model(calls)), headers=HEADERS
     ) as client:
+        configure_codex(client)
         assert (
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-            ).status_code
-            == 200
-        )
-        assert (
-            client.patch(
-                '/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': ''}
-            ).status_code
-            == 200
+            client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''}).status_code == 200
         )
     with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test-token', ai_transport=model_transport(calls)),
+        create_app(tmp_path, source=SyntheticSource(), token='test-token', codex_client=summary_model(calls)),
         headers=HEADERS,
     ) as client:
+        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
         cards = wait_for(client, lambda: read_all_cards(client, '/api/v3/cards'))
         wait_for(
             client,

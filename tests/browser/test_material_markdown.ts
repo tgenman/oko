@@ -48,7 +48,7 @@ test('publication Markdown renders semantic text and safe links without external
 
 test('Markdown publication links travel through the production HTTP reader unchanged', async (t) => {
   const {page, api, origin, token} = await productionReader(t);
-  await api('settings/oko/global', 'PATCH', {theses: false, originals: false, processor: 'llamacpp'});
+  await api('settings/oko/global', 'PATCH', {theses: false, originals: false});
   await addSources(api, [['https://a.test/markdown-feed', 'Markdown', 'Тексты']]);
   await page.goto(origin + '/#token=' + token);
   await expect(page.locator('#cards button')).toHaveCount(1);

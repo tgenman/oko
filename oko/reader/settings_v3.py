@@ -24,9 +24,6 @@ def snapshot(
             {'scope': level, **({'owner': identity} if level != 'default' else {})}
         )
 
-    def processor(value: str) -> wire.ProcessorSelection:
-        return wire.ProcessorSelection.model_validate(value)
-
     effective = value.effective
     values = wire.EffectiveSettingsValues(
         originals=wire.EffectiveToggle(
@@ -47,14 +44,8 @@ def snapshot(
             value=effective.filter_enabled.value,
             origin=origin(effective.filter_enabled.scope, effective.filter_enabled.owner),
         ),
-        processor=wire.EffectiveProcessor(
-            value=processor(effective.processor.value),
-            origin=origin(effective.processor.scope, effective.processor.owner),
-        ),
     )
     saved = value.overrides.model_dump(exclude_unset=True)
-    if isinstance(saved.get('processor'), str):
-        saved['processor'] = processor(saved['processor']).model_dump(mode='json')
     saved.pop('feed_refresh_minutes', None)
     overrides = wire.StoredOverrides.model_validate(saved)
     if scope == 'oko':

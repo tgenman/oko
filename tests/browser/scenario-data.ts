@@ -179,11 +179,6 @@ export type EffectiveValues = {
     scope: 'default' | 'oko' | 'folder' | 'feed';
     value: boolean;
   };
-  processor: {
-    owner: string | null;
-    scope: 'default' | 'oko' | 'folder' | 'feed';
-    value: string;
-  };
   prompt_filters: {
     owner: string | null;
     scope: 'default' | 'oko' | 'folder' | 'feed';
@@ -857,7 +852,6 @@ export type Reference = {
 
 export type SettingOverrides = {
   originals?: boolean;
-  processor?: string;
   prompt_filters?: string;
   filter_enabled?: boolean;
   prompt_theses?: string;

@@ -1,3 +1,4 @@
+import {syntheticChoices} from './settings-actions.ts';
 import {addSources} from './connections';
 import {test} from 'node:test';
 import {expect} from 'playwright/test';
@@ -10,7 +11,7 @@ test(
   async (t) => {
     const {page, api, origin, token} = await productionReader(t);
     assert.equal((await fetch(origin + '/api/v3/cards')).status, 403);
-    await api('settings/oko/global', 'PATCH', {theses: false, processor: 'llamacpp'});
+    await api('settings/oko/global', 'PATCH', {theses: false});
     const plan = await addSources(api, [
       ['https://a.test/feed', 'Альфа', 'Наука'],
       ['https://b.test/feed', 'Бета', 'Наука'],
@@ -53,11 +54,8 @@ test(
       await expect(page.locator('#cards .card-source')).toHaveCount(0);
       await expect(page.locator('#cards button')).toHaveAttribute('aria-label', new RegExp(feed!.title));
     }
-    await api('processors/llamacpp', 'PUT', {
-      endpoint: 'http://localhost:9931',
-      model: 'local:latest',
-      local_execution: true,
-    });
+    await api('processors/codex', 'PUT', syntheticChoices);
+    for (const feed of [alpha, beta]) await api('feeds/' + feed!.id, 'PATCH', {public_ai: true});
     await api('settings/oko/global', 'PATCH', {theses: true});
     await expect
       .poll(

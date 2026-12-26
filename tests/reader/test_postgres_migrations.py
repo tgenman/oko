@@ -255,7 +255,7 @@ def test_typed_history_preserves_populated_release_and_rejects_invalid_writes(co
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
-        migrate(db, MIGRATIONS[:-2])
+        migrate(db, MIGRATIONS[:-3])
         db.execute("""INSERT INTO feeds(id,initial_history_expected,initial_history_run)
             SELECT 'feed-'||n,true,'run-'||n FROM generate_series(1,189) n""")
         db.execute("""INSERT INTO initial_history(feed,selection,frozen,paused,scan_complete)
@@ -367,7 +367,7 @@ def test_typed_history_rejects_unfinished_or_ownerless_missing_publications_atom
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
-        migrate(db, MIGRATIONS[:-2])
+        migrate(db, MIGRATIONS[:-3])
         db.execute("INSERT INTO feeds(id,initial_history_expected) VALUES ('finished',true), ('inflight',true)")
         db.execute("""INSERT INTO initial_history(feed,selection,frozen,scan_complete)
             SELECT id,'{"mode":"count","count":5}',1,1 FROM feeds""")
@@ -380,7 +380,7 @@ def test_typed_history_rejects_unfinished_or_ownerless_missing_publications_atom
         db.execute("UPDATE initial_history SET frozen=%s,scan_complete=%s WHERE feed='inflight'", (frozen, complete))
         with pytest.raises(psycopg.errors.RaiseException, match='unfinished.*inflight'):
             migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS[:-2])
+        verify(db, MIGRATIONS[:-3])
         assert db.execute('SELECT item,outcome FROM history_members ORDER BY item').fetchall() == [
             ('missing', 'loaded'),
             ('old', 'viewed'),
@@ -391,8 +391,9 @@ def test_typed_history_rejects_unfinished_or_ownerless_missing_publications_atom
 def test_release_135_drops_only_reader_action_results(connections):
     from oko.storage.postgres_schema import MIGRATIONS
 
+    releases = tuple(m for m in MIGRATIONS if m.version <= 135)
     with connections() as db:
-        migrate(db, MIGRATIONS[:-1])
+        migrate(db, releases[:-1])
         db.execute("INSERT INTO feeds(id) VALUES ('saved')")
         db.execute(
             "INSERT INTO publications(id,platform,external_id,feed_id,content,viewed) VALUES ('sample','rss','sample','saved','{}',true)"
@@ -404,12 +405,12 @@ def test_release_135_drops_only_reader_action_results(connections):
         # An unexpected dependent view must block DROP without taking working data with it.
         db.execute('CREATE VIEW dependent_read AS SELECT id FROM reader_action_results')
         with pytest.raises(psycopg.errors.DependentObjectsStillExist):
-            migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS[:-1])
+            migrate(db, releases)
+        verify(db, releases[:-1])
         assert db.execute('SELECT count(*) FROM dependent_read').fetchone() == (5,)
         db.execute('DROP VIEW dependent_read')
-        migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS)
+        migrate(db, releases)
+        verify(db, releases)
         assert db.execute("SELECT id,feed_id,viewed FROM publications WHERE id='sample'").fetchone() == (
             'sample',
             'saved',
@@ -420,3 +421,39 @@ def test_release_135_drops_only_reader_action_results(connections):
         assert db.execute(
             "SELECT to_regclass('reader_action_results'),to_regclass('reader_action_results_sequence_seq')"
         ).fetchone() == (None, None)
+
+
+def test_release_136_preserves_results_and_codex_retries(connections):
+    from oko.storage.postgres_schema import MIGRATIONS
+
+    with connections() as db:
+        migrate(db, MIGRATIONS[:-1])
+        db.execute("INSERT INTO feeds(id) VALUES ('saved')")
+        db.execute("""INSERT INTO settings(field,value) VALUES ('processor','"codex"'),('theses','true')""")
+        db.execute("""INSERT INTO state(key,value) VALUES ('processor:llamacpp','old'),('processor:codex','saved')""")
+        db.execute("""INSERT INTO publications(id,platform,external_id,feed_id,content,processing_metadata)
+            VALUES ('sample','rss','sample','saved','{"blocks":[]}', '{"summary":{"input_hash":"ready","model":"old"}}')""")
+        db.execute("""INSERT INTO jobs(kind,item,status,input_snapshot,execution_settings)
+            VALUES ('filter','sample','done','{"input_hash":"ready","rules":{"processor":"llamacpp","theses":true},"public_processor":false,"public_ai":false}',
+                    '{"generation":1,"parameters":{"processor":"llamacpp","model":"old"}}'),
+                   ('theses','sample','pending','{"input_hash":"next","public_ai":true}',
+                    '{"generation":2,"parameters":{"processor":"codex","model":"saved","fast":true,"reasoning_effort":"low"}}')""")
+        before = db.execute('SELECT to_jsonb(p) FROM publications p').fetchall()
+        migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS)
+        assert db.execute('SELECT to_jsonb(p) FROM publications p').fetchall() == before
+        assert db.execute('SELECT field,value FROM settings').fetchall() == [('theses', True)]
+        assert db.execute("SELECT key,value FROM state WHERE key LIKE 'processor:%%'").fetchall() == [
+            ('processor:codex', 'saved')
+        ]
+        assert db.execute(
+            'SELECT kind,status,input_snapshot,execution_settings FROM jobs ORDER BY kind'
+        ).fetchall() == [
+            ('filter', 'done', {'input_hash': 'ready', 'rules': {'theses': True}, 'public_ai': False}, None),
+            (
+                'theses',
+                'pending',
+                {'input_hash': 'next', 'public_ai': True},
+                {'generation': 2, 'parameters': {'model': 'saved', 'fast': True, 'reasoning_effort': 'low'}},
+            ),
+        ]

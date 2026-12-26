@@ -10,7 +10,6 @@ from uuid import uuid4
 from oko.collection.rss import normalized
 from oko.collection.telegram.adapter import reference
 from oko.collection.youtube.adapter import feed_reference
-from oko.processing.config import ProcessorConfig
 from oko.processing.execution import CodexSettings
 from oko.storage.database import INTEGRITY_ERRORS, Connection, Row, expect_row
 from oko.storage.feeds.details import FeedDetails
@@ -363,7 +362,7 @@ class SubscriptionRepository:
         require_transaction(self.db)
         self.check_owner(scope, owner)
         self.validate_retry_settings(patch.model_dump(exclude_unset=True))
-        if patch.model_fields_set & {'filter_enabled', 'prompt_filters', 'theses', 'prompt_theses', 'processor'}:
+        if patch.model_fields_set & {'filter_enabled', 'prompt_filters', 'theses', 'prompt_theses'}:
             lock_graph(self.db)
         before = self.settings.values(scope, owner)
         self.settings.patch(scope, owner, patch.model_dump(exclude_unset=True))
@@ -465,11 +464,6 @@ class SubscriptionRepository:
     def codex_config(self) -> CodexSettings | None:
         value = self.settings.state_value('processor:codex')
         return CodexSettings.model_validate_json(value) if value else None
-
-    @reading_value
-    def processor_config(self) -> ProcessorConfig | None:
-        value = self.settings.state_value('processor:llamacpp')
-        return ProcessorConfig.model_validate_json(value) if value else None
 
     @reading_value
     def settings_version(self, feed: str | None = None) -> int:

@@ -59,13 +59,6 @@ class Originals(WireModel):
     value: StrictBool
 
 
-class Processor(WireModel):
-    model_config = ConfigDict(extra='forbid')
-    owner: StrictStr | None
-    scope: Literal['default', 'oko', 'folder', 'feed']
-    value: StrictStr
-
-
 class PromptFilters(WireModel):
     model_config = ConfigDict(extra='forbid')
     owner: StrictStr | None
@@ -97,7 +90,6 @@ class EffectiveValues(WireModel):
     model_config = ConfigDict(extra='forbid')
     originals: Originals
     feed_refresh_minutes: FeedRefreshMinutes | MISSING = MISSING
-    processor: Processor
     prompt_filters: PromptFilters
     filter_enabled: Theses
     prompt_theses: PromptTheses
@@ -118,14 +110,6 @@ class ProblemObject(WireModel):
     kind: Literal['settings', 'feed', 'material'] = Field(..., title='Kind')
 
 
-class ProcessorCheck(WireModel):
-    model_config = ConfigDict(extra='forbid')
-    local: StrictBool
-    mode: StrictStr
-    model: StrictStr
-    models: list[StrictStr]
-
-
 class QuotaWindow(WireModel):
     model_config = ConfigDict(extra='forbid')
     resets_at: StrictFloat | None
@@ -136,7 +120,6 @@ class SettingOverrides(WireModel):
     feed_refresh_minutes: StrictInt | MISSING = MISSING
     model_config = ConfigDict(extra='forbid')
     originals: StrictBool | MISSING = MISSING
-    processor: StrictStr | MISSING = MISSING
     prompt_filters: StrictStr | MISSING = MISSING
     filter_enabled: StrictBool | MISSING = MISSING
     prompt_theses: StrictStr | MISSING = MISSING
@@ -171,7 +154,6 @@ class CodexState(WireModel):
     available: StrictBool
     config: CodexSettings | None
     limits_checked: StrictBool
-    local: StrictBool | MISSING = MISSING
     quota_windows: list[QuotaWindow] | MISSING = MISSING
     reason: StrictStr
     version: StrictStr | None | MISSING = MISSING

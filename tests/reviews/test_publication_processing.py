@@ -1,3 +1,7 @@
+from tests.support.codex import CodexService
+from oko.processing.contracts import ProcessingError
+from tests.support.codex import allow_codex, configure_codex
+
 """Latest-publication processing through real HTTP and synthetic source/model."""
 
 from tests.support.publications import body_text, summary, filter_result, filter_state, reasons
@@ -8,7 +12,6 @@ import httpx
 import pytest
 
 from tests.support.publication_pipeline import publication_root
-from tests.support.models import model_transport
 from tests.support.filters import FilterSource
 import time
 from tests.support.app import create_app
@@ -19,13 +22,8 @@ from tests.support.telegram_web import page
 from tests.support.v3 import TestClient
 
 
-def coordinated_transport(calls):
-    native = model_transport([])
-
-    def respond(request):
-        if request.url.path != '/v1/chat/completions':
-            return native.handler(request)
-        task = json.loads(json.loads(request.content)['messages'][1]['content'])
+def coordinated_model(calls):
+    def respond(task):
         calls.append(task)
         sources = task['sources']
         if task['operation'] == 'filter':
@@ -39,14 +37,9 @@ def coordinated_transport(calls):
             result = dict(
                 points=[dict(text=sources[0]['text'], sources=[dict(id=sources[0]['id'], url=sources[0]['url'])])]
             )
-        return httpx.Response(
-            200,
-            json={
-                'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}]
-            },
-        )
+        return result
 
-    return httpx.MockTransport(respond)
+    return CodexService(respond)
 
 
 def stored(root, item):
@@ -59,17 +52,14 @@ def stored(root, item):
 
 def setup(client):
     configure_fast_web(client)
-    client.put(
-        '/api/v3/processors/llamacpp',
-        json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-    )
     client.patch(
         '/api/v3/settings/oko/global',
-        json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': 'Убери рекламу.'},
+        json={'theses': True, 'prompt_filters': 'Убери рекламу.'},
     )
     presence(client, 'reader')
     connected = client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
     assert connected.status_code == 200, connected.text
+    allow_codex(client, connected.json()['feed_id'])
 
 
 def test_results_have_atomic_metadata_and_media_change_preserves_processing(tmp_path):
@@ -99,7 +89,7 @@ def test_results_have_atomic_metadata_and_media_change_preserves_processing(tmp_
         token='test',
         api_only=True,
         rss_transport=httpx.MockTransport(source),
-        ai_transport=coordinated_transport(calls),
+        codex_client=coordinated_model(calls),
     )
     with TestClient(create_app(root, **options), headers=HEADERS) as client:
         client.patch('/api/v3/settings/oko/global', json={'originals': False})
@@ -126,11 +116,10 @@ def test_results_have_atomic_metadata_and_media_change_preserves_processing(tmp_
             metadata = row['processing_metadata'][operation]
             assert {'input_hash', 'prompt', 'processor', 'model', 'parameters', 'completed_at'} <= metadata.keys()
             assert 'signature' not in metadata and 'settings_hash' not in metadata
-            assert metadata['processor'] == 'llamacpp' and metadata['model'] == 'local:latest'
+            assert metadata['processor'] == 'codex' and metadata['model'] == 'synthetic'
         assert row['processing_metadata']['summary']['parameters'] == {
-            'temperature': 0,
-            'max_tokens': 4096,
-            'reasoning_effort': 'none',
+            'reasoning_effort': 'low',
+            'fast': False,
         }
         assert row['filtered_content']['removed'] == [
             {'publication_id': item, 'block_index': 0, 'text': 'Реклама: купите курс.'}
@@ -173,7 +162,7 @@ def test_hidden_has_empty_blocks_original_and_no_restore_or_summary(tmp_path):
     calls = []
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Реклама: купите курс.')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=coordinated_transport(calls)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=coordinated_model(calls)),
         headers=HEADERS,
     ) as client:
         setup(client)
@@ -218,7 +207,7 @@ def test_confirmed_empty_input_completes_without_model(tmp_path):
             token='test',
             api_only=True,
             rss_transport=httpx.MockTransport(source),
-            ai_transport=coordinated_transport(calls),
+            codex_client=coordinated_model(calls),
         ),
         headers=HEADERS,
     ) as client:
@@ -244,7 +233,7 @@ def test_confirmed_empty_input_completes_without_model(tmp_path):
             token='test',
             api_only=True,
             rss_transport=httpx.MockTransport(source),
-            ai_transport=coordinated_transport(calls),
+            codex_client=coordinated_model(calls),
         ),
         headers=HEADERS,
     ) as client:
@@ -276,7 +265,7 @@ def test_unavailable_input_waits_without_model_and_processes_when_retrieved(tmp_
             token='test',
             api_only=True,
             rss_transport=httpx.MockTransport(source),
-            ai_transport=coordinated_transport(calls),
+            codex_client=coordinated_model(calls),
         ),
         headers=HEADERS,
     ) as client:
@@ -304,35 +293,21 @@ def test_running_filter_finishes_with_its_settings_and_summary_uses_new_settings
     root = publication_root(tmp_path)
     calls = []
     started, release = threading.Event(), threading.Event()
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
 
     async def model(request):
-        if request.url.path == '/v1/chat/completions':
-            task = json.loads(json.loads(request.content)['messages'][1]['content'])
-            if task['operation'] == 'filter':
-                calls.append(task)
-                started.set()
-                while not release.is_set():
-                    await asyncio.sleep(0.01)
-                return httpx.Response(
-                    200,
-                    json={
-                        'choices': [
-                            {
-                                'finish_reason': 'stop',
-                                'message': {
-                                    'role': 'assistant',
-                                    'content': json.dumps(dict(hidden=False, reason='Old rule', removed=[])),
-                                },
-                            }
-                        ]
-                    },
-                )
+        task = request
+        if task['operation'] == 'filter':
+            calls.append(task)
+            started.set()
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            return dict(hidden=False, reason='Old rule', removed=[])
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         try:
@@ -364,21 +339,24 @@ def test_permission_revoked_during_check_does_not_transfer_canonical_source(tmp_
     root = publication_root(tmp_path)
     started, release = threading.Event(), threading.Event()
     calls = []
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
+
+    async def check():
+        started.set()
+        while not release.is_set():
+            try:
+                await asyncio.sleep(0.01)
+            except asyncio.CancelledError:
+                pass
 
     async def model(request):
-        if request.url.path == '/props':
-            started.set()
-            while not release.is_set():
-                try:
-                    await asyncio.sleep(0.01)
-                except asyncio.CancelledError:
-                    pass
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Private canonical source')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(
+            root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model, check=check)
+        ),
         headers=HEADERS,
     ) as client:
         try:
@@ -400,13 +378,10 @@ def test_permission_revoked_during_check_does_not_transfer_canonical_source(tmp_
             )
             item = card['id']
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': False},
-            )
+            configure_codex(client)
             client.patch(
                 '/api/v3/settings/oko/global',
-                json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': 'Filter'},
+                json={'theses': True, 'prompt_filters': 'Filter'},
             )
             assert started.wait(3)
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
@@ -451,7 +426,7 @@ def test_processing_does_not_wait_for_the_media_lane(tmp_path):
             token='test',
             api_only=True,
             rss_transport=httpx.MockTransport(source),
-            ai_transport=coordinated_transport(calls),
+            codex_client=coordinated_model(calls),
         ),
         headers=HEADERS,
     ) as client:
@@ -485,18 +460,15 @@ def test_article_retrieval_error_is_not_sent_as_publication_text(tmp_path):
     root = publication_root(tmp_path)
     calls = []
     broken = [True]
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
 
     def model(request):
         response = native.handler(request)
-        if request.url.path == '/v1/chat/completions':
-            task = json.loads(json.loads(request.content)['messages'][1]['content'])
-            if task['operation'] == 'theses':
-                value = response.json()
-                result = json.loads(value['choices'][0]['message']['content'])
-                result['points'][0]['text'] = 'Useful summary'
-                value['choices'][0]['message']['content'] = json.dumps(result)
-                return httpx.Response(200, json=value)
+        task = request
+        if task['operation'] == 'theses':
+            result = response
+            result['points'][0]['text'] = 'Useful summary'
+            return result
         return response
 
     def source(request):
@@ -518,7 +490,7 @@ def test_article_retrieval_error_is_not_sent_as_publication_text(tmp_path):
             token='test',
             api_only=True,
             rss_transport=httpx.MockTransport(source),
-            ai_transport=httpx.MockTransport(model),
+            codex_client=CodexService(model),
         ),
         headers=HEADERS,
     ) as client:
@@ -540,13 +512,13 @@ def test_article_retrieval_error_is_not_sent_as_publication_text(tmp_path):
 def test_invalid_model_output_does_not_become_a_result(tmp_path, invalid):
     root = publication_root(tmp_path)
     calls = []
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
     broken = [True]
 
     def model(request):
         response = native.handler(request)
-        if broken[0] and request.url.path == '/v1/chat/completions':
-            task = json.loads(json.loads(request.content)['messages'][1]['content'])
+        if broken[0]:
+            task = request
             result = None
             if invalid == 'quote_removal' and task['operation'] == 'filter':
                 result = dict(hidden=False, reason='Wrong author', removed=['Quoted context'])
@@ -559,20 +531,13 @@ def test_invalid_model_output_does_not_become_a_result(tmp_path, invalid):
                     ]
                 )
             if result is not None:
-                return httpx.Response(
-                    200,
-                    json={
-                        'choices': [
-                            {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}
-                        ]
-                    },
-                )
+                return result
         return response
 
     reply = '<a class="tgme_widget_message_reply" href="https://t.me/fixture/10"><span class="tgme_widget_message_author_name">Other author</span><div class="js-message_reply_text">Quoted context</div></a>'
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, reply + 'Own text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         setup(client)
@@ -599,27 +564,22 @@ def test_invalid_model_output_does_not_become_a_result(tmp_path, invalid):
         ]
 
 
-def test_local_retry_records_the_model_actually_used_and_ready_result_survives_choice_change(tmp_path):
-    from tests.support.models import model_transport
+def test_codex_retry_records_the_model_actually_used_and_ready_result_survives_choice_change(tmp_path):
+    from tests.support.models import summary_model
 
     root = publication_root(tmp_path)
     offset = [0.0]
-    selected = ['local:latest']
+    selected = ['synthetic']
     broken = [True]
-    sent = []
-    native = model_transport([])
+
+    native = summary_model([])
 
     def model(request):
-        if request.url.path == '/v1/models':
-            return httpx.Response(
-                200, json={'data': [{'id': selected[0], 'owned_by': 'llamacpp', 'meta': {'size': 100}}]}
-            )
-        if request.url.path == '/v1/chat/completions':
-            sent.append(json.loads(request.content)['model'])
-            if broken[0]:
-                return httpx.Response(503)
+        if broken[0]:
+            raise ProcessingError('Synthetic failure')
         return native.handler(request)
 
+    service = CodexService(model)
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
     with TestClient(
         create_app(
@@ -627,53 +587,46 @@ def test_local_retry_records_the_model_actually_used_and_ready_result_survives_c
             token='test',
             api_only=True,
             rss_transport=source,
-            ai_transport=httpx.MockTransport(model),
+            codex_client=service,
             clock=lambda: time.monotonic() + offset[0],
             wall_clock=lambda: time.time() + offset[0],
         ),
         headers=HEADERS,
     ) as client:
         configure_fast_web(client)
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': selected[0], 'local_execution': True},
-        )
+        configure_codex(client, selected[0])
         client.patch(
             '/api/v3/settings/oko/global',
             json={
-                'processor': 'llamacpp',
                 'theses': True,
                 'prompt_filters': '',
                 'retry_initial_seconds': 60,
                 'retry_max_seconds': 60,
             },
         )
-        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
+        feed = client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox')).json()[
+            'feed_id'
+        ]
+        allow_codex(client, feed, model=selected[0])
         card = wait_for(
             client,
             lambda: next(
                 (c for c in read_publications_for_cards(client, '/api/v3/cards') if reasons(c, 'theses')), None
             ),
         )
-        selected[0] = 'local:second'
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': selected[0], 'local_execution': True},
-        )
+        selected[0] = 'synthetic-second'
+        configure_codex(client, selected[0])
         broken[0] = False
         offset[0] += 61
         wait_for(client, lambda: summary(client.get('/api/v3/publication/' + card['id']).json()))
         metadata = stored(root, card['id'])['processing_metadata']
-        assert metadata['summary']['model'] == sent[-1] == 'local:second'
-        count = len(sent)
-        selected[0] = 'local:third'
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': selected[0], 'local_execution': True},
-        )
+        assert metadata['summary']['model'] == service.choices[-1].model == 'synthetic-second'
+        count = len(service.choices)
+        selected[0] = 'synthetic-third'
+        configure_codex(client, selected[0])
         settled(client)
         assert stored(root, card['id'])['processing_metadata'] == metadata
-        assert len(sent) == count
+        assert len(service.choices) == count
 
 
 def test_failed_regeneration_retains_only_current_results_across_restart(tmp_path):
@@ -681,15 +634,15 @@ def test_failed_regeneration_retains_only_current_results_across_restart(tmp_pat
     calls = []
     broken = [False]
     text = ['Original text']
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
 
     def model(request):
-        if broken[0] and request.url.path == '/v1/chat/completions':
-            return httpx.Response(503)
+        if broken[0]:
+            raise ProcessingError('Synthetic failure')
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, text[0])])))
-    options = dict(token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model))
+    options = dict(token='test', api_only=True, rss_transport=source, codex_client=CodexService(model))
     with TestClient(create_app(root, **options), headers=HEADERS) as client:
         setup(client)
         card = wait_for(
@@ -697,13 +650,7 @@ def test_failed_regeneration_retains_only_current_results_across_restart(tmp_pat
         )
         item = card['id']
         accepted = stored(root, item)
-        assert (
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:new', 'local_execution': True},
-            ).status_code
-            == 200
-        )
+        configure_codex(client, 'synthetic-second')
         broken[0] = True
         assert client.post('/api/v3/materials/' + item + '/regenerate').status_code == 200
         wait_for(client, lambda: reasons(client.get('/api/v3/publication/' + item).json(), 'theses'))
@@ -725,7 +672,7 @@ def test_disabling_stages_preserves_results_and_reenable_reuses_them(tmp_path):
     calls = []
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=coordinated_transport(calls)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=coordinated_model(calls)),
         headers=HEADERS,
     ) as client:
         setup(client)
@@ -775,7 +722,7 @@ def test_codex_future_choices_preserve_results_and_explicit_regeneration_uses_ne
     ) as client:
         configure_fast_web(client)
         configure_codex(client)
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True, 'prompt_filters': ''})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
         feed = client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox')).json()[
             'feed_id'
         ]
@@ -786,10 +733,7 @@ def test_codex_future_choices_preserve_results_and_explicit_regeneration_uses_ne
         item = card['id']
         accepted = stored(root, item)['processing_metadata']
         count = len(model.inputs)
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
+        configure_codex(client)
         assert stored(root, item)['processing_metadata'] == accepted
         assert len(model.inputs) == count
         choice = dict(model='synthetic-next', reasoning_effort='high', fast=True)
@@ -825,7 +769,7 @@ def test_persisted_empty_job_completes_without_a_model_after_restart(tmp_path):
             else httpx.Response(200, text=page([(11, photo)]))
         )
     )
-    options = dict(token='test', api_only=True, rss_transport=source, ai_transport=coordinated_transport(calls))
+    options = dict(token='test', api_only=True, rss_transport=source, codex_client=coordinated_model(calls))
     with TestClient(create_app(root, **options), headers=HEADERS) as client:
         setup(client)
         item = settled(client)[0]['id']
@@ -849,16 +793,13 @@ def test_persisted_empty_job_completes_without_a_model_after_restart(tmp_path):
 
 def test_folder_completion_includes_hidden_publications(tmp_path):
     with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', ai_transport=coordinated_transport([])),
+        create_app(tmp_path, source=FilterSource(), token='test', codex_client=coordinated_model([])),
         headers=HEADERS,
     ) as client:
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
+        allow_codex(client)
         client.patch(
             '/api/v3/settings/oko/global',
-            json={'processor': 'llamacpp', 'theses': False, 'prompt_filters': 'Убери рекламу.'},
+            json={'theses': False, 'prompt_filters': 'Убери рекламу.'},
         )
         presence(client, 'reader')
         wait_for(
@@ -882,7 +823,7 @@ def test_clearing_filter_prompt_keeps_accepted_filter_and_theses(tmp_path):
         lambda _: httpx.Response(200, text=page([(11, 'Открылась выставка. Реклама: купите курс.')]))
     )
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=coordinated_transport(calls)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=coordinated_model(calls)),
         headers=HEADERS,
     ) as client:
         setup(client)
@@ -904,7 +845,7 @@ def test_processing_metadata_records_actual_prompts_without_competing_signatures
     calls = []
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=coordinated_transport(calls)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=coordinated_model(calls)),
         headers=HEADERS,
     ) as client:
         setup(client)
@@ -916,7 +857,7 @@ def test_processing_metadata_records_actual_prompts_without_competing_signatures
             accepted = metadata[stage]
             request = next(call for call in calls if call['operation'] == operation)
             assert accepted['prompt'] == request['prompt']
-            assert accepted['processor'] == 'llamacpp' and accepted['model'] == 'local:latest'
+            assert accepted['processor'] == 'codex' and accepted['model'] == 'synthetic'
             assert accepted['parameters'] and accepted['completed_at'] and accepted['input_hash']
             import hashlib
 
@@ -933,78 +874,11 @@ def test_processing_metadata_records_actual_prompts_without_competing_signatures
         assert '_pass' not in metadata
 
 
-def test_revoking_public_ai_does_not_cancel_running_local_filter(tmp_path):
-    import asyncio
-    import threading
-
-    root = publication_root(tmp_path)
-    entered, release = threading.Event(), threading.Event()
-    calls = []
-    native = coordinated_transport(calls)
-
-    async def model(request):
-        if request.url.path == '/v1/chat/completions':
-            entered.set()
-            while not release.is_set():
-                await asyncio.sleep(0.01)
-        return native.handler(request)
-
-    source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Local text')])))
-    with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
-        headers=HEADERS,
-    ) as client:
-        try:
-            configure_fast_web(client)
-            client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-            feed = client.post(
-                '/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}
-            ).json()['feed_id']
-            card = wait_for(
-                client,
-                lambda: next(
-                    (
-                        c
-                        for c in read_publications_for_cards(client, '/api/v3/cards')
-                        if c['content'].get('blocks') is not None
-                    ),
-                    None,
-                ),
-            )
-            client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch(
-                '/api/v3/settings/oko/global',
-                json={'processor': 'llamacpp', 'prompt_filters': 'Filter', 'theses': False},
-            )
-            assert entered.wait(10), {
-                'status': client.get('/api/v3/status/details').json(),
-                'diagnostics': client.get('/api/v3/diagnostics').json(),
-            }
-            client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
-            release.set()
-            result = wait_for(
-                client,
-                lambda: v if filter_result(v := client.get('/api/v3/publication/' + card['id']).json()) else None,
-            )
-            assert filter_result(result) is not None
-            assert len([call for call in calls if call['operation'] == 'filter']) == 1
-        finally:
-            release.set()
-
-
 def test_manual_filter_rebuild_keeps_theses_until_explicit_summary_rebuild(tmp_path):
     root = publication_root(tmp_path)
     calls = []
-    native = model_transport([])
 
-    def model(request):
-        if request.url.path != '/v1/chat/completions':
-            return native.handler(request)
-        task = json.loads(json.loads(request.content)['messages'][1]['content'])
+    def model(task):
         calls.append(task)
         if task['operation'] == 'filter':
             result = {
@@ -1015,29 +889,24 @@ def test_manual_filter_rebuild_keeps_theses_until_explicit_summary_rebuild(tmp_p
         else:
             first = task['sources'][0]
             result = {'points': [{'text': first['text'], 'sources': [{'id': first['id'], 'url': first['url']}]}]}
-        return httpx.Response(
-            200,
-            json={
-                'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(result)}}]
-            },
-        )
+        return result
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text. Ad text.')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         configure_fast_web(client)
-        client.put(
-            '/api/v3/processors/llamacpp',
-            json={'endpoint': 'http://localhost:9931', 'model': 'local:latest', 'local_execution': True},
-        )
+        configure_codex(client)
         client.patch(
             '/api/v3/settings/oko/global',
-            json={'processor': 'llamacpp', 'theses': True, 'prompt_filters': 'Remove ads'},
+            json={'theses': True, 'prompt_filters': 'Remove ads'},
         )
         presence(client, 'reader')
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
+        feed = client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}).json()[
+            'feed_id'
+        ]
+        allow_codex(client, feed)
         card = wait_for(
             client, lambda: next((c for c in read_publications_for_cards(client, '/api/v3/cards') if summary(c)), None)
         )
@@ -1067,10 +936,10 @@ def test_running_filter_rebuild_exposes_attempt_and_previous_result_together(tmp
     entered, release = threading.Event(), threading.Event()
     hold = [False]
     calls = []
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
 
     async def model(request):
-        if request.url.path == '/v1/chat/completions' and hold[0]:
+        if hold[0]:
             entered.set()
             while not release.is_set():
                 await asyncio.sleep(0.01)
@@ -1078,7 +947,7 @@ def test_running_filter_rebuild_exposes_attempt_and_previous_result_together(tmp
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         try:
@@ -1103,16 +972,16 @@ def test_running_filter_rebuild_exposes_attempt_and_previous_result_together(tmp
 def test_failed_filter_rebuild_keeps_previous_result_and_shows_error(tmp_path):
     root = publication_root(tmp_path)
     fail = [False]
-    native = coordinated_transport([])
+    native = coordinated_model([])
 
     def model(request):
-        if fail[0] and request.url.path == '/v1/chat/completions':
-            return httpx.Response(503)
+        if fail[0]:
+            raise ProcessingError('Synthetic failure')
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         setup(client)
@@ -1137,20 +1006,19 @@ def test_retrying_filter_does_not_cancel_running_summary(tmp_path):
     root = publication_root(tmp_path)
     entered, release = threading.Event(), threading.Event()
     calls = []
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
 
     async def model(request):
-        if request.url.path == '/v1/chat/completions':
-            task = json.loads(json.loads(request.content)['messages'][1]['content'])
-            if task['operation'] == 'theses':
-                entered.set()
-                while not release.is_set():
-                    await asyncio.sleep(0.01)
+        task = request
+        if task['operation'] == 'theses':
+            entered.set()
+            while not release.is_set():
+                await asyncio.sleep(0.01)
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         try:
@@ -1170,7 +1038,7 @@ def test_retrying_filter_does_not_cancel_running_summary(tmp_path):
             release.set()
 
 
-def test_public_ai_revoked_during_unverified_loopback_check_blocks_transfer(tmp_path):
+def test_public_ai_revoked_during_quota_check_blocks_transfer(tmp_path):
     import asyncio
     import threading
 
@@ -1178,22 +1046,20 @@ def test_public_ai_revoked_during_unverified_loopback_check_blocks_transfer(tmp_
     entered, release = threading.Event(), threading.Event()
     transfers = []
 
+    async def check():
+        entered.set()
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+
     async def model(request):
-        if request.url.path == '/v1/models':
-            return httpx.Response(
-                200, json={'data': [{'id': 'local:latest', 'owned_by': 'proxy', 'meta': {'size': 100}}]}
-            )
-        if request.url.path == '/props':
-            entered.set()
-            while not release.is_set():
-                await asyncio.sleep(0.01)
-            return httpx.Response(200, json={'model_path': '/remote', 'build_info': 'proxy'})
-        transfers.append(request.url.path)
-        return httpx.Response(500)
+        transfers.append(request)
+        raise ProcessingError('Unexpected transfer')
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Private source')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(
+            root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model, check=check)
+        ),
         headers=HEADERS,
     ) as client:
         try:
@@ -1204,13 +1070,10 @@ def test_public_ai_revoked_during_unverified_loopback_check_blocks_transfer(tmp_
             ).json()['feed_id']
             wait_for(client, lambda: read_publications_for_cards(client, '/api/v3/cards'))
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://127.0.0.1:9931', 'model': 'local:latest', 'local_execution': True},
-            )
+            configure_codex(client)
             client.patch(
                 '/api/v3/settings/oko/global',
-                json={'processor': 'llamacpp', 'prompt_filters': 'Filter', 'theses': False},
+                json={'prompt_filters': 'Filter', 'theses': False},
             )
             assert entered.wait(10)
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
@@ -1234,21 +1097,20 @@ def test_revoking_public_ai_interrupts_running_remote_filter_and_rejects_late_re
     root = publication_root(tmp_path)
     entered, cancelled, release = threading.Event(), threading.Event(), threading.Event()
     calls = []
-    native = coordinated_transport(calls)
+    native = coordinated_model(calls)
 
     async def model(request):
-        if request.url.path == '/v1/chat/completions':
-            entered.set()
-            while not release.is_set():
-                try:
-                    await asyncio.sleep(0.01)
-                except asyncio.CancelledError:
-                    cancelled.set()
+        entered.set()
+        while not release.is_set():
+            try:
+                await asyncio.sleep(0.01)
+            except asyncio.CancelledError:
+                cancelled.set()
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Private text')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
         headers=HEADERS,
     ) as client:
         try:
@@ -1269,13 +1131,10 @@ def test_revoking_public_ai_interrupts_running_remote_filter_and_rejects_late_re
                 ),
             )
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'https://remote.test', 'model': 'local:latest', 'local_execution': False},
-            )
+            configure_codex(client)
             client.patch(
                 '/api/v3/settings/oko/global',
-                json={'processor': 'llamacpp', 'prompt_filters': 'Filter', 'theses': False},
+                json={'prompt_filters': 'Filter', 'theses': False},
             )
             assert entered.wait(10)
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
@@ -1293,36 +1152,33 @@ def test_revoking_public_ai_interrupts_running_remote_filter_and_rejects_late_re
             release.set()
 
 
-def test_public_permission_granted_during_check_then_revoked_during_transfer(tmp_path):
+def test_public_permission_revoked_during_transfer_after_quota_check(tmp_path):
     import asyncio
     import threading
 
     root = publication_root(tmp_path)
     checking, finish_check, sending, cancelled, release = [threading.Event() for _ in range(5)]
-    native = coordinated_transport([])
+    native = coordinated_model([])
+
+    async def check():
+        checking.set()
+        while not finish_check.is_set():
+            await asyncio.sleep(0.01)
 
     async def model(request):
-        if request.url.path == '/v1/models':
-            return httpx.Response(
-                200, json={'data': [{'id': 'local:latest', 'owned_by': 'proxy', 'meta': {'size': 100}}]}
-            )
-        if request.url.path == '/props':
-            checking.set()
-            while not finish_check.is_set():
+        sending.set()
+        while not release.is_set():
+            try:
                 await asyncio.sleep(0.01)
-            return httpx.Response(200, json={'model_path': '/remote', 'build_info': 'proxy'})
-        if request.url.path == '/v1/chat/completions':
-            sending.set()
-            while not release.is_set():
-                try:
-                    await asyncio.sleep(0.01)
-                except asyncio.CancelledError:
-                    cancelled.set()
+            except asyncio.CancelledError:
+                cancelled.set()
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Private input')])))
     with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, ai_transport=httpx.MockTransport(model)),
+        create_app(
+            root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model, check=check)
+        ),
         headers=HEADERS,
     ) as client:
         try:
@@ -1342,16 +1198,12 @@ def test_public_permission_granted_during_check_then_revoked_during_transfer(tmp
                     None,
                 ),
             )
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://127.0.0.1:9931', 'model': 'local:latest', 'local_execution': True},
-            )
+            allow_codex(client, feed)
             client.patch(
                 '/api/v3/settings/oko/global',
-                json={'processor': 'llamacpp', 'prompt_filters': 'Filter', 'theses': False},
+                json={'prompt_filters': 'Filter', 'theses': False},
             )
             assert checking.wait(10)
-            client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
             finish_check.set()
             assert sending.wait(10)
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})

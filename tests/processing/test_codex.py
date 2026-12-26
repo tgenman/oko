@@ -17,7 +17,7 @@ def test_codex_reports_unavailable_before_any_content_is_sent(tmp_path: Path, mo
         create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=LocalCodex()), headers=HEADERS
     ) as client:
         item = setup_reader(client, theses=True)
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         denied = wait_for(
             client, lambda: m if reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') else None
         )
@@ -41,6 +41,9 @@ def test_codex_reports_unavailable_before_any_content_is_sent(tmp_path: Path, mo
 
 
 def fake_cli(tmp_path, monkeypatch, body):
+    from contextlib import nullcontext
+
+    monkeypatch.setattr('oko.processing.codex.invocation_auth', lambda: nullcontext(tmp_path))
     binary = tmp_path / 'bin'
     binary.mkdir()
     script = binary / 'codex'
@@ -81,7 +84,7 @@ esac
         assert client.get('/api/v3/processors/codex').json()['availability']['state'] == 'unavailable'
 
 
-def test_missing_cli_is_a_visible_blocker_without_local_model_fallback(tmp_path, monkeypatch):
+def test_missing_cli_is_a_visible_blocker(tmp_path, monkeypatch):
     monkeypatch.setenv('PATH', str(tmp_path))
     monkeypatch.setenv('OKO_CODEX_BINARY', str(tmp_path / 'missing-codex'))
     with TestClient(
@@ -146,9 +149,7 @@ def test_allowed_codex_theses_use_contract_and_are_retained(tmp_path):
     ) as client:
         configure_codex(client)
         item = setup_reader(client, theses=True)
-        client.patch(
-            '/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True, 'prompt_theses': 'Один тезис'}
-        )
+        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_theses': 'Один тезис'})
         denied = wait_for(
             client, lambda: m if reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') else None
         )
@@ -177,7 +178,7 @@ def test_codex_refuses_unknown_source_and_keeps_original(tmp_path):
         configure_codex(client)
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         material = wait_for(
             client,
             lambda: (
@@ -216,7 +217,7 @@ def test_late_codex_result_after_permission_change_is_not_published(tmp_path):
         configure_codex(client)
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         assert entered.wait(2)
         try:
             client.patch('/api/v3/feeds/fixture', json={'public_ai': False})
@@ -243,7 +244,7 @@ def test_completed_codex_theses_survive_restart_without_another_call(tmp_path):
         configure_codex(client)
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         wait_for(
             client,
             lambda: all(
@@ -279,7 +280,7 @@ esac
     ) as client:
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         material = wait_for(
             client,
             lambda: (
@@ -294,7 +295,7 @@ esac
 def test_codex_unknown_quota_prevents_source_transfer(tmp_path):
     class UnknownQuota(CodexService):
         async def check(self):
-            return dict(available=True, local=False, auth='chatgpt', version='0.136.0', reason='', limits_checked=False)
+            return dict(available=True, auth='chatgpt', version='0.136.0', reason='', limits_checked=False)
 
     service = UnknownQuota()
     with TestClient(
@@ -302,7 +303,7 @@ def test_codex_unknown_quota_prevents_source_transfer(tmp_path):
     ) as client:
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         material = wait_for(
             client,
             lambda: (
@@ -319,7 +320,6 @@ def test_codex_exhausted_quota_is_visible_without_source_transfer(tmp_path):
         async def check(self):
             return dict(
                 available=False,
-                local=False,
                 auth='chatgpt',
                 version='0.136.0',
                 reason='Лимит Codex исчерпан; ожидание сброса',
@@ -332,7 +332,7 @@ def test_codex_exhausted_quota_is_visible_without_source_transfer(tmp_path):
     ) as client:
         item = setup_reader(client, theses=True)
         client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'processor': 'codex', 'theses': True})
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
         material = wait_for(
             client,
             lambda: (

@@ -6,7 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from oko.processing.config import ProcessorConfig
+from oko.processing.execution import CodexSettings
 from oko.storage.processing import processing_batch, processing_coordination
 from oko.storage.processing.processing_batch import reconcile_settings
 from oko.storage.transaction import transaction
@@ -50,15 +50,19 @@ def build(root):
     ]
     storage_action(
         store.effects,
-        'configure_processor',
-        ProcessorConfig(endpoint='http://localhost:9931', model='local:latest', local_execution=True),
+        'configure_codex',
+        CodexSettings.model_validate(
+            {kind: dict(model='synthetic', reasoning_effort='low', fast=False) for kind in ('filter', 'theses')}
+        ),
     )
+    with store.db:
+        store.db.execute('UPDATE feeds SET public_ai=1')
     subscription_action(
         store,
         'update_settings',
         'oko',
         'global',
-        Overrides(theses=True, prompt_filters='Keep useful text', processor='llamacpp'),
+        Overrides(theses=True, prompt_filters='Keep useful text'),
     )
     subscription_action(store, 'update_settings', 'feed', feeds[1], Overrides(theses=False, prompt_filters=''))
     with transaction(store.db):
@@ -159,7 +163,7 @@ def drift(root):
         execute("DELETE FROM jobs WHERE kind IN ('filter','theses') AND item=%s", (item(26),))
         # A settled Job whose shared problem has not been published yet.
         execute(
-            "UPDATE jobs SET reason_code='processor-config',reason_message='Configure' WHERE kind='filter' AND item=%s",
+            "UPDATE jobs SET reason_code='processing-failed',reason_message='Configure' WHERE kind='filter' AND item=%s",
             (item(22),),
         )
     store.db.close()

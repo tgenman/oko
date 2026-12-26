@@ -1,27 +1,26 @@
-from tests.support.publications import summary, reason
+from tests.support.codex import allow_codex
+from tests.support.codex import CodexService
+from tests.support.publications import summary
 import asyncio, threading
 from fastapi.testclient import TestClient
-import httpx
 from oko.collection.adapters import ExternalKey, ExternalReference, Platform
 from tests.support.synthetic_source import SyntheticSource
 from oko.storage.transaction import transaction
 from tests.support.app import create_app
-from tests.support.models import model_transport
+from tests.support.models import summary_model
 from tests.support.reader import HEADERS, setup_reader
 
 
-class GatedModel(httpx.AsyncBaseTransport):
+class GatedModel:
     def __init__(self):
         self.started = threading.Event()
         self.old_done = threading.Event()
         self.release_old = threading.Event()
         self.release_new = threading.Event()
         self.count = 0
-        self.native = model_transport([])
+        self.native = summary_model([])
 
-    async def handle_async_request(self, request):
-        if request.url.path != '/v1/chat/completions':
-            return self.native.handler(request)
+    async def __call__(self, request):
         self.count += 1
         first = self.count == 1
         self.started.set()
@@ -36,15 +35,12 @@ class GatedModel(httpx.AsyncBaseTransport):
 
 def test_http_does_not_publish_late_summary_after_url_roundtrip(tmp_path):
     model = GatedModel()
-    app = create_app(tmp_path, source=SyntheticSource(), token='test', ai_transport=model)
+    app = create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=CodexService(model))
     try:
         with TestClient(app, headers=HEADERS) as client:
             item = setup_reader(client, theses=True)
-            client.put(
-                '/api/v3/processors/llamacpp',
-                json={'endpoint': 'http://127.0.0.1:8080', 'model': 'local:latest', 'local_execution': True},
-            )
-            client.patch('/api/v3/settings/oko/global', json={'processor': 'llamacpp', 'theses': True})
+            allow_codex(client)
+            client.patch('/api/v3/settings/oko/global', json={'theses': True})
             assert model.started.wait(3)
             old_task = client.portal.call(lambda: [app.state.host.jobs._ai])[0]
             assert old_task is not None

@@ -178,15 +178,6 @@ def test_one_cause_in_one_feed_is_one_problem(library):
     }
 
 
-def test_missing_processor_is_one_problem_for_all_feeds(library):
-    for feed in ('a', 'b'):
-        library.feed(feed)
-        library.publication('item-' + feed, feed)
-        library.job('theses', 'item-' + feed, 'pending', 'processor-config', 'no model')
-    (problem,) = library.problems()
-    assert problem['code'] == 'processor-config' and materials(problem) == {'item-a', 'item-b'}
-
-
 def test_linked_article_failure_belongs_to_every_parent(library):
     library.publication('article')
     for feed in ('a', 'b'):
@@ -298,16 +289,18 @@ def test_ordinary_turn_in_the_youtube_queue_is_not_a_problem(library):
 def test_missing_codex_model_follows_settings_without_a_saved_copy(library):
     from oko.subscriptions.subscriptions import Overrides
 
+    library.feed('a')
+    library.feed('b')
     service = library.store.effects
     with pytest.raises(ValueError, match='rollback'):
         with transaction(library.db):
-            service.update_settings('oko', 'global', Overrides(processor='codex', theses=True))
+            service.update_settings('oko', 'global', Overrides(theses=True))
             assert library.problems('codex-choice')
             raise ValueError('rollback')
     assert library.problems() == []
     with transaction(library.db):
-        service.update_settings('oko', 'global', Overrides(processor='codex', theses=True))
-    assert library.problems('codex-choice')
+        service.update_settings('oko', 'global', Overrides(theses=True))
+    assert len(library.problems('codex-choice')) == 1
     with transaction(library.db):
         service.update_settings('oko', 'global', Overrides(theses=False))
     assert library.problems() == []
