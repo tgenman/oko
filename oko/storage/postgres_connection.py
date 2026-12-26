@@ -52,18 +52,6 @@ class PostgresConnection:
         try:
             verify(self._db, MIGRATIONS)
             verify_reader_permissions(self._db)
-            self._db.execute("""CREATE TEMPORARY VIEW oko_incomplete_facts AS
-                SELECT facts.*,
-                  CASE WHEN facts.incomplete_class=0 AND facts.feed_id IS NOT NULL
-                    AND facts.content ? 'blocks'
-                    THEN 'incomplete:'||facts.feed_id||':'||facts.id ELSE NULL END AS incomplete_group_key,
-                  facts.feed_id AS incomplete_group_owner
-                FROM (SELECT p.*,CASE WHEN p.status='pending_collection' OR EXISTS (
-                    SELECT 1 FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id
-                    WHERE m.publication_id=p.id AND m.status<>'ready'
-                      AND (m.status<>'pending_download' OR j.id IS NOT NULL)
-                      AND (m.status<>'unavailable' OR j.status IS DISTINCT FROM 'done' OR j.reason_code IS DISTINCT FROM 'subtitles_absent')
-                  ) THEN 0 ELSE 1 END AS incomplete_class FROM publications p) facts""")
         except BaseException:
             self._db.close()
             raise
@@ -75,9 +63,6 @@ class PostgresConnection:
         self.transaction_failed = False
         self.commit_callbacks: list[Callable[[], None]] = []
         self.rollback_callbacks: list[Callable[[], None]] = []
-        self.before_commit: Callable[[], None] | None = None
-        self.membership_feeds: set[str] = set()
-        self.membership_folders: set[str] = set()
 
     def claim_store(self) -> None:
         # Data roots can differ while pointing to one PostgreSQL schema. Only
@@ -103,84 +88,25 @@ class PostgresConnection:
             raise psycopg.OperationalError('the connection is closed or broken')
         return status != TransactionStatus.IDLE
 
-    def incomplete_row_pages(self, sql: str, parameters: Sequence[Any] = ()) -> Any:
+    def row_pages(self, sql: str, parameters: Sequence[Any] = ()) -> Any:
         """Stream a bounded batch of event inputs through a server cursor."""
         from uuid import uuid4
 
         if not self.in_transaction or self._read_only or _command(sql) != 'SELECT':
-            raise RuntimeError('Incomplete cursor requires a write transaction and SELECT')
+            raise RuntimeError('Row cursor requires a write transaction and SELECT')
         if self._trace:
             self._trace(sql)
-        with self._db.cursor(name='incomplete_' + uuid4().hex) as cursor:
+        with self._db.cursor(name='rows_' + uuid4().hex) as cursor:
             cursor.execute(sql, parameters or None)
             while True:
                 if self._trace:
-                    self._trace('FETCH 100 FROM incomplete cursor')
+                    self._trace('FETCH 100 FROM row cursor')
                 batch = cursor.fetchmany(100)
                 if not batch:
                     break
                 yield batch
             if self._trace:
-                self._trace('CLOSE incomplete cursor')
-
-    def ensure_incomplete_workset(self) -> bool:
-        """Create transaction-local scratch state; rollback and commit discard it."""
-        if not self.in_transaction or self._read_only:
-            raise RuntimeError('Incomplete workset requires a write transaction')
-        probe = """SELECT to_regclass('pg_temp.oko_incomplete_work'),
-            EXISTS(SELECT 1 FROM feeds WHERE kind='youtube' LIMIT 1) OR EXISTS(SELECT 1 FROM jobs WHERE youtube_admission_candidate LIMIT 1)"""
-        if self._trace:
-            self._trace(probe)
-        result = self._db.execute(probe).fetchone()
-        assert result is not None
-        if result[0] is None:
-            if self._trace:
-                self._trace('CREATE TEMP TABLE oko_incomplete_work')
-            self._db.execute(
-                'CREATE TEMP TABLE oko_incomplete_work (item text COLLATE "C" PRIMARY KEY, old_key text COLLATE "C", new_key text COLLATE "C", sticky boolean NOT NULL DEFAULT false, forgotten boolean NOT NULL DEFAULT false) ON COMMIT DROP'
-            )
-            if self._trace:
-                self._trace('CREATE INDEX oko_incomplete_work_old_key')
-            self._db.execute('CREATE INDEX ON oko_incomplete_work(old_key)')
-            if self._trace:
-                self._trace('CREATE INDEX oko_incomplete_work_new_key')
-            self._db.execute('CREATE INDEX ON oko_incomplete_work(new_key)')
-            if self._trace:
-                self._trace('CREATE TEMP TABLE oko_incomplete_materialized')
-            self._db.execute(
-                'CREATE TEMP TABLE oko_incomplete_materialized (id text COLLATE "C" PRIMARY KEY) ON COMMIT DROP'
-            )
-            if self._trace:
-                self._trace('CREATE TEMP TABLE oko_incomplete_groups')
-            self._db.execute(
-                'CREATE TEMP TABLE oko_incomplete_groups (key text COLLATE "C" PRIMARY KEY, is_old boolean NOT NULL DEFAULT false, weight bigint NOT NULL DEFAULT 0) ON COMMIT DROP'
-            )
-        return bool(result[1])
-
-    def ensure_youtube_admission_workset(self) -> None:
-        if not self.in_transaction or self._read_only:
-            raise RuntimeError('Admission workset requires a write transaction')
-        probe = "SELECT to_regclass('pg_temp.oko_youtube_admission_work')"
-        if self._trace:
-            self._trace(probe)
-        result = self._db.execute(probe).fetchone()
-        assert result is not None
-        if result[0] is None:
-            if self._trace:
-                self._trace('CREATE TEMP TABLE oko_youtube_admission_work')
-            self._db.execute(
-                'CREATE TEMP TABLE oko_youtube_admission_work (job_id bigint PRIMARY KEY, had_candidate boolean NOT NULL, old_objects jsonb NOT NULL) ON COMMIT DROP'
-            )
-            if self._trace:
-                self._trace('CREATE TEMP TABLE oko_youtube_admission_control')
-            self._db.execute(
-                'CREATE TEMP TABLE oko_youtube_admission_control (refresh boolean PRIMARY KEY) ON COMMIT DROP'
-            )
-            if self._trace:
-                self._trace('CREATE TEMP TABLE oko_youtube_admission_delta')
-            self._db.execute(
-                'CREATE TEMP TABLE oko_youtube_admission_delta (item text COLLATE "C" PRIMARY KEY) ON COMMIT DROP'
-            )
+                self._trace('CLOSE row cursor')
 
     def set_trace_callback(self, callback: Callable[[str], None] | None) -> None:
         """Observe native statement text without expanding bound values."""
@@ -255,10 +181,6 @@ class PostgresConnection:
         else:
             callback()
 
-    def flush(self) -> None:
-        if self.in_transaction and self.before_commit is not None:
-            self.before_commit()
-
     def after_rollback(self, callback: Callable[[], None]) -> None:
         if self._read_only:
             raise RuntimeError('Callbacks are not allowed in a read-only snapshot')
@@ -270,7 +192,6 @@ class PostgresConnection:
         if self.transaction_depth:
             return
         try:
-            self.flush()
             if self._trace and self.in_transaction:
                 self._trace('COMMIT')
             self._db.commit()
@@ -300,8 +221,6 @@ class PostgresConnection:
         finally:
             self.commit_callbacks.clear()
             callbacks, self.rollback_callbacks = self.rollback_callbacks, []
-            self.membership_feeds.clear()
-            self.membership_folders.clear()
             for callback in reversed(callbacks):
                 callback()
 
@@ -319,9 +238,6 @@ class PostgresConnection:
                     if self._db.info.transaction_status != TransactionStatus.UNKNOWN:
                         if self._db.info.transaction_status != TransactionStatus.IDLE:
                             self._db.rollback()
-                        # Finish removing dependencies before another connection
-                        # drops the owning schema; socket close alone is asynchronous.
-                        self._db.execute('DROP VIEW IF EXISTS pg_temp.oko_incomplete_facts')
                         # Explicitly release schema and Store leases while the
                         # connection is still alive. A socket close can return
                         # before PostgreSQL has processed its EOF.
@@ -331,8 +247,5 @@ class PostgresConnection:
             finally:
                 callbacks, self.rollback_callbacks = self.rollback_callbacks, []
                 self.commit_callbacks.clear()
-                self.before_commit = None
-                self.membership_feeds.clear()
-                self.membership_folders.clear()
                 for callback in reversed(callbacks):
                     callback()

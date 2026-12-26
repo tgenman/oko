@@ -21,10 +21,6 @@ class SubscriptionEffects:
         self.require_transaction()
         memberships.lock_graph(self._store.db)
 
-    def feed_added(self, identity: str) -> None:
-        self.require_transaction()
-        self._store.problems.sync_codex_feed_added(identity, self._store.wall_clock())
-
     def settings_changed(self, scope: str, owner: str) -> None:
         self.require_transaction()
         self._store.settings_changed(scope, owner)

@@ -103,7 +103,7 @@ export function createReaderActions({readerApi, onChanged}: {readerApi: ReaderAp
       }
     },
     merge(snapshot: ProblemSnapshot) {
-      const values = [...snapshot.current, ...snapshot.recent];
+      const values = snapshot.current;
       for (const [key, entry] of pending)
         if (values.some((p) => p.command_id === entry.request.id && p.code !== 'command_outcome_unknown'))
           pending.delete(key);

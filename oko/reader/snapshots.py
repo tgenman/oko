@@ -5,8 +5,8 @@ not HTTP requests or responses. Only generated v3 models cross the HTTP boundary
 """
 
 from __future__ import annotations
-from typing import Annotated, Any, Literal
-from pydantic import BeforeValidator, ConfigDict, Field, RootModel, StrictBool, StrictFloat, StrictInt, StrictStr
+from typing import Literal
+from pydantic import ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 from pydantic.experimental.missing_sentinel import MISSING
 from oko.domain.initial_history import (
     History as History,
@@ -14,8 +14,7 @@ from oko.domain.initial_history import (
     InitialHistoryStatus as InitialHistoryStatus,
     DamagedHistoryStatus as DamagedHistoryStatus,
 )
-from oko.reader.wire import TimestampValue as datetime
-from oko.reader.wire import WireModel, boolean_constant, integer_constant
+from oko.reader.wire import WireModel
 
 
 class CodexChoice(WireModel):
@@ -185,28 +184,24 @@ class CompletionConflict(WireModel):
 
 
 class Problem(WireModel):
-    model_config = ConfigDict(extra='ignore')
+    model_config = ConfigDict(extra='forbid')
     code: StrictStr = Field(..., title='Code')
     consequence: StrictStr = Field(..., title='Consequence')
     created_at: StrictFloat | None = Field(..., title='Created At')
-    finished_at: StrictFloat | None = Field(..., title='Finished At')
     id: StrictStr = Field(..., title='Id')
     next_at: StrictFloat | None = Field(..., title='Next At')
     next_step: StrictStr = Field(..., title='Next Step')
     objects: list[ProblemObject] = Field(..., title='Objects')
-    operation: StrictStr | MISSING = Field(default=MISSING, title='Operation')
-    outcome: Literal['resolved', 'irrelevant'] | None = Field(..., title='Outcome')
+    operation: StrictStr
     reason: StrictStr | MISSING = Field(default=MISSING, title='Reason')
     request_id: StrictStr | MISSING = Field(default=MISSING, title='Request Id')
-    state: Literal['current', 'retrying', 'finished'] = Field(..., title='State')
+    state: Literal['current', 'retrying'] = Field(..., title='State')
     title: StrictStr = Field(..., title='Title')
 
 
 class ProblemSnapshot(WireModel):
     model_config = ConfigDict(extra='forbid')
-    count: StrictInt = Field(..., title='Count')
     current: list[Problem] = Field(..., title='Current')
-    recent: list[Problem] = Field(..., title='Recent')
     updated_at: StrictFloat = Field(..., title='Updated At')
 
 
@@ -216,7 +211,7 @@ class Status(WireModel):
     initial_histories: list[InitialHistoryStatus | DamagedHistoryStatus] | MISSING = Field(
         default=MISSING, title='Initial Histories'
     )
-    problems: ProblemSnapshot | MISSING = MISSING
+    problems: ProblemSnapshot
     ready_sources: StrictInt = Field(..., title='Ready Sources')
     sources: list[SourceStatus] = Field(..., title='Sources')
     total_sources: StrictInt = Field(..., title='Total Sources')

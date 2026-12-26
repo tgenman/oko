@@ -1,8 +1,8 @@
 from oko.storage.database import expect_row, Connection, INTEGRITY_ERRORS
 from oko.storage.collection_status import CollectionStatus
-from oko.storage import material_read, collection_jobs, publication_links
+from oko.storage import material_read, collection_jobs
 from oko.storage import memberships as membership_graph
-from oko.storage.reading import reading_snapshot, reading_value, retry_time
+from oko.storage.reading import reading_value, retry_time
 import json
 from pathlib import Path
 import shutil
@@ -22,13 +22,11 @@ from oko.storage.youtube import YouTubeAccess
 from oko.storage.composition import FolderContents, ReadingComposition
 from oko.storage.filter_results import FilterResults
 from oko.storage.processing_coordination import ProcessingState
-from oko.collection.contracts import SourceError
 from oko.storage.subscriptions import SubscriptionRepository
-from oko.storage.job_writes import execute as job_write
+from oko.storage.job_writes import IS_PROBLEM, execute as job_write
 from oko.storage.transaction import begin_write, transaction
 from oko.storage.job_repository import JobRepository
 from oko.storage.source_waits import SourceWaits
-from oko.storage.collection_diagnostics import CollectionDiagnostics
 from oko.subscriptions.history import InitialHistory
 from oko.processing.config import ProcessorConfig
 from oko.processing.execution import CodexSettings
@@ -51,7 +49,6 @@ class Store:
             raise RuntimeError('Storage action requires an owning transaction')
         membership_graph.lock_graph(self.db)
         result = self.subscriptions.telegram.connect(binding, info, source, folder, history, self.subscriptions)
-        self.problems.sync_codex_feed_added(result['id'], self.wall_clock())
         return result
 
     def change_telegram_access(self, feed: str, binding: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
@@ -92,82 +89,20 @@ class Store:
             self.publications = Publications(self)
             self.media = MediaFiles(self)
             self.publication_files = PublicationFiles(self.root, self.media.active_paths, self.fault)
-            self.collection_status = CollectionStatus(self.db, self.clock, self.wall_clock, self)
+            self.collection_status = CollectionStatus(self.db, self.clock, self.wall_clock)
             self.filters = FilterResults(self)
             self.processing = ProcessingState(self)
             self.reading = ReadingComposition(self)
             self.youtube = YouTubeAccess(self)
             self.problems = Problems(self)
-            from oko.storage.incomplete_group_draft import TransactionGroupDraft
-
-            self.incomplete_draft = TransactionGroupDraft(self)
-            self.db.before_commit = self.incomplete_draft.flush
-            setattr(self.db, 'incomplete_group_mark', self.incomplete_draft.mark_materials)
-            setattr(self.db, 'incomplete_job_mark', self.incomplete_draft.mark_job)
-            setattr(self.db, 'youtube_admission_feed_mark', self.incomplete_draft.mark_admission_feed)
-            self.youtube_admission_ready = True
-            with self.db:
-                self.problems.sync_codex_choice(self.wall_clock())
             for name in ('content', 'staging'):
                 (root / name).mkdir(exist_ok=True)
             with self.db:
                 collection_jobs.interrupt(self)
-                running_source = [
-                    row['id']
-                    for row in self.db.execute(
-                        "SELECT id FROM jobs WHERE status='running' AND kind IN ('fetch','download_media','filter','theses') AND reason_code LIKE 'source-%%'"
-                    )
-                ]
                 job_write(self.db, "UPDATE jobs SET status='pending', generation=generation+1 WHERE status='running'")
-                if running_source:
-                    from oko.storage import source_groups
-
-                    source_groups.sync_jobs(self, running_source, self.wall_clock())
                 job_write(self.db, "UPDATE jobs SET next = 0 WHERE status = 'pending' AND next IS DISTINCT FROM 0")
             with transaction(self.db):
                 collection_jobs.recover(self)
-            for kind in ('fetch', 'download_media', 'filter', 'theses'):
-                self.problems.recover_jobs_without_reason(kind)
-            with self.db:
-                self.problems.recover_processor_duplicates(self.wall_clock())
-                self.problems.finish_processor_change([], None, self.wall_clock())
-            if self.db.execute("SELECT 1 FROM state WHERE key LIKE 'source-youtube-timed:%%' LIMIT 1").fetchone():
-                from oko.storage.source_groups import sync_youtube_timer
-
-                with self.db:
-                    sync_youtube_timer(self, self.wall_clock())
-            from oko.storage.youtube_admission_jobs import group_objects, has_unknown_objects
-            from oko.storage.youtube_admission import sync as sync_admission, close_current as close_admission
-
-            with self.db:
-                from oko.storage.transaction import begin_write
-
-                begin_write(self.db)
-                now = self.wall_clock()
-                limits = self.youtube._limits()
-                status = self.youtube.status(now)
-                from oko.storage.problems import _readable_timestamp
-
-                if status['paused']:
-                    blocked = limits['blocked_until'] if _readable_timestamp(limits['blocked_until']) else None
-                    next_at = status['next_at'] if _readable_timestamp(status['next_at']) else None
-                    sync_admission(
-                        self,
-                        group_objects(self),
-                        blocked,
-                        now,
-                        next_at=next_at,
-                        unknown=has_unknown_objects(self),
-                        time_unknown=next_at is None or blocked is None,
-                    )
-                else:
-                    close_admission(self, now)
-            from oko.storage.problems import _readable_timestamp
-
-            if not _readable_timestamp(self.youtube.ready_at()):
-                with self.db:
-                    membership_graph.lock_graph(self.db)
-                    self.incomplete_draft.mark_youtube_groups(pause=True)
             self.recover_files()
             self.read_versions = ReaderVersions(self)
             from oko.storage.collection_effects import CollectionEffectCapture
@@ -292,7 +227,7 @@ class Store:
             raise LookupError('Publication not found')
         if row['reader_feed_id'] is None:
             root = self.db.execute(
-                f'SELECT i.feed_id AS feed_id FROM publication_links l JOIN publications i ON i.id=l.source_publication_id WHERE l.target_publication_id = %s AND i.feed_id IS NOT NULL ORDER BY i.id LIMIT 1',
+                'SELECT i.feed_id AS feed_id FROM publication_links l JOIN publications i ON i.id=l.source_publication_id WHERE l.target_publication_id = %s AND i.feed_id IS NOT NULL ORDER BY i.id LIMIT 1',
                 (item,),
             ).fetchone()
             if root:
@@ -320,7 +255,7 @@ class Store:
         return int(
             expect_row(
                 self.db.execute(
-                    f"""SELECT count(*) FROM unnest(%s::text[]) f(id)
+                    """SELECT count(*) FROM unnest(%s::text[]) f(id)
             WHERE NOT EXISTS (SELECT 1 FROM jobs j
                 WHERE j.item=f.id
                     AND j.status IN ('pending','running') AND j.kind='discover' OFFSET 0)
@@ -359,7 +294,6 @@ class Store:
             self.subscriptions.history.viewed_many(changed)
             for feed in {row['feed_id'] for row in rows if not row['viewed'] and row['feed_id'] is not None}:
                 self.subscriptions.details.record(feed, 'marked_read')
-            self.incomplete_draft.mark_materials(changed)
             self.read_versions.memberships_changed(changed)
         return True
 
@@ -410,8 +344,8 @@ class Store:
         if include_problems:
             # Match each existing partial index separately; a combined OR scans
             # the completed archive even when it has no problems.
-            condition = """jobs.id IN (SELECT id FROM jobs WHERE status IN ('pending','running')
-                UNION SELECT id FROM jobs WHERE status IN ('failed','unavailable') OR (status<>'done' AND (reason_code IS NOT NULL OR reason_message IS NOT NULL)))"""
+            condition = f"""jobs.id IN (SELECT id FROM jobs WHERE status IN ('pending','running')
+                UNION SELECT id FROM jobs WHERE {IS_PROBLEM} AND status<>'done')"""
         now, wall = self.clock(), self.wall_clock()
         rows = self.db.execute(
             f"SELECT jobs . kind , jobs . status , jobs . reason_code AS reason_code , (jobs.status='pending' AND jobs.wait_scope IS NOT NULL AND jobs.retry_at > %s) AS source_wait , count ( * ) AS count , CASE WHEN jobs . kind = 'discover' THEN NULLIF ( jobs . item , '' ) WHEN jobs . kind = 'download_media' THEN ( SELECT i.feed_id FROM media_files m JOIN publications i ON i . id = m . publication_id WHERE m . id = jobs . item ) ELSE items.feed_id END AS feed , min ( jobs . next ) AS next , sum ( CASE WHEN jobs . status IN ('failed','unavailable') OR jobs . reason_message IS NOT NULL OR jobs . reason_code IS NOT NULL THEN 1 ELSE 0 END ) AS errors FROM jobs LEFT JOIN publications items ON items . id = jobs . item WHERE {condition} GROUP BY jobs . kind , jobs . status , jobs . reason_code , source_wait , feed ORDER BY min ( jobs . id )",
@@ -461,21 +395,13 @@ class Store:
         # Future execution choice does not invalidate inputs or cancel work.
         membership_graph.lock_graph(self.db)
         self.subscriptions.settings.set_state('processor:codex', config.model_dump_json())
-        ids = [
-            row['id']
-            for row in self.db.execute(
-                "SELECT id FROM jobs WHERE status='pending' AND reason_code='processor-config' AND payload::jsonb->>'preclaim_blocked'='true'"
-            )
-        ]
-        processor_previous = self.problems.prepare_processor_change(ids, self.wall_clock())
         job_write(
             self.db,
-            """UPDATE jobs SET status='pending',next=0,reason_message=NULL,reason_code=NULL,
+            """UPDATE jobs SET status='pending',next=0,reason_message=NULL,reason_code=NULL, problem_since=NULL,
             payload=(payload-'preclaim_blocked')
             WHERE status='pending' AND reason_code='processor-config' AND payload::jsonb->>'preclaim_blocked'='true'""",
         )
-        self.problems.finish_processor_change(ids, processor_previous, self.wall_clock())
-        self.problems.sync_codex_choice(self.wall_clock())
+        status_changed(self.db)
 
     @reading_value
     def processor_config(self) -> ProcessorConfig | None:
@@ -518,5 +444,5 @@ class Store:
         )
         self.jobs.revoke_changed_running_inputs()
         self.processing.invalidate(scope, owner)
-        self.problems.sync_codex_choice(self.wall_clock())
+        status_changed(self.db)
         self.processing.sync()

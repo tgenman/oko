@@ -27,7 +27,7 @@ const sections = [
   ['wait', 'Waiting and In Progress'],
   ['object', 'Item and Feed Problems'],
 ] as const;
-const empty: ProblemSnapshot = {current: [], recent: [], count: 0, updated_at: new Date(0).toISOString()};
+const empty: ProblemSnapshot = {current: [], count: 0, updated_at: new Date(0).toISOString()};
 const byId = (id: string) => document.getElementById(id)!;
 function resourceLabel(resource: AffectedResource): string {
   switch (resource.kind) {
@@ -74,7 +74,6 @@ function Card({
   disabled,
   onAction,
   onResource,
-  onDisclosure,
   resourceName,
   commandsAllowed,
 }: {
@@ -82,32 +81,17 @@ function Card({
   disabled: boolean;
   onAction(target: RecoveryIntent, trigger: HTMLElement): void;
   onResource(target: AffectedResource, trigger: HTMLElement): void;
-  onDisclosure(open: boolean): void;
   resourceName?(resource: AffectedResource): string | undefined;
   commandsAllowed: boolean;
 }) {
   const [expanded, setExpanded] = useState(false),
-    finished = problem.state === 'finished',
     bucket = section(problem);
   const consequence = problemConsequence(problem);
-  const tag =
-    problem.saved === false
-      ? 'Not Saved'
-      : finished
-        ? problem.outcome === 'irrelevant'
-          ? 'No Longer Relevant'
-          : 'Resolved'
-        : problem.state === 'retrying'
-          ? 'Retrying…'
-          : '';
+  const tag = problem.saved === false ? 'Not Saved' : problem.state === 'retrying' ? 'Retrying…' : '';
   return (
-    <div
-      className={'status-problem' + (finished ? ' status-finished' : '')}
-      data-problem-id={problem.id}
-      data-section={bucket}
-    >
+    <div className="status-problem" data-problem-id={problem.id} data-section={bucket}>
       <span className="status-icon" aria-hidden="true">
-        {finished ? '✓' : bucket === 'wait' ? '◷' : '!'}
+        {bucket === 'wait' ? '◷' : '!'}
       </span>
       <div className="status-problem-content">
         <small className="status-tag" hidden={!tag}>
@@ -115,7 +99,7 @@ function Card({
         </small>
         <h3>{problemTitle(problem)}</h3>
         <p className="status-next">
-          {problem.created_at ? (
+          {problem.created_at && (
             <time dateTime={problem.created_at}>
               {new Date(problem.created_at).toLocaleString([], {
                 year: 'numeric',
@@ -126,58 +110,40 @@ function Card({
                 second: '2-digit',
               })}
             </time>
-          ) : (
-            'Time unknown'
           )}
         </p>
         <p>{consequence}</p>
         <p className="status-next">
-          {problem.code === 'job_target_unknown'
-            ? 'Check the diagnostic journal.'
-            : problem.code === 'command_outcome_unknown'
-              ? 'This action is not retried automatically.'
-              : finished
-                ? ''
-                : problem.recovery.length
-                  ? 'Choose a recovery action.'
-                  : 'State is saved; bindings are not changed automatically.'}
+          {problem.code === 'command_outcome_unknown'
+            ? 'This action is not retried automatically.'
+            : problem.recovery.length
+              ? 'Choose a recovery action.'
+              : 'State is saved; bindings are not changed automatically.'}
           {'retry_at' in problem && problem.retry_at
             ? ' · ' + new Date(problem.retry_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
             : ''}
         </p>
-        {!finished &&
-          problem.recovery
-            .filter((intent) => intent.kind !== 'configure_telegram_profile')
-            .map((intent, index) => (
-              <button
-                key={index}
-                className="status-action"
-                disabled={
-                  disabled ||
-                  problem.state === 'retrying' ||
-                  (!commandsAllowed && (!isNavigation(intent) || intent.kind === 'connect_source'))
-                }
-                onClick={(event) => {
-                  if (intent.kind === 'inspect_materials') {
-                    setExpanded(true);
-                    onDisclosure(true);
-                  } else onAction(intent, event.currentTarget);
-                }}
-              >
-                {recoveryLabel(intent)}
-              </button>
-            ))}
-        <details
-          className="status-details"
-          open={expanded}
-          onToggle={(event) => {
-            const open = event.currentTarget.open;
-            if (open !== expanded) {
-              setExpanded(open);
-              onDisclosure(open);
-            }
-          }}
-        >
+        {problem.recovery
+          .filter((intent) => intent.kind !== 'configure_telegram_profile')
+          .map((intent, index) => (
+            <button
+              key={index}
+              className="status-action"
+              disabled={
+                disabled ||
+                problem.state === 'retrying' ||
+                (!commandsAllowed && (!isNavigation(intent) || intent.kind === 'connect_source'))
+              }
+              onClick={(event) => {
+                if (intent.kind === 'inspect_materials') {
+                  setExpanded(true);
+                } else onAction(intent, event.currentTarget);
+              }}
+            >
+              {recoveryLabel(intent)}
+            </button>
+          ))}
+        <details className="status-details" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
           <summary>Details</summary>
           <p>{problem.message}</p>
           {consequence !== problem.consequence && <p>{problem.consequence}</p>}
@@ -199,20 +165,6 @@ function Card({
     </div>
   );
 }
-function Recent({count, children}: {count: number; children: ReactNode}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details
-      className="status-recent"
-      hidden={!count}
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>Recently Completed · {count}</summary>
-      <div>{children}</div>
-    </details>
-  );
-}
 export function createStatusPanel({
   debug,
   actions,
@@ -230,7 +182,6 @@ export function createStatusPanel({
     body = byId('status-body');
   const dismissed = new Set<string>(),
     deleted = new Set<string>(),
-    disclosed = new Set<string>(),
     owners = new Map<string, string>();
   let snapshot = empty,
     online: boolean | null = null,
@@ -297,18 +248,10 @@ export function createStatusPanel({
           ...actions.merge(empty).current.map((p) => p.id),
         ]).size
       : shown.count;
-    const all = [...shown.current, ...shown.recent],
+    const all = shown.current,
       wanted = new Set(all.map((p) => p.id));
-    for (const id of owners.keys())
-      if (!wanted.has(id)) {
-        owners.delete(id);
-        disclosed.delete(id);
-      }
-    for (const p of all) {
-      const previous = owners.get(p.id),
-        held = p.state === 'finished' && disclosed.has(p.id) && previous && previous !== 'recent';
-      owners.set(p.id, held ? previous : p.state === 'finished' ? 'recent' : section(p));
-    }
+    for (const id of owners.keys()) if (!wanted.has(id)) owners.delete(id);
+    for (const p of all) owners.set(p.id, section(p));
     const grouped = (key: string) =>
       [...owners.keys()].flatMap((id) => {
         const p = all.find((p) => p.id === id);
@@ -357,16 +300,8 @@ export function createStatusPanel({
           onAction={(intent, trigger) => {
             void act(intent, problem, trigger);
           }}
-          onDisclosure={(open) => {
-            if (open) disclosed.add(problem.id);
-            else {
-              disclosed.delete(problem.id);
-              if (problem.state === 'finished') render();
-            }
-          }}
         />
       ));
-    const recent = grouped('recent');
     mountSurface(
       body,
       <>
@@ -385,7 +320,6 @@ export function createStatusPanel({
         <p role="status" hidden={!detailError}>
           {detailError}
         </p>
-        <Recent count={recent.length}>{cards('recent')}</Recent>
         <button id="status-journal-open" className="status-journal-button" onClick={journal}>
           Diagnostic Journal
         </button>
@@ -436,23 +370,18 @@ export function createStatusPanel({
   new ResizeObserver(() =>
     panel.style.setProperty('--reader-header-height', header.getBoundingClientRect().height + 'px'),
   ).observe(header);
-  function prune(p: Problem): Problem {
-    const affected = p.affected.filter((r) => r.kind !== 'material' || !deleted.has(r.material_id));
-    const recovery = p.recovery.flatMap<RecoveryIntent>((r) => {
-      if (!('material_ids' in r)) return [r];
-      const material_ids = r.material_ids.filter((id) => !deleted.has(id));
-      return material_ids.length ? [{...r, material_ids}] : [];
+  /** A local change can remove every affected item before the server confirms it. */
+  function prune(current: ProblemSnapshot['current']): ProblemSnapshot['current'] {
+    return current.flatMap((p) => {
+      const affected = p.affected.filter((r) => r.kind !== 'material' || !deleted.has(r.material_id));
+      if (p.affected.length && !affected.length) return [];
+      const recovery = p.recovery.flatMap<RecoveryIntent>((r) => {
+        if (!('material_ids' in r)) return [r];
+        const material_ids = r.material_ids.filter((id) => !deleted.has(id));
+        return material_ids.length ? [{...r, material_ids}] : [];
+      });
+      return [{...p, affected, recovery}];
     });
-    if (p.affected.length && !affected.length)
-      return {
-        ...p,
-        affected,
-        recovery: [],
-        state: 'finished',
-        finished_at: new Date().toISOString(),
-        outcome: 'irrelevant',
-      };
-    return {...p, affected, recovery};
   }
   render();
   return {
@@ -463,7 +392,6 @@ export function createStatusPanel({
       observedAt = 0;
       deleted.clear();
       dismissed.clear();
-      disclosed.clear();
       owners.clear();
       commandsAllowed = false;
       online = null;
@@ -471,6 +399,8 @@ export function createStatusPanel({
     },
     isOpen: () => !panel.hidden,
     summary(value: StatusSummary) {
+      // A new occurrence can reuse a resolved group's ID.
+      for (const id of dismissed) if (!value.problems.some((p) => p.id === id)) dismissed.delete(id);
       summaryState = value;
       observedAt = Date.now();
       online = true;
@@ -493,26 +423,15 @@ export function createStatusPanel({
           dismissed.add(p.id);
       actions.forgetMaterials(ids);
       ids.forEach((id) => deleted.add(id));
-      const current = snapshot.current
-        .map(prune)
-        .filter((p): p is ProblemSnapshot['current'][number] => p.state !== 'finished');
-      snapshot = {
-        ...snapshot,
-        current,
-        recent: snapshot.recent.map((p) => ({
-          ...p,
-          affected: p.affected.filter((r) => r.kind !== 'material' || !deleted.has(r.material_id)),
-        })),
-        count: current.length,
-      };
+      const current = prune(snapshot.current);
+      snapshot = {...snapshot, current, count: current.length};
       render();
     },
     discardDraft: (path: string, field: string, _method?: string) => actions.discard(path, field, snapshot),
     update(value: ProblemSnapshot, state: RuntimeStatus) {
       detailError = '';
-      const current = value.current
-        .map(prune)
-        .filter((p): p is ProblemSnapshot['current'][number] => p.state !== 'finished');
+      const current = prune(value.current);
+      for (const problem of current) dismissed.delete(problem.id);
       snapshot = {...value, current, count: current.length};
       work = workText(state);
       if (work === 'Done') work = '';

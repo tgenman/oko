@@ -5,7 +5,7 @@ import {productionReader} from './http-reader';
 import {artifactPath} from './artifacts';
 
 test(
-  'domain status opens the real processor form and retains an expanded finished problem',
+  'domain status opens the real processor form and removes the expanded problem after configuration',
   {timeout: 20000},
   async (t) => {
     const {page, api, origin, token} = await productionReader(t);
@@ -31,10 +31,8 @@ test(
       filter: {model: 'synthetic', reasoning_effort: 'low', fast: false},
       theses: {model: 'synthetic', reasoning_effort: 'low', fast: false},
     });
-    const finished = page.locator('[data-problem-id="' + id + '"]');
-    await expect(finished).toContainText('Resolved');
-    await expect(finished.locator('details')).toHaveAttribute('open', '');
-    await expect(finished).toHaveAttribute('data-section', 'action');
+    await expect(page.locator('[data-problem-id="' + id + '"]')).toHaveCount(0);
+    await expect(page.locator('.status-empty')).toBeVisible();
     await expect(page.locator('#status-toggle')).toHaveText('Problems · 0');
     await page.screenshot({path: artifactPath('status-v3-desktop.png')});
     await page.setViewportSize({width: 390, height: 844});
@@ -84,7 +82,8 @@ test('confirmed command failure is retained until its actual draft is discarded'
   await expect.poll(async () => (await api('v3/status/details')).problems.count).toBe(0);
   const snapshot = await api('v3/status/details');
   expect(snapshot).toHaveProperty('problems.count', 0);
-  expect(snapshot).toHaveProperty('problems.recent.0.outcome', 'irrelevant');
+  expect(snapshot.problems.current).toEqual([]);
+  expect(Object.keys(snapshot.problems).sort()).toEqual(['count', 'current', 'updated_at']);
 });
 
 test(

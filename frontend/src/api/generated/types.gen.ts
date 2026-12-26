@@ -1068,30 +1068,6 @@ export type FieldViolation = {
     segments: Array<string | number>;
 };
 
-export type FinishedProblem = {
-    affected: Array<AffectedResource>;
-    code: ProblemCode;
-    command_id: CommandId | null;
-    /**
-     * Current domain consequence, preserved independently of diagnostic details. No page or navigation instruction.
-     */
-    consequence: string;
-    /**
-     * Creation time, or null when the original time is unknown.
-     */
-    created_at: Timestamp | null;
-    finished_at: Timestamp;
-    id: ProblemId;
-    message: string;
-    outcome: 'resolved' | 'irrelevant';
-    recovery: Array<RecoveryIntent>;
-    state: 'finished';
-    /**
-     * Human-readable subject explanation; clients branch on code, not this text.
-     */
-    title: string;
-};
-
 export type FolderCollectionTarget = {
     folder_id: FolderId;
     scope: 'folder';
@@ -1469,9 +1445,9 @@ export type PowerRequest = {
     enabled: boolean;
 };
 
-export type Problem = CurrentProblem | RetryingProblem | FinishedProblem;
+export type Problem = CurrentProblem | RetryingProblem;
 
-export type ProblemCode = 'history_invalid' | 'job_target_unknown' | 'processor_not_configured' | 'processor_configuration_invalid' | 'public_ai_not_allowed' | 'source_reconnect_required' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'command_failed' | 'command_outcome_unknown' | 'material_save_failed' | 'material_read_failed' | 'profile_not_configured' | 'profile_unavailable' | 'account_identity_mismatch' | 'source_identity_conflict' | 'duplicate_source' | 'profile_in_use' | 'profile_account_conflict';
+export type ProblemCode = 'history_invalid' | 'processor_not_configured' | 'processor_configuration_invalid' | 'public_ai_not_allowed' | 'source_reconnect_required' | 'source_unavailable' | 'material_incomplete' | 'processing_failed' | 'youtube_rate_limited' | 'storage_unavailable' | 'command_failed' | 'command_outcome_unknown' | 'material_save_failed' | 'material_read_failed' | 'profile_not_configured' | 'profile_unavailable' | 'account_identity_mismatch' | 'source_identity_conflict' | 'duplicate_source' | 'profile_in_use' | 'profile_account_conflict';
 
 export type ProblemId = string;
 
@@ -1483,7 +1459,6 @@ export type ProblemResource = {
 export type ProblemSnapshot = {
     count: number;
     current: Array<CurrentProblem | RetryingProblem>;
-    recent: Array<FinishedProblem>;
     updated_at: Timestamp;
 };
 

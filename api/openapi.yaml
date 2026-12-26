@@ -1453,7 +1453,6 @@ paths:
                 initial_histories: []
                 problems:
                   current: []
-                  recent: []
                   count: 0
                   updated_at: '2026-10-15T10:00:00Z'
                 diagnostic_count: 0
@@ -15103,7 +15102,6 @@ components:
       type: string
       enum:
       - history_invalid
-      - job_target_unknown
       - processor_not_configured
       - processor_configuration_invalid
       - public_ai_not_allowed
@@ -15248,80 +15246,10 @@ components:
         title: Publication processing is waiting
         consequence: The saved publication remains available.
         command_id: null
-    FinishedProblem:
-      type: object
-      properties:
-        state:
-          type: string
-          const: finished
-        id:
-          $ref: '#/components/schemas/ProblemId'
-        code:
-          $ref: '#/components/schemas/ProblemCode'
-        message:
-          type: string
-        affected:
-          type: array
-          items:
-            $ref: '#/components/schemas/AffectedResource'
-        recovery:
-          type: array
-          items:
-            $ref: '#/components/schemas/RecoveryIntent'
-        created_at:
-          description: Creation time, or null when the original time is unknown.
-          anyOf:
-          - $ref: '#/components/schemas/Timestamp'
-          - type: 'null'
-        finished_at:
-          $ref: '#/components/schemas/Timestamp'
-        outcome:
-          type: string
-          enum:
-          - resolved
-          - irrelevant
-        title:
-          type: string
-          description: Human-readable subject explanation; clients branch on code, not this text.
-        consequence:
-          type: string
-          description: Current domain consequence, preserved independently of diagnostic details. No page or navigation instruction.
-        command_id:
-          anyOf:
-          - $ref: '#/components/schemas/CommandId'
-          - type: 'null'
-      required:
-      - state
-      - id
-      - code
-      - message
-      - affected
-      - recovery
-      - created_at
-      - finished_at
-      - outcome
-      - title
-      - consequence
-      - command_id
-      additionalProperties: false
-      examples:
-      - state: finished
-        id: example
-        code: processor_not_configured
-        message: example
-        affected: []
-        recovery: []
-        created_at: '2026-10-15T10:00:00Z'
-        finished_at: '2026-10-15T10:00:00Z'
-        outcome: resolved
-        title: Publication processing problem resolved
-        consequence: The obstacle no longer affects processing.
-        command_id: null
     Problem:
       oneOf:
       - $ref: '#/components/schemas/CurrentProblem'
       - $ref: '#/components/schemas/RetryingProblem'
-      - $ref: '#/components/schemas/FinishedProblem'
       examples:
       - state: current
         id: example
@@ -15342,10 +15270,6 @@ components:
             oneOf:
             - $ref: '#/components/schemas/CurrentProblem'
             - $ref: '#/components/schemas/RetryingProblem'
-        recent:
-          type: array
-          items:
-            $ref: '#/components/schemas/FinishedProblem'
         count:
           type: integer
           minimum: 0
@@ -15354,13 +15278,11 @@ components:
           $ref: '#/components/schemas/Timestamp'
       required:
       - current
-      - recent
       - count
       - updated_at
       additionalProperties: false
       examples:
       - current: []
-        recent: []
         count: 0
         updated_at: '2026-10-15T10:00:00Z'
     DiagnosticEntry:
@@ -17933,7 +17855,6 @@ components:
         initial_histories: []
         problems:
           current: []
-          recent: []
           count: 0
           updated_at: '2026-10-15T10:00:00Z'
         diagnostic_count: 0

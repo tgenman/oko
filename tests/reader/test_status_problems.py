@@ -112,7 +112,6 @@ def test_settings_error_is_durable_and_successful_retry_completes_it(tmp_path):
         assert client.patch('/api/v3/settings/oko/global', json={'theses': False}).status_code == 200
         result = client.get('/api/v3/status/details').json()['problems']
         assert result['count'] == 0
-        assert result['recent'][0]['outcome'] == 'resolved'
 
 
 def test_lost_successful_reply_is_reconciled_and_only_failed_draft_can_be_abandoned(tmp_path):
@@ -156,7 +155,6 @@ def test_lost_successful_reply_is_reconciled_and_only_failed_draft_can_be_abando
         assert client.post('/api/v3/problems/' + failed['id'] + '/abandon').status_code == 200
         result = client.get('/api/v3/status/details').json()['problems']
         assert result['count'] == 0
-        assert result['recent'][0]['outcome'] == 'irrelevant'
 
 
 def test_viewing_preserves_scoped_diagnostic_content_on_server_and_disk(tmp_path):

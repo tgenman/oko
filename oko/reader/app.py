@@ -13,7 +13,7 @@ import httpx
 from typing import Any
 
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -456,7 +456,7 @@ def create_app(
 
     if metrics is not None:
         app.add_middleware(RequestMetrics, metrics=metrics)
-    api_v3.register(app, application, wall_clock, journal)
+    api_v3.register(app, application, journal)
 
     @app.delete('/api/v3/browser-session', response_model=BrowserSessionRevoked)
     async def revoke_browser_session(request: Request) -> BrowserSessionRevoked:

@@ -2,7 +2,6 @@ from tests.support.youtube_action import youtube_action
 from tests.support.storage_action import storage_action
 from tests.support.job_claim import retry_job
 import json
-import pytest
 from oko.domain.job import Job
 from oko.storage.transaction import transaction
 from tests.support.storage import Store
@@ -58,7 +57,7 @@ def test_processor_change_invalidates_http_etag_and_rollback_preserves_it(tmp_pa
             )
         finally:
             client.portal.call(lambda: app.state.host.require_store().db.set_trace_callback(None))
-        assert not any('WHERE processor_visible ORDER BY' in sql for sql in statements)
+        assert not any('FROM jobs\n' in sql for sql in statements)
 
 
 def test_configure_codex_closes_last_preclaim_problem_before_status_get(tmp_path, postgres_url):
@@ -74,9 +73,7 @@ def test_configure_codex_closes_last_preclaim_problem_before_status_get(tmp_path
         retry_job(store, Job(job_id, 'discover', 'feed', 1), 1, 'missing', code='processor-config')
         choice = CodexChoice(model='synthetic', reasoning_effort='low', fast=False)
         storage_action(store, 'configure_codex', CodexSettings(filter=choice, theses=choice))
-        assert not store.db.execute(
-            "SELECT 1 FROM reader_problems WHERE identity='processor:configuration' AND finished IS NULL"
-        ).fetchone()
+        assert not any(p['code'] == 'processor-config' for p in store.problems.current(1))
     finally:
         store.db.close()
 
@@ -94,12 +91,11 @@ def test_mark_viewed_through_store_keeps_processor_without_status_get(tmp_path, 
                 "INSERT INTO jobs(kind,item,status,generation) VALUES ('filter','item','running',1) RETURNING id"
             ).fetchone()[0]
         retry_job(store, Job(job_id, 'filter', 'item', 1), 1, 'missing', code='processor-config')
-        row = store.db.execute(
-            "SELECT id FROM reader_problems WHERE identity='processor:configuration' AND finished IS NULL"
-        ).fetchone()
+        before = store.problems.current(1)
+        assert [p['code'] for p in before] == ['processor-config']
         with transaction(store.db):
             assert store.viewed_set(['item'])
-        assert store.db.execute('SELECT 1 FROM reader_problems WHERE id=%s AND finished IS NULL', (row[0],)).fetchone()
+        assert store.problems.current(1) == before
     finally:
         store.db.close()
 
@@ -135,18 +131,8 @@ def test_http_etag_after_caption_deadline_without_host_tick(tmp_path, postgres_u
         assert after.status_code == 200
         problem = next(p for p in after.json()['problems']['current'] if p['code'] == 'processor_not_configured')
 
-        def before_tick():
-            store = app.state.host.require_store()
-            assert not store.db.execute(
-                "SELECT 1 FROM reader_problems WHERE identity='processor:configuration' AND finished IS NULL"
-            ).fetchone()
-            store.read_versions.advance(wall=clock[0])
-            row = store.db.execute(
-                "SELECT id FROM reader_problems WHERE identity='processor:configuration' AND finished IS NULL"
-            ).fetchone()
-            assert row and row[0] == problem['id']
-
-        client.portal.call(before_tick)
+        assert problem['created_at']
+        client.portal.call(lambda: app.state.host.require_store().read_versions.advance(wall=clock[0]))
         assert client.get('/api/v3/status/details', headers={'If-None-Match': after.headers['etag']}).status_code == 304
         committed = client.get('/api/v3/status/details')
         assert committed.headers['etag'] == after.headers['etag']

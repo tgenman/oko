@@ -149,9 +149,9 @@ def test_current_schema_has_no_legacy_publication_views(connections):
         assert db.execute('SELECT viewname FROM pg_views WHERE schemaname=current_schema()').fetchall() == []
         assert (
             db.execute(
-                'SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND NOT t.tgisinternal'
-            ).fetchone()[0]
-            == 0
+                'SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND NOT t.tgisinternal'
+            ).fetchall()
+            == []
         )
 
 
@@ -225,8 +225,7 @@ def test_leftovers_are_removed_without_touching_saved_publications(connections):
                 (operation, operation, 'background', json.dumps({'operation': operation})),
             )
         db.execute("INSERT INTO telegram_read_members(feed,member) VALUES ('kept',1)")
-        migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS)
+        migrate(db, [migration for migration in MIGRATIONS if migration.version <= 132])
         assert db.execute('SELECT kind,item FROM jobs').fetchall() == [('fetch', 'p')]
         assert db.execute('SELECT id FROM reader_problems').fetchall() == [('producer:fetch',)]
         assert db.execute('SELECT id,deleted,connection FROM feeds ORDER BY id').fetchall() == [
@@ -241,3 +240,43 @@ def test_leftovers_are_removed_without_touching_saved_publications(connections):
         ).fetchall() == [('telegram_bindings',), ('telegram_claim_owners',)]
         with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
             db.execute("INSERT INTO jobs(kind,item) VALUES ('delete','x')")
+
+
+def test_problem_start_survives_the_removal_of_saved_problems(connections):
+    from oko.storage.postgres_schema import MIGRATIONS
+
+    with connections() as db:
+        migrate(db, [migration for migration in MIGRATIONS if migration.version <= 132])
+        rows = db.execute(
+            """INSERT INTO jobs(kind,item,status,reason_code,reason_message,queued_wall) VALUES
+            ('fetch','known','failed','x','x',500),('download_media','queued','pending','x',NULL,600),
+            ('theses','healthy','done',NULL,NULL,700),('filter','cancelled','cancelled','x','x',800) RETURNING id,item"""
+        ).fetchall()
+        known = next(identity for identity, item in rows if item == 'known')
+        db.execute(
+            "INSERT INTO reader_problems(id,identity,origin,body,created) VALUES ('p','p','background',%s,100)",
+            (json.dumps({'operation': 'producer:fetch', 'fetch_job_id': str(known)}),),
+        )
+        db.execute(
+            "INSERT INTO reader_problems(id,identity,origin,body,created) VALUES ('pause','youtube:admission','background','{}',80)"
+        )
+        db.execute("UPDATE youtube_access SET blocked_until=200,youtube_admission_problem_id='pause' WHERE id=1")
+        original = dict(db.execute('SELECT key,value FROM state').fetchall())
+        db.execute(
+            "INSERT INTO state(key,value) VALUES ('fetch-problems-recovered-v2','1'),('subtitle:reservation:x','1')"
+        )
+        db.execute(
+            "INSERT INTO reader_action_results(id,identity,body,started,result) VALUES ('a','a','{}',1,'pending')"
+        )
+        migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS)
+        assert dict(db.execute('SELECT item,problem_since FROM jobs').fetchall()) == {
+            'known': 100,
+            'queued': 600,
+            'healthy': None,
+            'cancelled': None,
+        }
+        assert db.execute('SELECT blocked_since,blocked_until FROM youtube_access').fetchone() == (80, 200)
+        assert db.execute("SELECT to_regclass('reader_problems')").fetchone() == (None,)
+        assert dict(db.execute('SELECT key,value FROM state').fetchall()) == original
+        assert db.execute('SELECT result FROM reader_action_results').fetchone() == ('unknown',)

@@ -744,10 +744,6 @@ export type Problem = {
    */
   created_at: number;
   /**
-   * Finished At
-   */
-  finished_at: number | null;
-  /**
    * Id
    */
   id: string;
@@ -768,10 +764,6 @@ export type Problem = {
    */
   operation?: string;
   /**
-   * Outcome
-   */
-  outcome: 'resolved' | 'irrelevant' | null;
-  /**
    * Reason
    */
   reason?: string;
@@ -786,7 +778,7 @@ export type Problem = {
   /**
    * State
    */
-  state: 'current' | 'retrying' | 'finished';
+  state: 'current' | 'retrying';
   /**
    * Title
    */
@@ -845,10 +837,6 @@ export type ProblemSnapshot = {
    * Current
    */
   current: Array<Problem>;
-  /**
-   * Recent
-   */
-  recent: Array<Problem>;
   /**
    * Updated At
    */

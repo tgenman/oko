@@ -3,7 +3,6 @@ import type {Problem} from './scenario-data';
 import type {ReaderFixture} from './support.ts';
 import {test} from 'node:test';
 import {reader, material, expect} from './support.ts';
-import {artifactPath} from './artifacts.ts';
 
 const modelProblem: Problem = {
   id: 'processor:codex-choice',
@@ -17,12 +16,10 @@ const modelProblem: Problem = {
   created_at: 1800000000,
   next_at: null,
   state: 'current',
-  finished_at: null,
-  outcome: null,
 };
-async function status(r: ReaderFixture, current: Problem[], recent: Problem[] = []) {
+async function status(r: ReaderFixture, current: Problem[]) {
   await r.page.evaluate(
-    ({current, recent}) =>
+    ({current}) =>
       readerTransport.replies.set('/api/v3/status', {
         body: {
           stage: 'Готово',
@@ -30,10 +27,10 @@ async function status(r: ReaderFixture, current: Problem[], recent: Problem[] = 
           sources: [],
           ready_sources: 1,
           total_sources: 1,
-          problems: {current, recent, count: current.length, updated_at: 1800000000},
+          problems: {current, count: current.length, updated_at: 1800000000},
         },
       }),
-    {current, recent},
+    {current},
   );
 }
 
@@ -101,7 +98,7 @@ test('offline state keeps last problems without a false zero and distinguishes a
   }
 });
 
-test('expanded completion stays in place until collapsed and new problems do not replace focus', async () => {
+test('expanded problem keeps focus across updates and disappears when resolved', async () => {
   const r = await reader();
   try {
     await r.start([]);
@@ -109,15 +106,16 @@ test('expanded completion stays in place until collapsed and new problems do not
     await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 1');
     await openAdmin(r.page);
     await r.page.locator('#status-toggle').click();
-    const summary = r.page.locator('.status-details summary');
+    const summary = r.page.locator('[data-problem-id="' + modelProblem.id + '"] summary');
     await summary.click();
-    await status(r, [], [{...modelProblem, state: 'finished', finished_at: 1800000010, outcome: 'resolved'}]);
-    await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 0');
+    await status(r, [{...modelProblem, id: 'another'}, modelProblem]);
+    await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 2');
     await expect(summary).toBeFocused();
-    await expect(r.page.locator('.status-group .status-finished')).toHaveCount(1);
-    await summary.click();
-    await expect(r.page.locator('.status-group .status-finished')).toHaveCount(0);
-    await expect(r.page.locator('.status-recent')).toBeVisible();
+    await expect(summary.locator('..')).toHaveAttribute('open', '');
+    await status(r, []);
+    await expect(r.page.locator('#status-toggle')).toHaveText('Problems · 0');
+    await expect(r.page.locator('.status-problem')).toHaveCount(0);
+    await expect(r.page.locator('.status-empty')).toBeVisible();
     expect(r.errors).toEqual([]);
   } finally {
     await r.close();

@@ -1,6 +1,5 @@
 """Conditional HTTP delivery, storage identity and publication changes."""
 
-import time
 from fastapi.testclient import TestClient
 from tests.support.reader import HEADERS
 from tests.support.reading_cost import library, traced_app, wait_for_recovery
@@ -164,35 +163,5 @@ def test_card_ignores_removed_linked_changed_flag(tmp_path):
             assert after.status_code in (200, 304)
             if after.status_code == 200:
                 assert 'changed' not in after.json()['items'][0]
-        finally:
-            client.portal.call(app.state.host.execution._actions.release)
-
-
-def test_status_etag_expires_finished_problem_without_background_write(tmp_path):
-    from tests.support.codex import CodexService, configure_codex
-
-    wall = [1800000000.0]
-    app = traced_app(tmp_path, codex_client=CodexService(), wall_clock=lambda: wall[0])
-    with TestClient(app, headers=HEADERS) as client:
-        assert client.patch('/api/v3/settings/oko/global', json={'theses': True}).status_code == 200
-        assert client.get('/api/v3/status/details').json()['problems']['current']
-        configure_codex(client)
-        finished = client.get('/api/v3/status/details')
-        assert finished.json()['problems']['recent']
-
-        async def hold():
-            await app.state.host.execution._actions.acquire()
-
-        client.portal.call(hold)
-        try:
-            client.portal.call(lambda: setattr(app.state.host.execution, 'reader_advance', None))
-            stable = client.get('/api/v3/status/details')
-            assert (
-                client.get('/api/v3/status/details', headers={'If-None-Match': stable.headers['ETag']}).status_code
-                == 304
-            )
-            wall[0] += 86400
-            expired = client.get('/api/v3/status/details', headers={'If-None-Match': stable.headers['ETag']})
-            assert expired.status_code == 200 and expired.json()['problems']['recent'] == []
         finally:
             client.portal.call(app.state.host.execution._actions.release)

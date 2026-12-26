@@ -1,15 +1,13 @@
 """Durable, bounded collection attempts; independent of processing and read sync."""
 
+from oko.storage.job_writes import execute as job_write
 from oko.storage.database import Connection, Row
 from oko.domain.job import TELEGRAM_ONLY
 from collections.abc import Callable
 from datetime import datetime, timezone
 import json
-from typing import Any, TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from oko.storage.store import Store
-from oko.diagnostics import redact, exception_details
+from typing import Any
+from oko.diagnostics import redact
 
 
 def timestamp(value: float | None) -> str | None:
@@ -22,8 +20,8 @@ def clipped(value: str, limit: int) -> tuple[str, bool]:
 
 
 class CollectionStatus:
-    def __init__(self, db: Connection, clock: Callable[[], float], wall: Callable[[], float], store: 'Store') -> None:
-        self.db, self.clock, self.wall, self.store = db, clock, wall, store
+    def __init__(self, db: Connection, clock: Callable[[], float], wall: Callable[[], float]) -> None:
+        self.db, self.clock, self.wall = db, clock, wall
 
     def read(self, job: int) -> dict[str, Any]:
         row = self.db.execute('SELECT collection_attempt FROM jobs WHERE id = %s', (job,)).fetchone()
@@ -49,34 +47,13 @@ class CollectionStatus:
         from oko.storage import memberships
 
         memberships.lock_graph(self.db)
-        changed = self.db.execute(
-            """UPDATE jobs SET feed_id=%s,collection_attempt=%s::jsonb WHERE id=%s
-            AND CASE WHEN kind IN ('fetch','download_media','filter','theses') AND reason_code LIKE 'source-%%' AND feed_id IS DISTINCT FROM %s
-                THEN pg_advisory_xact_lock(hashtextextended(current_schema(),5713747719990890568))::text IS NOT NULL ELSE TRUE END
-            RETURNING OLD.feed_id AS previous_feed,OLD.reason_code AS previous_code,kind,item""",
-            (feed, json.dumps(data), job, feed),
-        ).fetchone()
-        if changed is None:
+        changed = job_write(
+            self.db,
+            'UPDATE jobs SET feed_id=%s,collection_attempt=%s::jsonb WHERE id=%s',
+            (feed, json.dumps(data), job),
+        )
+        if not changed.rowcount:
             raise LookupError('Collection job no longer exists')
-        if (
-            changed['kind'] in ('fetch', 'download_media', 'filter', 'theses')
-            and (changed['previous_code'] or '').startswith('source-')
-            and changed['previous_feed'] != feed
-        ):
-            from oko.storage import source_groups
-
-            old = source_groups.previous_feed_groups(self.store, job, changed['previous_feed'])
-            if old:
-                kind, evidence = old
-                before = set(evidence)
-                after = source_groups.job_keys(self.store, job)
-                complete = source_groups.sync_transition(
-                    self.store, kind, before, after, self.wall(), evidence=evidence
-                )
-                self.db.execute('UPDATE jobs SET source_event_owned=(%s=1) WHERE id=%s', (complete, job))
-        mark = getattr(self.db, 'incomplete_job_mark', None)
-        if mark is not None and changed['previous_feed'] != feed:
-            mark(changed['kind'], changed['item'], job)
 
     def finish(self, job: Any, feed: str, data: dict[str, Any], elapsed: float, observation: dict[str, Any]) -> None:
         if not self.db.transaction_depth:

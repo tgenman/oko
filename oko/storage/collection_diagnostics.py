@@ -1,7 +1,6 @@
 """Storage-only snapshots needed to reconcile work after publication writes."""
 
 from dataclasses import dataclass, field, fields
-from typing import Any
 
 from oko.domain.collection import CollectionEffects
 
@@ -9,14 +8,6 @@ from oko.domain.collection import CollectionEffects
 @dataclass
 class CollectionDiagnostics(CollectionEffects):
     title_only_changes: set[str] = field(default_factory=set)
-    fetch_problems_before: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
-    fetch_problems_checked: set[int] = field(default_factory=set)
-    media_problems_before: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
-    media_problems_checked: set[int] = field(default_factory=set)
-    processing_problems_before: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
-    processing_problems_checked: set[int] = field(default_factory=set)
-    source_groups_before: dict[int, tuple[str, set[str]]] = field(default_factory=dict)
-    source_evidence_before: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
 
     def domain_effects(self) -> CollectionEffects:
         # The Job owner retains this storage-only snapshot; the service receives

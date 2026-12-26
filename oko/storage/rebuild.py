@@ -1,7 +1,6 @@
 """Atomic acceptance of a complete, separately prepared replacement set."""
 
 from collections.abc import Callable
-from typing import Any
 from oko.collection.rebuild_types import PreparedReplacement
 from oko.domain.collection import CollectionEffects
 from oko.storage.collection_diagnostics import CollectionDiagnostics
@@ -92,7 +91,7 @@ class RebuildRepository:
                     self._db,
                     """INSERT INTO jobs(kind,item,status,reason_code,reason_message) VALUES ('download_media',%s,'done',%s,%s)
                     ON CONFLICT(kind,item) DO UPDATE SET status='done',generation=jobs.generation+1,
-                      reason_code=excluded.reason_code,reason_message=excluded.reason_message,next=0,retry_at=NULL""",
+                      reason_code=excluded.reason_code,reason_message=excluded.reason_message,problem_since=NULL,next=0,retry_at=NULL""",
                     (
                         value.identity,
                         'subtitles_absent' if value.issue else None,

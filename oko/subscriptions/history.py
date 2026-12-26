@@ -5,11 +5,10 @@ from oko.domain.initial_history import History as HistoryFacts
 from dataclasses import dataclass
 from oko.storage.source_configuration import changed as source_changed
 from oko.storage.reader_status import changed as status_changed
-from datetime import date, datetime, time, timezone
+from datetime import datetime, timezone
 import json
 import secrets
 from typing import Any, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from oko.collection.telegram.contracts import HistorySelection
 
@@ -499,8 +498,7 @@ class History:
                 """SELECT target.feed FROM unnest(%s::text[]) AS target(feed)
             WHERE EXISTS (SELECT 1 FROM feeds f WHERE f.id=target.feed AND f.initial_history_expected)
                OR EXISTS (SELECT 1 FROM history_members m WHERE m.feed=target.feed)
-               OR EXISTS (SELECT 1 FROM history_deferred_events e WHERE e.feed=target.feed)
-               OR EXISTS (SELECT 1 FROM reader_problems p WHERE p.identity='history-invalid:'||target.feed AND p.finished IS NULL)""",
+               OR EXISTS (SELECT 1 FROM history_deferred_events e WHERE e.feed=target.feed)""",
                 (feeds,),
             )
         }

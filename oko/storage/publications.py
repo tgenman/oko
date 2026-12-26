@@ -11,18 +11,15 @@ from datetime import datetime, timezone
 from oko.storage import processing_input as publication_input
 from dataclasses import dataclass, replace
 import json
-import os
-from pathlib import Path
-import shutil
 from typing import Any, TYPE_CHECKING
 from uuid import uuid4
 
 from oko.storage.collection_diagnostics import CollectionDiagnostics
 from oko.domain.publication import PublicationIdentityConflict
-from oko.collection.adapters import ExternalKey, ExternalReference, Platform, PublicationContent
+from oko.collection.adapters import ExternalReference, PublicationContent
 from oko.collection.telegram.adapter import reference
 from oko.storage import publication_links, material_read, memberships
-from oko.storage.reading import reading_value
+from oko.storage.job_writes import execute as job_write, problem_since
 from oko.storage.reader_status import changed as status_changed
 
 if TYPE_CHECKING:
@@ -40,14 +37,6 @@ class PreparedPublication:
 @dataclass
 class DiscoveryProjection:
     item: str
-    fetch_problem_job: int | None = None
-    fetch_problem_children: tuple[str, ...] = ()
-    media_problem_exists: bool = False
-    media_problem_children: tuple[str, ...] = ()
-    processing_problem_exists: bool = False
-    source_problem_exists: bool = False
-    new_source_jobs: tuple[int, ...] = ()
-    processing_problem_children: tuple[str, ...] = ()
     content: PreparedPublication | None = None
 
 
@@ -143,35 +132,23 @@ class Publications:
         """Invalidate old opaque descriptions atomically with a binding change."""
         db = self.store.db
         db.execute("UPDATE feeds SET cursor = '' WHERE id = %s", (feed,))
-        from oko.storage.job_writes import execute as job_write
-        from oko.storage.media_job_problems import previous_candidates
-        from oko.storage import source_groups
 
-        jobs = db.execute(
-            """SELECT j.id FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id
-            JOIN publications p ON p.id=m.publication_id WHERE p.feed_id=%s AND m.status<>'ready'""",
-            (feed,),
-        ).fetchall()
-        previous = {row['id']: previous_candidates(self.store, row['id'], self.store.wall_clock()) for row in jobs}
-        changed = job_write(
+        job_write(
             db,
-            """INSERT INTO jobs(kind,item,status,reason_code,reason_message)
-            SELECT 'download_media',m.id,'unavailable','media-metadata-changed','Обновляется описание вложения после смены доступа'
+            """INSERT INTO jobs(kind,item,status,reason_code,reason_message,problem_since)
+            SELECT 'download_media',m.id,'unavailable','media-metadata-changed','Обновляется описание вложения после смены доступа',current_setting('oko.wall')::double precision
             FROM media_files m JOIN publications p ON p.id=m.publication_id
             WHERE p.feed_id=%s AND m.status<>'ready'
             ON CONFLICT(kind,item) DO UPDATE SET status='unavailable',generation=jobs.generation+1,
                 reason_code=excluded.reason_code,
-                reason_message=excluded.reason_message
-            RETURNING id,OLD.reason_code AS previous_code""",
+                reason_message=excluded.reason_message,problem_since="""
+            + problem_since('excluded.reason_code'),
             (feed,),
-        ).fetchall()
+        )
         db.execute(
             "UPDATE media_files SET status='unavailable' WHERE status<>'ready' AND publication_id IN (SELECT id FROM publications WHERE feed_id=%s)",
             (feed,),
         )
-        source_groups.sync_changed_rows(self.store, list(changed), self.store.wall_clock())
-        for row in changed:
-            self.store.problems.sync_media_problem(row['id'], previous.get(row['id'], []), self.store.wall_clock())
         db.execute(
             "UPDATE publications SET status = 'pending_collection' WHERE id IN (SELECT p.id FROM publications p WHERE p.feed_id=%s)",
             (feed,),
@@ -187,15 +164,10 @@ class Publications:
             described = publication if 'blocks' in publication.content else None
             if identity in plans:
                 continue
-            proposed_item = str(uuid4())
-            checked = self.store.db.execute(
-                """SELECT id,ARRAY[]::bigint[] AS source_jobs FROM publications
-                WHERE platform=%s AND external_id=%s
-                UNION ALL SELECT NULL::text,ARRAY(SELECT id FROM jobs WHERE item=%s AND reason_code LIKE 'source-%%')""",
-                (ref.key.platform.value, ref.key.external_id, proposed_item),
+            existing = self.store.db.execute(
+                'SELECT id FROM publications WHERE platform=%s AND external_id=%s',
+                (ref.key.platform.value, ref.key.external_id),
             ).fetchall()
-            new_source_jobs = next(row['source_jobs'] for row in checked if row['id'] is None)
-            existing = [row for row in checked if row['id'] is not None]
             if ref.key.platform.value == 'telegram' and members:
                 overlap = self.store.db.execute(
                     """SELECT i.id,i.platform,i.external_id FROM publications i
@@ -214,37 +186,13 @@ class Publications:
                     )
             if len(existing) > 1:
                 raise ValueError('Conflicting publication identity or Telegram album membership')
-            item = existing[0]['id'] if existing else proposed_item
+            item = existing[0]['id'] if existing else str(uuid4())
             plan = DiscoveryProjection(item)
-            if not existing:
-                plan.new_source_jobs = tuple(new_source_jobs)
             current = (
-                self.store.db.execute(
-                    """SELECT content,status,
-                EXISTS (SELECT 1 FROM jobs j WHERE j.item=publications.id AND j.kind<>'download_media' AND j.reason_code LIKE 'source-%%') OR EXISTS (SELECT 1 FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=publications.id AND j.reason_code LIKE 'source-%%') OR EXISTS (SELECT 1 FROM publication_links l JOIN jobs j ON j.item=l.target_publication_id AND j.kind<>'download_media' AND j.reason_code LIKE 'source-%%' WHERE l.source_publication_id=publications.id) OR EXISTS (SELECT 1 FROM publication_links l JOIN media_files m ON m.publication_id=l.target_publication_id JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE l.source_publication_id=publications.id AND j.reason_code LIKE 'source-%%') AS source_problem_exists,
-                (EXISTS (SELECT 1 FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=publications.id AND (((m.resource_key='youtube:subtitles' OR j.media_null_owned) AND j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%')))) AS media_problem_exists,
-                ARRAY(SELECT DISTINCT m.publication_id FROM publication_links l JOIN media_files m ON m.publication_id=l.target_publication_id JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE l.source_publication_id=publications.id AND (((m.resource_key='youtube:subtitles' OR j.media_null_owned) AND j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%'))) AS media_problem_children,
-                EXISTS (SELECT 1 FROM jobs j WHERE j.kind IN ('filter','theses') AND j.item=publications.id AND (((j.reason_code='' OR (j.reason_code IS NULL AND j.reason_message IS NOT NULL))) OR (j.reason_code IS NOT NULL AND j.reason_code<>'' AND j.reason_code NOT LIKE 'source-%%' AND j.reason_code NOT IN ('processor-config','ai-permission','codex-choice','youtube-admission')))) AS processing_problem_exists,
-                ARRAY(SELECT DISTINCT j.item FROM publication_links l JOIN jobs j ON j.kind IN ('filter','theses') AND j.item=l.target_publication_id WHERE l.source_publication_id=publications.id AND (((j.reason_code='' OR (j.reason_code IS NULL AND j.reason_message IS NOT NULL))) OR (j.reason_code IS NOT NULL AND j.reason_code<>'' AND j.reason_code NOT LIKE 'source-%%' AND j.reason_code NOT IN ('processor-config','ai-permission','codex-choice','youtube-admission')))) AS processing_problem_children,
-                (SELECT j.id FROM jobs j WHERE j.kind='fetch' AND j.item=publications.id AND ((j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%' AND j.reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config')))) AS fetch_problem_job,
-                ARRAY(SELECT j.item FROM LATERAL
-                      (SELECT target_publication_id FROM publication_links WHERE source_publication_id=publications.id ORDER BY target_publication_id OFFSET 0) l
-                      CROSS JOIN LATERAL (SELECT j.item FROM jobs j WHERE j.item=l.target_publication_id AND j.kind='fetch'
-                          AND ((j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%' AND j.reason_code NOT IN ('codex-choice','ai-permission','youtube-admission','processor-config'))) OFFSET 0) j) AS fetch_problem_children
-                FROM publications WHERE id = %s""",
-                    (item,),
-                ).fetchone()
+                self.store.db.execute('SELECT content,status FROM publications WHERE id = %s', (item,)).fetchone()
                 if existing
                 else None
             )
-            if current:
-                plan.fetch_problem_job = current['fetch_problem_job']
-                plan.fetch_problem_children = tuple(current['fetch_problem_children'])
-                plan.media_problem_exists = bool(current['media_problem_exists'])
-                plan.media_problem_children = tuple(current['media_problem_children'])
-                plan.processing_problem_exists = bool(current['processing_problem_exists'])
-                plan.source_problem_exists = bool(current['source_problem_exists'])
-                plan.processing_problem_children = tuple(current['processing_problem_children'])
             refresh = bool(
                 current
                 and described
@@ -370,40 +318,9 @@ class Publications:
         store = self.store
         old = expect_row(
             store.db.execute(
-                """SELECT p.content,p.platform,p.title,p.status,p.feed_id,
-            EXISTS (SELECT 1 FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=p.id AND j.reason_code LIKE 'source-%%') AS source_media_exists,
-            ARRAY(SELECT j.id FROM jobs j WHERE j.kind='download_media' AND j.item=ANY(%s) AND j.reason_code LIKE 'source-%%' AND NOT EXISTS (SELECT 1 FROM media_files m WHERE m.id=j.item)) AS source_orphan_jobs,
-            (EXISTS (SELECT 1 FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id
-            WHERE m.publication_id=p.id AND (((m.resource_key='youtube:subtitles' OR j.media_null_owned) AND j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%')))) AS media_problem_exists,
-            ARRAY(SELECT j.id FROM jobs j WHERE j.kind='download_media' AND j.item=ANY(%s) AND ((j.media_null_owned AND j.reason_code IS NULL AND j.reason_message IS NOT NULL) OR (j.reason_code IS NOT NULL AND j.reason_code NOT LIKE 'source-%%')) AND NOT EXISTS (SELECT 1 FROM media_files m WHERE m.id=j.item)) AS orphan_media_jobs
-            FROM publications p WHERE p.id=%s""",
-                ([row['id'] for row in media], [row['id'] for row in media], item),
+                'SELECT content,platform,title,status,feed_id FROM publications WHERE id=%s', (item,)
             ).fetchone()
         )
-        if old['source_media_exists']:
-            publication_links.capture_source_groups(store, effects, {item})
-        if old['source_orphan_jobs']:
-            from oko.storage import source_groups
-
-            ids = [job_id for job_id in old['source_orphan_jobs'] if job_id not in effects.source_groups_before]
-            for start in range(0, len(ids), 400):
-                group = ids[start : start + 400]
-                effects.source_groups_before.update(source_groups.job_keys_many(store, group))
-                evidence = source_groups.job_evidence_many(store, [(job_id, None) for job_id in group])
-                for key, objects in evidence.items():
-                    effects.source_evidence_before.setdefault(key, set()).update(objects)
-        if old['media_problem_exists']:
-            publication_links.capture_media_problems(store, effects, {item})
-        if old['orphan_media_jobs']:
-            from oko.storage.media_job_problems import managed_candidates
-
-            for job_id in old['orphan_media_jobs']:
-                if job_id in effects.media_problems_checked:
-                    continue
-                effects.media_problems_checked.add(job_id)
-                previous_problems = managed_candidates(store, job_id, store.wall_clock())
-                if previous_problems:
-                    effects.media_problems_before[job_id] = previous_problems
         links_changed = False if preserve_processing else publication_links.sync(store, item, prepared.links, effects)
         content['blocks'] = [block for block in content.get('blocks', []) if block.get('type') != 'publication']
         content['blocks'].extend(
@@ -424,22 +341,16 @@ class Publications:
             if row['id'] not in retained
         ]
         if removed:
-            store.db.execute(
+            job_write(
+                store.db,
                 """INSERT INTO jobs(kind,item,status,payload)
                 SELECT 'download_media',m.id,'cancelled',jsonb_build_object('retired_media_key',m.storage_key)
                 FROM media_files m WHERE m.id=ANY(%s)
                 ON CONFLICT(kind,item) DO UPDATE SET status='cancelled',generation=jobs.generation+1,
+                  reason_code=NULL,reason_message=NULL,problem_since=NULL,
                   payload=jsonb_set(jobs.payload,'{retired_media_key}',excluded.payload->'retired_media_key')""",
                 (removed,),
             )
-        processor_jobs = [
-            row['id']
-            for row in store.db.execute(
-                "SELECT j.id FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND j.processor_visible",
-                (item,),
-            )
-        ]
-        store.problems.capture_processor_histories(processor_jobs, store.wall_clock())
         store.db.execute('DELETE FROM media_files WHERE publication_id = %s', (item,))
         for row in media:
             if (
@@ -474,9 +385,6 @@ class Publications:
             if title_only:
                 effects.title_only_changes.add(item)
             effects.source_title_changes[item] = title_only
-        from oko.storage.incomplete_index import save_class
-
-        save_class(store.db, item, content)
         if not preserve_processing and previous and old['platform'] != 'youtube' and previous_title != prepared.title:
             metadata_row = expect_row(
                 store.db.execute('SELECT processing_metadata FROM publications WHERE id = %s', (item,)).fetchone()

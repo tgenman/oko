@@ -2,10 +2,9 @@
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
 import json
 
-from oko.collection.adapters import ExternalReference, PublicationContent
+from oko.collection.adapters import PublicationContent
 from oko.collection.telegram.contracts import HistoryEnvelope
 from oko.domain.collection import CollectionEffects
 from oko.storage.collection_diagnostics import CollectionDiagnostics
@@ -96,7 +95,6 @@ class DiscoveryRepository:
             if plan is None:
                 continue
             item = plan.item
-            self._effects.discovery(item, plan, effects)
             initial = (
                 {'extra': {'telegram': {'members': list(members)}}} if ref.key.platform.value == 'telegram' else {}
             )

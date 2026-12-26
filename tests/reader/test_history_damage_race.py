@@ -24,12 +24,12 @@ def test_status_revalidates_after_history_changes_during_projection(tmp_path, in
             if initially_damaged:
                 with store.db:
                     store.db.execute('UPDATE initial_history SET selection=%s WHERE feed=%s', ('{}', feeds[0]))
-            previous = store.problems.candidates
+            previous = store.problems.current
             fired = False
 
             def interleave(now):
                 nonlocal fired
-                candidates = previous(now)
+                found = previous(now)
                 if not fired:
                     fired = True
                     with psycopg.connect(dsn, autocommit=True) as other:
@@ -37,9 +37,9 @@ def test_status_revalidates_after_history_changes_during_projection(tmp_path, in
                             'UPDATE initial_history SET selection=%s WHERE feed=%s',
                             (original if initially_damaged else '{}', feeds[0]),
                         )
-                return candidates
+                return found
 
-            store.problems.candidates = interleave
+            store.problems.current = interleave
             return original, previous
 
         original, previous = client.portal.call(install)
@@ -47,10 +47,10 @@ def test_status_revalidates_after_history_changes_during_projection(tmp_path, in
             first = client.get('/api/v3/status/details')
             assert first.status_code == 200, first.text
 
-            def restore_candidates():
-                app.state.host.require_store().problems.candidates = previous
+            def restore_current():
+                app.state.host.require_store().problems.current = previous
 
-            client.portal.call(restore_candidates)
+            client.portal.call(restore_current)
             refreshed = client.get('/api/v3/status/details', headers={'If-None-Match': first.headers['ETag']})
             assert refreshed.status_code == 200, refreshed.text
             histories = {value['feed_id']: value['history']['state'] for value in refreshed.json()['initial_histories']}
@@ -61,7 +61,7 @@ def test_status_revalidates_after_history_changes_during_projection(tmp_path, in
 
             def restore():
                 store = app.state.host.require_store()
-                store.problems.candidates = previous
+                store.problems.current = previous
                 with store.db:
                     store.db.execute('UPDATE initial_history SET selection=%s WHERE feed=%s', (original, feeds[0]))
 
