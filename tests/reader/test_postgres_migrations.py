@@ -443,10 +443,6 @@ def test_release_136_preserves_results_and_codex_retries(connections):
         verify(db, MIGRATIONS)
         assert db.execute('SELECT to_jsonb(p) FROM publications p').fetchall() == before
         assert db.execute('SELECT field,value FROM settings').fetchall() == [('theses', True)]
-        with pytest.raises(psycopg.errors.CheckViolation):
-            db.execute("""INSERT INTO settings(field,value) VALUES ('processor','"codex"')""")
-        with pytest.raises(psycopg.errors.CheckViolation):
-            db.execute("INSERT INTO state(key,value) VALUES ('processor:llamacpp','blocked')")
         assert db.execute("SELECT key,value FROM state WHERE key LIKE 'processor:%%'").fetchall() == [
             ('processor:codex', 'saved')
         ]

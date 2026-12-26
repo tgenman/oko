@@ -20,7 +20,7 @@ def saved_library(root: Path, per_feed: int) -> dict[str, object]:
     """Clone one real accepted publication into a closed synthetic library."""
     from uuid import uuid4
 
-    from oko.subscriptions.subscriptions import AddFeed
+    from oko.subscriptions.subscriptions import AddFeed, FeedPatch
     from tests.support.collection_acceptance import discovered
     from tests.support.source import publication, publication_packet
 
@@ -40,6 +40,7 @@ def saved_library(root: Path, per_feed: int) -> dict[str, object]:
                     ),
                 )['id']
             )
+            subscription_action(store, 'patch_feed', feeds[-1], FeedPatch(public_ai=True))
         subscription_action(store, 'update_settings', 'oko', 'global', Overrides(theses=False, prompt_filters=''))
         with transaction(store.db):
             store.collection_jobs.enqueue_discovery(feeds[0])
