@@ -4,7 +4,7 @@ import httpx
 
 from tests.support.app import create_app
 from tests.support.telegram import configure_fast_web, settled
-from tests.support.telegram_web import AUDIO
+from tests.support.telegram_web import AUDIO, VIDEO
 from tests.support.telegram_web import external_page as page
 from tests.support.v3 import TestClient
 
@@ -100,3 +100,42 @@ def test_external_document_metadata_text_and_restart(tmp_path):
             == media
         )
         assert client.get('/api/v3/status/details').json()['problems']['count'] == 0
+
+
+def test_local_video_copy_wins_over_later_web_restriction(tmp_path):
+    restricted = [False]
+
+    def response(request):
+        if request.url.host == 'cdn.example':
+            return httpx.Response(200, content=b'local-video', headers={'content-type': 'video/mp4'})
+        body = (
+            VIDEO
+            if restricted[0]
+            else '<a class="tgme_widget_message_video_player"><video src="https://cdn.example/video.mp4"></video></a>'
+        )
+        return httpx.Response(
+            200, text=page([(11, 'Same own text' + body)], before=int(request.url.params.get('before', '0')))
+        )
+
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
+        headers={'Authorization': 'Bearer test'},
+    ) as client:
+        configure_fast_web(client)
+        client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
+        card = settled(client)[0]
+        path = '/api/v3/publication/' + card['id']
+
+        def local_video(publication):
+            video = next(m for m in publication['media'] if m['kind'] == 'video' and m['url'])
+            return client.get(video['url']).content
+
+        assert local_video(client.get(path).json()) == b'local-video'
+        restricted[0] = True
+        assert client.post('/api/v3/materials/' + card['id'] + '/retry').status_code == 200
+        settled(client, timeout=15)
+        second = client.get(path).json()
+        assert not any(block['type'] == 'external_media' for block in second['content'].get('blocks', []))
+        assert local_video(second) == b'local-video'
+        problems = client.get('/api/v3/status/details').json()['problems']
+        assert problems['count'] == 0, problems

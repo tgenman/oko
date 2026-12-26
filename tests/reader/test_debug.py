@@ -77,3 +77,30 @@ def test_handled_api_errors_record_once_and_disk_failure_does_not_break_reader(t
         assert client.get('/api/v3/diagnostics').json()['persistence_error']
         temporary.rmdir()
         assert not client.get('/api/v3/diagnostics').json()['persistence_error']
+
+
+def test_debug_captures_background_traceback_and_survives_restart(tmp_path):
+    from tests.support.reader import wait_for
+
+    class Broken:
+        changes = None
+
+        async def discover(self, cursor):
+            raise RuntimeError('broken collector test-secret')
+
+        async def fetch(self, publication):
+            raise AssertionError('not reached')
+
+    with TestClient(create_app(tmp_path, source=Broken(), token='test-secret'), headers=HEADERS) as client:
+        assert client.get('/api/v3/diagnostics', headers={'Authorization': ''}).status_code == 403
+        errors = wait_for(client, lambda: client.get('/api/v3/diagnostics').json()['groups'])
+        response = client.get('/api/v3/diagnostics')
+        assert response.status_code == 200
+        assert 'broken collector' in errors[-1]['message']
+        assert 'RuntimeError' in errors[-1]['traceback']
+        assert 'discover' in errors[-1]['traceback']
+        assert 'test-secret' not in response.text
+        client.post('/api/v3/stop')
+        assert client.get('/api/v3/diagnostics').json()['groups'] == errors
+    with TestClient(create_app(tmp_path, token='test-secret'), headers=HEADERS) as client:
+        assert client.get('/api/v3/diagnostics').json()['groups'] == errors

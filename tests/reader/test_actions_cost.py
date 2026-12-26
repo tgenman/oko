@@ -118,3 +118,48 @@ def test_idle_collection_and_processing_do_not_open_write_transactions(tmp_path)
     finally:
         store.db.trace = None
         store.db.close()
+
+
+def test_scoped_stop_checks_only_affected_publications(tmp_path, postgres_url, monkeypatch):
+    from oko.storage.processing import processing_input
+    from oko.storage.transaction import transaction
+    from tests.support.storage import Store
+
+    store = Store(tmp_path, lambda _: None, database_url=postgres_url)
+    checked = []
+    actual_revision = processing_input.ProcessingInputs.revision
+
+    def record_revision(store, item):
+        checked.append(item)
+        return actual_revision(store, item)
+
+    monkeypatch.setattr(processing_input.ProcessingInputs, 'revision', record_revision)
+    try:
+        with transaction(store.db):
+            store.db.execute(
+                "INSERT INTO feeds(id,platform,external_id) VALUES ('target','rss','target'),('other','rss','other')"
+            )
+            for number in range(3):
+                item = 'p' + str(number)
+                feed = 'target' if number == 0 else 'other'
+                store.db.execute(
+                    "INSERT INTO publications(id,platform,external_id,feed_id,content) VALUES (%s,'rss',%s,%s,%s::jsonb)",
+                    (item, item, feed, '{"blocks":[],"extra":{}}'),
+                )
+                store.db.execute(
+                    "INSERT INTO jobs(kind,item,status,payload) VALUES ('theses',%s,'pending','{\"input_revision\":\"stale\"}')",
+                    (item,),
+                )
+            store.db.execute(
+                "INSERT INTO publication_links(source_publication_id,target_publication_id) VALUES ('p1','p0')"
+            )
+        with transaction(store.db):
+            store.jobs.invalidate_processing(set())
+        assert checked == []
+        with transaction(store.db):
+            store.jobs.invalidate_processing({'target'})
+        assert set(checked) == {'p0', 'p1'}
+        rows = store.db.execute("SELECT item,generation FROM jobs WHERE kind='theses' ORDER BY item").fetchall()
+        assert dict((row['item'], row['generation']) for row in rows) == {f'p{n}': int(n in (0, 1)) for n in range(3)}
+    finally:
+        store.db.close()

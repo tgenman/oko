@@ -131,6 +131,12 @@ def test_rss_cursor_rejects_another_feed_and_invalid_external_reference():
     with pytest.raises(AdapterException) as caught:
         asyncio.run(adapter.fetch(malformed))
     assert caught.value.issue.code == 'invalid-reference'
+    # A valid feed URL alone cannot identify an article.
+    for identity in ('', 42):
+        key = ExternalKey(Platform.rss, json.dumps([feed.reference.url, identity]))
+        with pytest.raises(AdapterException) as caught:
+            asyncio.run(adapter.fetch(ExternalReference(key, feed.reference.url)))
+        assert caught.value.issue.code == 'invalid-reference'
 
 
 def test_malformed_record_keeps_its_key_and_does_not_drop_healthy_peers():
@@ -242,3 +248,20 @@ def test_deeper_archive_keeps_known_ids_with_non_monotonic_dates():
     values = asyncio.run(adapter.discover(feed.reference, start, 10))
     assert [json.loads(value.metadata.reference.key.external_id)[1] for value in values.publications] == ['C', 'B', 'A']
     assert any(issue.code == 'rss-order-uncertain' for issue in values.issues)
+
+
+def test_fetch_stops_before_archive_if_only_record_is_the_requested_one():
+    from tests.support.rss_history import page
+
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, text=page([1], '<atom:link rel="next" href="/archive"/>'))
+
+    adapter = RSSAdapter(httpx.MockTransport(respond))
+    feed = asyncio.run(adapter.resolve_feed('https://source.test/feed'))
+    (entry,) = asyncio.run(adapter.discover(feed.reference, feed.latest_cursor, 1)).publications
+    calls.clear()
+    assert asyncio.run(adapter.fetch(entry.metadata.reference)) == entry
+    assert calls == ['/feed']

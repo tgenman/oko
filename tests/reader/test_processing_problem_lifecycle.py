@@ -188,3 +188,25 @@ def test_http_etag_after_caption_deadline_without_host_tick(tmp_path, postgres_u
         committed = client.get('/api/v3/status/details')
         assert committed.headers['etag'] == after.headers['etag']
         assert committed.json()['problems'] == after.json()['problems']
+
+
+def test_processing_retry_clears_previous_reason_without_shortening_source_wait(tmp_path, postgres_url):
+    from tests.support.worker_library import worker_library
+
+    store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
+    try:
+        with transaction(store.db):
+            deadline = store.wall_clock() + 3600
+            row = store.db.execute(
+                "UPDATE jobs SET status='failed',generation=5,reason_code='source-wait',reason_message='old',wait_scope='source',retry_at=%s,next=123 WHERE kind='filter' AND item=%s RETURNING id",
+                (deadline, item),
+            ).fetchone()
+            assert row is not None
+            assert store.processing.retry_processing(item, 'filter')
+            job = store.db.execute(
+                'SELECT status,generation,wait_scope,retry_at,reason_code,reason_message FROM jobs WHERE id=%s',
+                (row['id'],),
+            ).fetchone()
+            assert tuple(job) == ('pending', 6, 'source', deadline, None, None)
+    finally:
+        store.db.close()

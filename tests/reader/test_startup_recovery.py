@@ -222,3 +222,45 @@ def test_failed_startup_requests_restart(tmp_path, monkeypatch):
     stopped = []
     with TestClient(create_app(tmp_path, token='test', persistent=True, shutdown=lambda: stopped.append(True))):
         wait(lambda: stopped)
+
+
+@pytest.mark.parametrize('damage', ['missing', 'blocked'])
+def test_restart_reconciles_missing_or_blocked_work_but_skips_settled_items(tmp_path, monkeypatch, damage):
+    from oko.storage.processing.processing_coordination import ProcessingState
+    from tests.support.storage import Store
+    from tests.support.worker_library import worker_library
+
+    store, item, _, _ = worker_library(tmp_path)
+    store.db.close()
+    calls = []
+    reconcile = ProcessingState.reconcile_item
+
+    def record(self, identity):
+        calls.append(identity)
+        return reconcile(self, identity)
+
+    monkeypatch.setattr(ProcessingState, 'reconcile_item', record)
+    store = Store(tmp_path, lambda _: None)
+    try:
+        assert calls == []
+        with store.db:
+            if damage == 'missing':
+                change = store.db.execute("DELETE FROM jobs WHERE item=%s AND kind='filter'", (item,))
+            else:
+                change = store.db.execute(
+                    "UPDATE jobs SET status='blocked',reason_code='ai-permission',reason_message='Not allowed',payload=payload || '{\"preclaim_blocked\":true}' WHERE item=%s AND kind='filter'",
+                    (item,),
+                )
+            assert change.rowcount == 1
+    finally:
+        store.db.close()
+
+    restarted = Store(tmp_path, lambda _: None)
+    try:
+        assert calls == [item]
+        assert (
+            restarted.db.execute("SELECT status FROM jobs WHERE item=%s AND kind='filter'", (item,)).fetchone()[0]
+            == 'pending'
+        )
+    finally:
+        restarted.db.close()

@@ -10,7 +10,7 @@ from oko.collection.adapters import AdapterErrorKind, AdapterIssue
 from oko.domain.job import TELEGRAM_ONLY, Job
 from oko.storage.transaction import transaction
 from tests.support.app import create_app
-from tests.support.job_claim import retry_job
+from tests.support.job_claim import claim_job, retry_job
 from tests.support.reader import HEADERS
 from tests.support.storage import Store
 from tests.support.youtube_action import youtube_action
@@ -231,3 +231,17 @@ def test_status_read_writes_nothing_and_revalidates(tmp_path, postgres_url):
         etag = {'If-None-Match': response.headers['etag']}
         assert client.get('/api/v3/status/details', headers=etag).status_code == 304
         assert saved() == before
+
+
+def test_source_failure_points_to_its_feed(library):
+    library.feed('feed')
+    retry_job(library.store, library.job('discover', 'feed'), 1, 'unreachable', code='source-connection')
+    (problem,) = library.problems()
+    assert problem['objects'] == [dict(kind='feed', id='feed')]
+    with library.db:
+        library.db.execute("UPDATE jobs SET next=0 WHERE kind='discover'")
+    claimed = claim_job(library.store, 1, feeds=['feed'])
+    assert library.problems()[0]['state'] == 'retrying'
+    with transaction(library.db):
+        library.store.jobs.finish(claimed)
+    assert library.problems() == []

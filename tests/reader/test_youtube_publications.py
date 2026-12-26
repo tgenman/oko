@@ -194,3 +194,40 @@ def test_refresh_resumes_partial_history_error_and_collects_new_rss_publications
         assert len(history.calls) == 3
         assert len(read_all_cards(client, '/api/v3/cards')) == 9
         assert {c['title'] for c in read_all_cards(client, '/api/v3/cards')} >= {'Video 60', 'Video 59', 'Video 58'}
+
+
+def test_stop_then_new_selection_retains_viewed_state_and_saved_materials(tmp_path):
+    history, requests = HistoryFixture(), []
+    with reader(tmp_path, history, requests) as client:
+        from tests.support.subscriptions import add_sources
+
+        url = f'https://www.youtube.com/feeds/videos.xml?channel_id={CHANNEL}'
+        feed = add_sources(client, [(url, 'Channel', 'Без папки')]).json()['feeds'][0]['id']
+        client.delete('/api/v3/feeds/' + feed + '/history')
+        client.patch('/api/v3/settings/feed/' + feed, json={'theses': False})
+        presence(client, 'history')
+        assert (
+            client.post('/api/v3/feeds/' + feed + '/history', json={'mode': 'count', 'count': '4'}).status_code == 200
+        )
+        wait_history(client, feed, lambda h: h['state'] == 'complete')
+        cards = read_all_cards(client, '/api/v3/cards')
+        # The first displayed card is now selected by timestamp and opaque ID;
+        # explicitly view a video that the next two-item selection rediscovers.
+        viewed = next(card for card in cards if card['source_url'].endswith(video(60)))
+        assert client.post('/api/v3/materials/' + viewed['id'] + '/viewed').status_code == 200
+        assert len(read_all_cards(client, '/api/v3/cards')) == 3
+        assert client.delete('/api/v3/feeds/' + feed + '/history').json()['history']['state'] == 'cancelled'
+        assert (
+            client.post('/api/v3/feeds/' + feed + '/history', json={'mode': 'count', 'count': '2'}).status_code == 200
+        )
+        progress = wait_history(client, feed, lambda h: h['state'] == 'complete')
+        assert progress['progress']['available'] == 2 and progress['progress']['viewed'] == 0
+        restored = read_all_cards(client, '/api/v3/cards')
+        assert len(restored) == 3
+        assert {
+            card['source_url'].split('=')[-1] for card in read_all_cards(client, '/api/v3/cards?show_read=true')
+        } == {video(n) for n in range(57, 61)}
+        assert next(
+            card for card in read_all_cards(client, '/api/v3/cards?show_read=true') if card['id'] == viewed['id']
+        )['viewed']
+        assert [count for _, count in history.calls][-2:] == [1, 2]

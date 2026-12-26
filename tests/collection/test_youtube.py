@@ -248,3 +248,44 @@ def test_description_uses_common_content_block():
         assert descriptions == ['Description']
 
     asyncio.run(check())
+
+
+def test_power_off_cancels_captions_and_rejects_late_file(tmp_path):
+    import asyncio
+    from threading import Event
+    from tests.support.storage import database
+
+    started, cancelled, release, finished = (Event() for _ in range(4))
+
+    class SlowCaptions:
+        async def fetch(self, video):
+            task = asyncio.current_task()
+            assert task is not None
+            task.add_done_callback(lambda _: finished.set())
+            started.set()
+            while not release.is_set():
+                try:
+                    await asyncio.sleep(0.01)
+                except asyncio.CancelledError:
+                    cancelled.set()
+            return 'Late captions'
+
+    app = create_app(
+        tmp_path, token='test', rss_enabled=True, rss_transport=transport([]), youtube_captions=SlowCaptions()
+    )
+    with TestClient(app, headers=HEADERS) as client:
+        try:
+            subscribe(client)
+            assert started.wait(3)
+            assert not cancelled.is_set()
+            assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
+            assert cancelled.wait(3)
+        finally:
+            release.set()
+        assert finished.wait(3)
+        with database(tmp_path) as db:
+            row = db.execute(
+                "SELECT status,storage_key FROM media_files WHERE resource_key='youtube:subtitles'"
+            ).fetchone()
+            assert row and row['status'] != 'ready' and row['storage_key'] is None
+        assert not any(b'Late captions' in p.read_bytes() for p in (tmp_path / 'media').rglob('*') if p.is_file())

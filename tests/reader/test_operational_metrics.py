@@ -6,6 +6,7 @@ import time
 import httpx
 from fastapi.testclient import TestClient
 
+from oko.observability import event
 from tests.support.app import create_app
 from tests.support.cards import read_all_cards
 
@@ -148,3 +149,14 @@ def test_work_alert_distinguishes_terminal_objects_from_actionable_groups(tmp_pa
         active = metrics()
         for kind in ('discover', 'filter', 'theses', 'fetch', 'media'):
             assert f'oko_work_problem_groups_current{{kind="{kind}"}} 1.0' in active
+
+
+def test_event_includes_only_the_exception_type_on_failure(capsys):
+    event('job_started', service='codex', kind='complete', job_id=1)
+    event('job_finished', job_id=1, error=ValueError('private source text'))
+    output = capsys.readouterr().err
+    started, failed = map(json.loads, output.splitlines())
+    assert started['kind'] == 'complete'
+    assert 'error_type' not in started
+    assert failed['error_type'] == 'ValueError'
+    assert 'private source text' not in output

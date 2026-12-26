@@ -228,3 +228,50 @@ def test_multiple_operations_share_one_hundred_newest_failed_requests(tmp_path):
         restored = [r for e in unique_errors(details(client)) for r in e['requests']]
         assert len(restored) == 100
         assert {r['url'] for r in restored} == expected
+
+
+def test_collection_wait_keeps_error_across_power_restart_and_resolves_on_success(tmp_path):
+    clock = Clock()
+    failed = threading.Event()
+
+    class RetryingSource(SyntheticSource):
+        async def discover(self, cursor):
+            if not failed.is_set():
+                failed.set()
+                raise SourceError('temporary source failure', delay=60)
+            return await super().discover(cursor)
+
+    options = dict(
+        token='test', source=RetryingSource(), clock=clock, wall_clock=lambda: 1800000000 + clock.now, api_only=True
+    )
+    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
+        source = wait_for(
+            client,
+            lambda: next(
+                (s for s in client.get('/api/v3/collection-status').json()['sources'] if s['state'] == 'waiting'), None
+            ),
+        )
+        attempt = source['operation']['attempt_id']
+        details = client.get('/api/v3/collection-status/fixture').json()
+        assert details['operations'][0]['last_error']['message'] == 'temporary source failure'
+        assert details['operations'][0]['last_error']['requests'] == []
+        assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
+        paused = client.get('/api/v3/collection-status').json()['sources'][0]
+        assert paused['state'] == 'paused'
+        assert paused['operation']['reason'] == 'Oko is stopped'
+        value = client.get('/api/v3/collection-status/fixture').json()
+        assert (value['last_error'] or value['operations'][0]['last_error'])['message'] == 'temporary source failure'
+    clock.now += 100
+    with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
+        assert client.get('/api/v3/collection-status').json()['sources'][0]['state'] == 'paused'
+        value = client.get('/api/v3/collection-status/fixture').json()
+        assert (value['last_error'] or value['operations'][0]['last_error'])['message'] == 'temporary source failure'
+        assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
+        wait_for(
+            client,
+            lambda: all(s['state'] == 'complete' for s in client.get('/api/v3/collection-status').json()['sources']),
+        )
+        details = client.get('/api/v3/collection-status/fixture').json()
+        assert details['last_error']['resolved'] is True
+        assert details['last_error']['attempt_id'] == attempt
+        assert details['source']['last_success_at']

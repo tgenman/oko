@@ -40,6 +40,9 @@ def test_filter_preserves_original_and_only_sends_visible_clean_text_to_theses(t
             )
             == 'Открылась библиотека. '
         )
+        assert material['filtered_content']['removed'] == [
+            {'publication_id': mixed['id'], 'block_index': 0, 'text': 'Реклама: купите курс.'}
+        ]
         assert body_text(material) == 'Открылась библиотека. Реклама: купите курс.'
         assert sum(f['count'] for f in client.get('/api/v3/folders').json()) == 2
         assert client.post('/api/v3/materials/' + hidden['id'] + '/filter/restore').status_code == 404
