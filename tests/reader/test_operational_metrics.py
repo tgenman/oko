@@ -125,15 +125,17 @@ def test_work_alert_distinguishes_terminal_objects_from_actionable_groups(tmp_pa
 
         with database(tmp_path) as db:
             db.execute("""INSERT INTO publications(id,platform,external_id)
-                SELECT id,'rss',id FROM unnest(ARRAY['c','d','g','h','i','k']) id""")
+                SELECT id,'rss',id FROM unnest(ARRAY['c','d','g','h','i','k','l']) id""")
             db.execute("""INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status)
-                SELECT id,'c',id,'','photo','unavailable' FROM unnest(ARRAY['a','b','j']) id""")
+                SELECT id,'c',id,'','photo','unavailable' FROM unnest(ARRAY['a','b','j','m']) id""")
             db.execute("""INSERT INTO jobs(kind,item,status,reason_code) VALUES
                 ('download_media','a','unavailable','media_unavailable'),
                 ('download_media','b','unavailable','media-unavailable'),
                 ('fetch','c','unavailable','post-web-unavailable'),
                 ('fetch','d','unavailable','source_unavailable'),
                 ('fetch','k','unavailable','source-unavailable'),
+                ('fetch','l','unavailable','media_unavailable'),
+                ('download_media','m','pending','media-unavailable'),
                 ('discover','e','pending','youtube-admission')""")
         quiet = metrics()
         for kind in ('media', 'fetch', 'discover'):
