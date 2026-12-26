@@ -1132,10 +1132,6 @@ export type TelegramAccess = ({
 
 export type TelegramConnectRequest = {
     access?: TelegramWebAccessRequest;
-    /**
-     * Explicitly change access for this existing Telegram feed. Preserve its settings and publications; verify source identity before applying.
-     */
-    feed_id?: OpaqueId;
     folder: string;
     /**
      * Omitted entire field defaults to count 20. Explicit null or an incomplete object is invalid.
@@ -3546,7 +3542,7 @@ export type TelegramConnectError = TelegramConnectErrors[keyof TelegramConnectEr
 
 export type TelegramConnectResponses = {
     /**
-     * Create one whole-source Telegram subscription after verifying the chosen web/client binding. Omitted access means web; omitted initial_history means count 20. No topics, joins, alternate-account fallback, account replacement or hidden upsert. Access and real source identity are immutable.
+     * Create one whole-source Telegram subscription after verifying the web binding. Omitted access means web; omitted initial_history means count 20. No topics, joins, alternate-account fallback, account replacement or hidden upsert. Access and real source identity are immutable.
      */
     200: TelegramConnectResult;
 };

@@ -2572,7 +2572,7 @@ paths:
     post:
       summary: Telegram connect
       operationId: telegram_connect
-      description: Create one whole-source Telegram subscription after verifying the chosen web/client binding. Omitted access
+      description: Create one whole-source Telegram subscription after verifying the web binding. Omitted access
         means web; omitted initial_history means count 20. No topics, joins, alternate-account fallback, account replacement
         or hidden upsert. Access and real source identity are immutable. All operations require bearer or persistent browser
         session authorization, allowed Host and, when present, matching Origin. Structural input errors are 422 before mutation.
@@ -2583,7 +2583,7 @@ paths:
       - telegram
       responses:
         '200':
-          description: Create one whole-source Telegram subscription after verifying the chosen web/client binding. Omitted
+          description: Create one whole-source Telegram subscription after verifying the web binding. Omitted
             access means web; omitted initial_history means count 20. No topics, joins, alternate-account fallback, account
             replacement or hidden upsert. Access and real source identity are immutable.
           content:
@@ -2620,12 +2620,6 @@ paths:
                           kind: web
                           username: example
                           preview_url: https://example.test/post/1
-                    diagnostic_id: null
-                AccessImmutableError:
-                  value:
-                    code: access_immutable
-                    message: example
-                    details: null
                     diagnostic_id: null
                 SourceIdentityConflictError:
                   value:
@@ -9277,10 +9271,6 @@ components:
     TelegramConnectRequest:
       type: object
       properties:
-        feed_id:
-          $ref: '#/components/schemas/OpaqueId'
-          description: Explicitly change access for this existing Telegram feed. Preserve its settings and publications; verify
-            source identity before applying.
         source_locator:
           type: string
           minLength: 1

@@ -129,7 +129,11 @@ def test_failed_work_is_a_problem_until_it_succeeds(library, kind):
     with transaction(library.db):
         library.store.jobs.finish(last)
     assert library.problems() == []
-    assert library.db.execute('SELECT problem_since FROM jobs WHERE id=%s', (job.id,)).fetchone()[0] is None
+    row = library.db.execute('SELECT problem_since FROM jobs WHERE id=%s', (job.id,)).fetchone()
+    if kind in ('fetch', 'download_media'):
+        assert row is None
+    else:
+        assert row[0] is None
 
 
 def test_problem_change_belongs_to_the_transaction_of_its_cause(library):
@@ -226,7 +230,7 @@ def test_material_is_incomplete_only_when_nothing_else_explains_it(library):
     (problem,) = library.problems()
     assert problem['code'] == 'material-incomplete' and materials(problem) == {'article'}
 
-    library.fail(library.rerun(job), 'failure-code')
+    library.fail(library.job('fetch', 'article'), 'failure-code')
     assert [p['code'] for p in library.problems()] == ['failure-code']
 
     with library.db:

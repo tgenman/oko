@@ -52,9 +52,8 @@ def register(app: FastAPI, runtime: ReaderApplication) -> None:
             if isinstance(body.initial_history, wire.HistoryCountSelection)
             else InitialHistory()
         )
-        feed_id = body.feed_id.root if isinstance(body.feed_id, wire.OpaqueId) else None
         async with operation():
-            result = await runtime.connect_telegram_binding(body.source_locator, body.folder, history, feed_id)
+            result = await runtime.connect_telegram_binding(body.source_locator, body.folder, history)
             with runtime.execution.read_access():
                 binding = runtime.subscriptions.telegram.binding(result['id'])
             return wire.TelegramConnectResult(

@@ -71,6 +71,7 @@ def test_configure_codex_resumes_only_jobs_waiting_for_a_model(tmp_path, postgre
                 ('private', 'ai-permission'),
                 ('failure', 'processing-failed'),
             ]:
+                store.db.execute("INSERT INTO publications(id,platform,external_id) VALUES (%s,'rss',%s)", (item, item))
                 store.db.execute(
                     "INSERT INTO jobs(kind,item,status,next,reason_code,reason_message) VALUES ('filter',%s,'pending',123,%s,'waiting')",
                     (item, code),

@@ -64,16 +64,11 @@ def confirm_settled(repository: ProcessingRepository, identities: list[str]) -> 
 
 def _job_settled(repository: ProcessingRepository, item: str, kind: Kind) -> bool:
     row = material_read.jobs(repository.db, item).get(kind)
-    job = (
-        dict(status=row['status'], payload=row['payload'], input_hash=(row['input_snapshot'] or {}).get('input_hash'))
-        if row
-        else None
-    )
     return (
         repository.transition(
             kind,
             item,
-            job,
+            row,
             repository.inputs.input_hash(item, kind),
             repository.satisfied(item, kind),
             repository.inputs.revision(item),
@@ -85,6 +80,7 @@ def _job_settled(repository: ProcessingRepository, item: str, kind: Kind) -> boo
 def _stage(repository: ProcessingRepository, batch: list[str], kind: Kind, *, preserve_cancelled: bool = False) -> None:
     unblock: list[str] = []
     block: list[str] = []
+    discard: list[str] = []
     cancel: list[str] = []
     upsert: list[tuple[str, str, str, str]] = []
     with material_read.material_inputs(repository.db, set(batch)), reading_snapshot():
@@ -99,11 +95,10 @@ def _stage(repository: ProcessingRepository, batch: list[str], kind: Kind, *, pr
             if job and job['payload'].get('preserved_source_revision') == revision and repository.satisfied(item, kind):
                 continue
             previous = (job['input_snapshot'] or {}).get('input_hash') if job else None
-            state = dict(status=job['status'], payload=job['payload'], input_hash=previous) if job else None
             action = repository.transition(
                 kind,
                 item,
-                state,
+                job,
                 input_hash,
                 repository.satisfied(item, kind),
                 revision,
@@ -126,8 +121,12 @@ def _stage(repository: ProcessingRepository, batch: list[str], kind: Kind, *, pr
                 block.append(item)
             elif action == 'cancel':
                 cancel.append(item)
-            elif action in ('done', 'pending', 'blocked'):
+            elif action == 'discard':
+                discard.append(item)
+            elif action in ('done', 'pending'):
                 upsert.append(
                     (item, action, json.dumps(dict(input_revision=revision)), json.dumps(dict(input_hash=input_hash)))
                 )
+    if discard:
+        transitions.discard(repository.db, kind, discard)
     transitions.batch(repository.db, kind, unblock, block, cancel, upsert, repository.wall_clock)

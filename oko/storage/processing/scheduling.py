@@ -58,7 +58,6 @@ class Scheduling:
             raise JobRejected('Attempt no longer owns this input')
 
     def claim_processing(self, kind: Kind, now: float) -> Job | None:
-        # The common claim code retains monotonic generations and interrupted choices.
         return self.next_job(now, ai_only=True, processing_kind=kind)
 
     def fail(self, job: Job, error: str, *, code: str) -> None:
@@ -82,12 +81,7 @@ class Scheduling:
             not cancelled and job.kind in ('fetch', 'download_media', 'filter', 'theses')
         ):
             lock_graph(self.db)
-        transition = (
-            "status = 'cancelled', generation = generation + 1, reason_code=NULL, reason_message=NULL, problem_since=NULL"
-            if cancelled
-            else "status = 'blocked'"
-        )
-        changed = transitions.stop(self.db, job.id, job.generation, transition).rowcount
+        changed = transitions.stop(self.db, job.id, job.generation, cancelled=cancelled).rowcount
         if changed and job.kind == 'filter':
             self.processing.filter_changed(job.item)
 
@@ -136,7 +130,6 @@ class Scheduling:
             "SELECT 1 FROM publications WHERE id=%s AND status='pending_collection'", (item,)
         ).fetchone():
             self.queue.enqueue_fetch(item)
-            transitions.manual_fetch(self.db, item)
         return True
 
     def next_job(self, now: float, source_feed: str = '', **options: Any) -> Job | None:
@@ -263,7 +256,6 @@ class Scheduling:
         ).fetchall():
             if row['status'] == 'pending_collection':
                 self.queue.enqueue_fetch(row['id'])
-                transitions.manual_fetch(self.db, row['id'])
             self.retry_media(row['id'], revalidate_ready=False)
 
     def invalidate_processing(self, feeds: set[str] | None = None) -> None:

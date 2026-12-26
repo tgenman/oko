@@ -328,7 +328,7 @@ class ProcessingRepository:
         preserve_cancelled: bool = False,
     ) -> Transition | None:
         """Decide one stage Job change without writing; None means it is already current."""
-        previous = job['input_hash'] if job else None
+        previous = (job['input_snapshot'] or {}).get('input_hash') if job else None
         if job and job['status'] == 'running' and job['payload'].get('input_revision') == revision:
             return None
         if job and job['status'] == 'done' and satisfied:
@@ -347,7 +347,9 @@ class ProcessingRepository:
                 ):
                     return None
                 return 'unblock'
-            return 'block' if job['status'] == 'pending' and not enabled else None
+            if job['status'] == 'pending' and not enabled:
+                return 'block' if job['reason_code'] or job['reason_message'] or job['wait_scope'] else 'discard'
+            return None
         if input_hash is None:
             if previous is None and (job is None or job['status'] == 'cancelled'):
                 return None
@@ -356,4 +358,8 @@ class ProcessingRepository:
                 if filtering and filtering['status'] in ('pending', 'running'):
                     return None
             return 'cancel'
-        return 'done' if satisfied else 'pending' if enabled else 'blocked'
+        if satisfied:
+            return 'done'
+        if not enabled:
+            return 'discard' if job else None
+        return 'pending'

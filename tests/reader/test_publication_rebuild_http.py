@@ -438,10 +438,13 @@ def test_replaced_file_without_prior_job_is_cleaned_after_restart(tmp_path):
         wait_for(client, lambda: body_text(client.get('/api/v3/publication/' + item).json()) == 'New text', timeout=15)
         assert old_path.exists()
         with database(tmp_path) as db:
-            assert db.execute(
-                "SELECT 1 FROM jobs WHERE kind='download_media' AND item=%s AND payload->>'retired_media_key'=%s",
-                (old['id'], old['storage_key']),
-            ).fetchone()
+            assert (
+                db.execute(
+                    "SELECT 1 FROM jobs WHERE kind='download_media' AND item=%s",
+                    (old['id'],),
+                ).fetchone()
+                is None
+            )
         abandoned = tmp_path / 'staging' / item / 'rebuild-interrupted'
         abandoned.mkdir(parents=True)
         (abandoned / 'partial').write_bytes(b'partial')

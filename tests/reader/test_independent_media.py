@@ -65,11 +65,11 @@ def test_partial_text_is_readable_while_new_photo_download_is_held(tmp_path):
             )
             with database(root) as db:
                 previous = db.execute(
-                    "SELECT j.id,m.storage_key FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.status='ready'",
+                    "SELECT m.id,m.storage_key FROM media_files m WHERE m.publication_id=%s AND m.status='ready'",
                     (item,),
                 ).fetchone()
                 assert previous
-                previous_job, previous_key = previous['id'], previous['storage_key']
+                previous_media, previous_key = previous['id'], previous['storage_key']
             phase[0] = 1
             with database(root) as db:
                 db.execute("UPDATE publications SET status='pending_collection' WHERE id=%s", (item,))
@@ -107,15 +107,16 @@ def test_partial_text_is_readable_while_new_photo_download_is_held(tmp_path):
             )
             assert 'previous_versions' not in complete
             with database(root) as db:
-                assert db.execute('SELECT id FROM jobs WHERE id=%s', (previous_job,)).fetchone() is not None
+                assert (
+                    db.execute(
+                        "SELECT id FROM jobs WHERE kind='download_media' AND item=%s", (previous_media,)
+                    ).fetchone()
+                    is None
+                )
             assert (root / previous_key).exists()
             offset[0] += 3601
 
-            def cleaned():
-                with database(root) as db:
-                    return db.execute('SELECT id FROM jobs WHERE id=%s', (previous_job,)).fetchone() is None
-
-            wait_for(client, cleaned)
+            wait_for(client, lambda: not (root / previous_key).exists())
             assert not (root / previous_key).exists()
         finally:
             release.set()
@@ -420,7 +421,7 @@ def test_process_death_at_media_acceptance_never_exposes_uncommitted_bytes(tmp_p
             attempt = db.execute(
                 "SELECT collection_attempt FROM jobs WHERE kind='download_media' AND item=%s", (media_id,)
             ).fetchone()
-            assert attempt is not None and attempt[0] is None
+            assert attempt is None
 
     def available(request):
         if request.url.host == 'cdn.example':

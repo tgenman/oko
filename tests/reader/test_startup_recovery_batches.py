@@ -146,9 +146,11 @@ def drift(root):
             (body('Changed'), [item(4), item(12), item(39)]),
         )
         execute("UPDATE publications SET title='Changed title' WHERE id=%s", (item(6),))
-        execute("UPDATE jobs SET payload=payload-'input_revision' WHERE item=%s AND kind='filter'", (item(8),))
         execute("UPDATE jobs SET status='pending' WHERE kind='theses' AND item=%s", (item(3),))
-        execute("UPDATE jobs SET status='blocked' WHERE kind='filter' AND item=%s", (item(14),))
+        execute(
+            "UPDATE jobs SET status='blocked',reason_code='model-invalid',reason_message='failure' WHERE kind='filter' AND item=%s",
+            (item(14),),
+        )
         execute(
             "UPDATE jobs SET status='blocked',payload=payload||'{\"preclaim_blocked\":true}' WHERE kind='filter' AND item=%s",
             (item(16),),
@@ -172,8 +174,6 @@ def drift(root):
 def recover_individually(root):
     """The reference: every publication owns one unconditional transaction."""
     store = Store(root, lambda _: None, defer_recovery=True)
-    with transaction(store.db):
-        list(store.processing.backfill_processing_steps())
     for number in range(COUNT):
         with transaction(store.db):
             store.processing.reconcile_item(item(number))

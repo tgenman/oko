@@ -50,26 +50,36 @@ class CollectionStatus:
         if not changed.rowcount:
             raise LookupError('Collection job no longer exists')
 
-    def finish(self, job: Any, feed: str, data: dict[str, Any], elapsed: float, observation: dict[str, Any]) -> None:
+    def finish(
+        self,
+        job: Any,
+        feed: str,
+        data: dict[str, Any],
+        elapsed: float,
+        observation: dict[str, Any],
+        *,
+        completed: bool = False,
+    ) -> None:
         require_transaction(self.db)
-        row = self.db.execute('SELECT * FROM jobs WHERE id = %s', (job.id,)).fetchone()
-        if row is None or row['generation'] != job.generation:
-            return
         data.update(finished_at=self.wall(), elapsed_seconds=elapsed)
-        # Telegram answered: nothing about this source needs a retry.
-        telegram_only = row['status'] == 'unavailable' and row['reason_code'] == TELEGRAM_ONLY
-        completed = (
-            telegram_only
-            or row['status'] == 'done'
-            and (
-                not row['reason_message']
-                or (row['kind'] == 'download_media' and row['reason_code'] == 'subtitles_absent')
+        done = completed
+        reason = None
+        if not completed:
+            row = self.db.execute('SELECT * FROM jobs WHERE id = %s', (job.id,)).fetchone()
+            if row is None or row['generation'] != job.generation:
+                return
+            reason = row['reason_message']
+            done = row['status'] == 'done'
+            completed = (
+                row['status'] == 'unavailable'
+                and row['reason_code'] == TELEGRAM_ONLY
+                or done
+                and (not reason or job.kind == 'download_media' and row['reason_code'] == 'subtitles_absent')
             )
-        )
         failure = bool(observation.get('error')) or bool(observation['requests'])
         if failure:
             details = observation.get('error') or {}
-            message = details.get('message') or row['reason_message'] or ''
+            message = details.get('message') or reason or ''
             trace = details.get('traceback', '')
             kind = details.get('error_type', '')
             message, message_cut = clipped(message, 16384)
@@ -89,10 +99,10 @@ class CollectionStatus:
                 requests=requests,
                 request_count=observation['request_count'],
             )
-        elif row['status'] == 'done':
-            if data.get('last_error'):
-                data['last_error']['resolved'] = True
-        self._write(job.id, feed, data)
+        elif done and data.get('last_error'):
+            data['last_error']['resolved'] = True
+        if not done or not completed:
+            self._write(job.id, feed, data)
         result_row = self.db.execute('SELECT last_collection_result FROM feeds WHERE id = %s', (feed,)).fetchone()
         if result_row is None:
             raise LookupError('Collection feed no longer exists')

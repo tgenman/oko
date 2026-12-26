@@ -37,7 +37,7 @@ class CollectionRepository:
             binding = bindings.get(feed['id'])
             access = None
             if binding and binding['kind'] == 'web':
-                access = TelegramAccess('web', binding.get('username', feed.get('telegram_username')))
+                access = TelegramAccess('web', binding['username'])
             if feed['transport'] is not None or binding and binding['kind'] == 'web':
                 dependencies.append(feed['id'])
             settings.append(
@@ -67,7 +67,7 @@ class CollectionRepository:
         row = self.db.execute(
             f"""SELECT i.platform,i.external_id,i.url,
             COALESCE(i.content #> '{{extra,telegram,members}}','[]'::jsonb)::text AS members,
-            i.feed_id AS feed_id,f.adapter,i.title,i.content FROM publications i
+            i.feed_id AS feed_id,f.platform AS feed_platform,i.title,i.content FROM publications i
             LEFT JOIN feeds f ON f.id=i.feed_id WHERE i.id=%s""",
             (item,),
         ).fetchone()
@@ -89,7 +89,7 @@ class CollectionRepository:
                 row['url'],
                 row['members'],
                 row['feed_id'],
-                row['adapter'],
+                row['feed_platform'],
                 row['title'],
                 blocks,
             ]

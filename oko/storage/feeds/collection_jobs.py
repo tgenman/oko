@@ -95,16 +95,6 @@ class CollectionJobs:
         with transaction(self.db):
             self.recover()
 
-    def retired_media_jobs(self) -> list[tuple[Job, str | None]]:
-        rows = self.db.execute("""SELECT j.id,j.item,j.generation,j.payload->>'retired_media_key' AS storage_key
-            FROM jobs j WHERE j.kind='download_media' AND j.status<>'running' AND j.payload ? 'retired_media_key'
-              AND NOT EXISTS (SELECT 1 FROM media_files m WHERE m.id=j.item)""").fetchall()
-        return [(Job(row['id'], 'download_media', row['item'], row['generation']), row['storage_key']) for row in rows]
-
-    def finish_retired_media_cleanup(self, job: Job, key: str | None) -> None:
-        require_transaction(self.db)
-        transitions.remove_retired(self.db, job, key, 'AND NOT EXISTS (SELECT 1 FROM media_files m WHERE m.id=j.item)')
-
     def retarget_completed_media(self, job: Job, identity: str, publication: str) -> None:
         """Keep the accepted file and its completed Job together in one transaction."""
         require_write(self.db)
@@ -154,21 +144,6 @@ class CollectionJobs:
                 issue.media_key,
             )
         self.fail(job, issue)
-
-    def change_adapter(self, feed: str) -> None:
-        db = self.db
-        lock_graph(db)
-        transitions.cancel_downloads(
-            db,
-            feed,
-            'AND item IN ( SELECT m.id FROM media_files m JOIN (SELECT id FROM publications WHERE feed_id=%s) owner ON owner.id=m.publication_id )',
-        )
-        transitions.fetch_all(
-            db,
-            feed,
-            "SELECT 'fetch' , items.id , extract(epoch FROM clock_timestamp()) FROM publications items WHERE items.feed_id = %s",
-        )
-        self.enqueue_discovery(feed)
 
     def retry_downloads(self, item: str, *, revalidate_ready: bool) -> bool:
         """Manual retry preserves source deadlines and the accumulated backoff."""

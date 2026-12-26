@@ -160,7 +160,7 @@ class ProcessingState:
         db = self.db
         for item, input_hash, satisfied, revision in candidates:
             job = db.execute(
-                "SELECT status,payload,input_snapshot->>'input_hash' AS input_hash FROM jobs WHERE kind=%s AND item=%s",
+                'SELECT status,payload,input_snapshot,reason_code,reason_message,wait_scope FROM jobs WHERE kind=%s AND item=%s',
                 (kind, item),
             ).fetchone()
             transition = self.results.transition(
@@ -181,7 +181,9 @@ class ProcessingState:
                     self.filter_changed(item)
                 self.results.status(item)
                 continue
-            if transition == 'cancel':
+            if transition == 'discard':
+                transitions.discard(db, kind, [item])
+            elif transition == 'cancel':
                 transitions.cancel(db, kind, item)
             else:
                 wall = self.results.wall_clock()
@@ -273,38 +275,17 @@ class ProcessingState:
     def retry_processing(self, item: str, kind: Kind) -> bool:
         db = self.db
         lock_graph(db)
-        if not db.execute('SELECT 1 FROM jobs WHERE kind=%s AND item=%s', (kind, item)).fetchone():
-            return False
         current_input = self.results.inputs.input_hash(item, kind)
         if current_input is None:
             return False
-        self.collection_jobs.queue.forget_execution(kind, item)
+        if not db.execute('SELECT 1 FROM jobs WHERE kind=%s AND item=%s', (kind, item)).fetchone():
+            # A disabled stage with an eligible input used to acknowledge retry
+            # and immediately block again. Keep the acknowledgement without a write.
+            return not self.results.inputs.stage_enabled(item, kind)
         transitions.retry_stage(db, current_input, kind, item)
         if kind == 'filter':
             self.filter_changed(item)
         return True
-
-    def backfill_processing_steps(self) -> Iterator[None]:
-        require_transaction(self.db)
-        for kind in ('filter', 'theses'):
-            # The partial index excludes unrelated completed work.
-            identities = [
-                row[0]
-                for row in self.db.execute(
-                    "SELECT id FROM jobs WHERE kind=%s AND input_snapshot IS NOT NULL AND (payload::jsonb->>'input_revision') IS NULL",
-                    (kind,),
-                )
-            ]
-            for identity in identities:
-                require_transaction(self.db)
-                row = self.db.execute(
-                    "SELECT id,item,input_snapshot->>'input_hash' AS input_hash FROM jobs WHERE id=%s AND kind=%s AND input_snapshot IS NOT NULL AND (payload::jsonb->>'input_revision') IS NULL",
-                    (identity, kind),
-                ).fetchone()
-                if row is not None and row['input_hash'] == self.results.inputs.input_hash(row['item'], kind):
-                    revision = self.results.inputs.revision(row['item'])
-                    transitions.backfill(self.db, revision, row['id'])
-                yield
 
     def notify_parents(self, item: str, *, preserve_cancelled: bool = False) -> None:
         lock_graph(self.db)

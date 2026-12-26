@@ -38,6 +38,24 @@ class ReaderFacts:
         row = material_read.item(self.db, identity)
         if row and row['feed_id'] is not None:
             self.processing_inputs.mark_stale(identity, row['feed_id'], value['processing_metadata'])
+            if not row['viewed']:
+                present = {job['operation'] for job in value['jobs'] if job['object_id'] == identity}
+                for kind in ('filter', 'theses'):
+                    if (
+                        kind not in present
+                        and not self.processing_inputs.stage_enabled(identity, kind)
+                        and self.processing_inputs.input_hash(identity, kind) is not None
+                    ):
+                        value['jobs'].append(
+                            dict(
+                                operation=kind,
+                                object_id=identity,
+                                status='blocked',
+                                reason_code=None,
+                                reason_message=None,
+                                retry_at=None,
+                            )
+                        )
         files = {item['id']: item for item in value['media']}
         for owner in [{'id': identity, 'content': value['content']}, *value['linked_publications']]:
             for block in owner['content'].get('blocks', []):

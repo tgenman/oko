@@ -1,6 +1,5 @@
-"""Attempt identity, conditional transitions and saved execution parameters."""
+"""Attempt identity and conditional transitions."""
 
-import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -10,14 +9,13 @@ from oko.collection.adapters import AdapterErrorKind, AdapterIssue
 from oko.domain.collection import CollectionEffects
 from oko.domain.job import Job
 from oko.storage.database import Connection, Row, expect_row
-from oko.storage.transaction import lock_graph, require_transaction, require_write, transaction
+from oko.storage.transaction import lock_graph, require_write, transaction
 from oko.storage.work import transitions
 from oko.storage.work.collection_diagnostics import CollectionDiagnostics
 from oko.storage.work.job_writes import execute as job_write
 from oko.storage.work.job_writes import problem_since
 
-# The last three replace the saved input and name the status of its new attempt.
-Transition = Literal['revision', 'unblock', 'block', 'cancel', 'done', 'pending', 'blocked']
+Transition = Literal['revision', 'unblock', 'block', 'cancel', 'done', 'pending', 'discard']
 
 _COLLECTION_CAPTURES = object()
 _COLLECTION_OUTCOMES = object()
@@ -129,12 +127,6 @@ class JobRepository:
             (*([self.wall_clock()] * 4), row['id'], row['generation']),
         )
 
-    def manual(self, job: Job) -> bool:
-        row = self.db.execute(
-            'SELECT manual_once FROM jobs WHERE id = %s AND generation = %s', (job.id, job.generation)
-        ).fetchone()
-        return bool(row and row[0])
-
     def retry_at(self, job: Job) -> float | None:
         row = self.db.execute(
             'SELECT retry_at FROM jobs WHERE id = %s AND generation = %s', (job.id, job.generation)
@@ -178,31 +170,9 @@ class JobRepository:
         now = self.wall_clock()
         job_write(
             self.db,
-            "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'fetch' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , manual_once = false , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . next ELSE 0 END , retry_at = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . retry_at ELSE NULL END , generation = jobs . generation + 1",
+            "INSERT INTO jobs ( kind , item , queued_wall ) VALUES ( 'fetch' , %s , extract(epoch FROM clock_timestamp()) ) ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . next ELSE 0 END , retry_at = CASE WHEN jobs . reason_code LIKE '%%FloodWaitError' OR ( jobs . wait_scope IS NOT NULL AND jobs . retry_at > %s ) THEN jobs . retry_at ELSE NULL END , generation = jobs . generation + 1",
             (item, now, now),
         )
-
-    def saved_execution(self, job: Job, input_hash: str) -> dict[str, Any] | None:
-        row = self.db.execute(
-            "SELECT execution_settings->'parameters' FROM jobs WHERE id=%s AND execution_settings->>'generation'=%s::text AND input_snapshot->>'input_hash'=%s",
-            (job.id, job.generation, input_hash),
-        ).fetchone()
-        return dict(row[0]) if row and row[0] is not None else None
-
-    def save_execution(self, job: Job, input_hash: str, origin: dict[str, Any]) -> None:
-        require_transaction(self.db)
-        changed = self.db.execute(
-            """UPDATE jobs SET execution_settings=jsonb_build_object(
-            'generation',%s::bigint,'parameters',%s::jsonb)
-            WHERE id=%s AND generation=%s AND status='running'""",
-            (job.generation, json.dumps(origin), job.id, job.generation),
-        ).rowcount
-        if changed != 1:
-            raise JobRejected('Attempt no longer owns this job')
-
-    def forget_execution(self, kind: str, item: str) -> None:
-        require_transaction(self.db)
-        self.db.execute('UPDATE jobs SET execution_settings=NULL WHERE kind=%s AND item=%s', (kind, item))
 
     @contextmanager
     def transaction(self, admitted: Callable[[], bool]) -> Iterator[None]:
@@ -286,11 +256,9 @@ class JobRepository:
             return None
         if row['kind'] in ('fetch', 'download_media', 'filter', 'theses'):
             lock_graph(self.db)
-        # Keep dispatch generations monotonic even when every old job was removed.
         claimed = transitions.claim(self.db, row['id'], row['generation']).fetchone()
         if claimed is None:
             return None
-        transitions.dispatch(self.db, str(claimed['generation']))
         return Job(claimed['id'], claimed['kind'], claimed['item'], claimed['generation'])
 
     def fail(self, job: Job, issue: AdapterIssue, settings: dict[str, Any], *, cancelled: bool) -> None:

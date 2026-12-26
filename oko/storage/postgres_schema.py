@@ -25,4 +25,5 @@ MIGRATIONS = (
     Migration(134, 'typed-history', (_SQL / '134-typed-history.sql').read_text()),
     Migration(135, 'drop-command-journal', (_SQL / '135-drop-command-journal.sql').read_text()),
     Migration(136, 'codex-only', (_SQL / '136-codex-only.sql').read_text()),
+    Migration(137, 'idle-jobs', (_SQL / '137-idle-jobs.sql').read_text()),
 )

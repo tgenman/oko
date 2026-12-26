@@ -85,7 +85,7 @@ def test_postgres_runs_all_workers_http_media_and_restart(tmp_path):
         assert metadata['filter'] == context and '_pass' not in metadata
         assert db.execute("SELECT count(*) FROM jobs WHERE kind='filter' AND status='done'").fetchone()[0] == 2
         assert db.execute("SELECT count(*) FROM jobs WHERE kind='theses' AND status='done'").fetchone()[0] == 2
-        assert db.execute("SELECT count(*) FROM jobs WHERE kind='download_media' AND status='done'").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM jobs WHERE kind='download_media' AND status='done'").fetchone()[0] == 0
     generated = len(calls)
     # Reopen the same accepted copy, with no source/model activity admitted.
     with TestClient(

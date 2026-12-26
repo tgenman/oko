@@ -52,7 +52,6 @@ FEED_FIELDS = (
     'importance',
     'public_ai',
     'telegram_peer',
-    'telegram_username',
 )
 
 READER_FEED_COLUMNS = (*FEED_FIELDS, 'avatar_digest')

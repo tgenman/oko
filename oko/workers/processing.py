@@ -13,7 +13,6 @@ from oko.execution import Execution
 from oko.observability import event
 from oko.processing.codex import Codex, CodexClient
 from oko.processing.contracts import ProcessingError
-from oko.processing.execution import CodexChoice
 from oko.storage.library.publication_files import PublicationFiles
 from oko.storage.processing.processing_state import StaleInput
 from oko.storage.processing.scheduling import Scheduling
@@ -84,25 +83,13 @@ class ProcessingWorker:
                     return True
                 # Snapshot and successful claim are committed together.
                 jobs.save_input(job, work)
-                request = work.request.model_copy(update={'generation': job.generation})
-                origin = jobs.queue.saved_execution(job, work.input_hash)
-                if origin is None:
-                    codex_config = store.subscriptions.codex_config()
-                    origin = codex_config.choice(request.operation).model_dump() if codex_config else None
-                    if origin:
-                        jobs.queue.save_execution(job, work.input_hash, origin)
-                if origin:
-                    request = request.model_copy(
-                        update={
-                            'codex_choice': CodexChoice.model_validate(
-                                {k: origin[k] for k in ('model', 'reasoning_effort', 'fast')}
-                            )
-                        }
-                    )
+                config = store.subscriptions.codex_config()
+                choice = config.choice(work.request.operation) if config else None
+                request = work.request.model_copy(update={'generation': job.generation, 'codex_choice': choice})
                 work = replace(work, request=request)
                 self.tasks._ai_feed = store.inputs.processing_feed(job.item)
                 self.tasks._ai_job = job
-            self.tasks._ai = asyncio.create_task(self.execute_attempt(jobs, store.publication_files, job, work, origin))
+            self.tasks._ai = asyncio.create_task(self.execute_attempt(jobs, store.publication_files, job, work))
             return True
 
     def _owns(self, jobs: Scheduling) -> bool:
@@ -118,7 +105,6 @@ class ProcessingWorker:
         files: PublicationFiles,
         job: Job,
         work: ProcessingInput,
-        origin: dict[str, object] | None,
     ) -> None:
         started, outcome = time.monotonic(), 'stale'
         observed_error: BaseException | None = None
@@ -171,7 +157,8 @@ class ProcessingWorker:
                         if jobs.queue.valid(job):
                             jobs.cancel(job)
                         return
-                    jobs.processing.results.accept(work, result, origin)
+                    choice = work.request.codex_choice
+                    jobs.processing.results.accept(work, result, choice.model_dump() if choice else None)
                     jobs.queue.fault('processing_after_result')
                     jobs.finish(job)
                     jobs.processing.results.status(job.item)
