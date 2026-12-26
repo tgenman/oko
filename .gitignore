@@ -5,7 +5,6 @@ __pycache__/
 *.pyc
 .DS_Store
 data/
-Око.app/
 node_modules/
 oko/frontend_build/
 

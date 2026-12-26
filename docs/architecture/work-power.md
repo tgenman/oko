@@ -38,4 +38,3 @@ POST /api/v3/stop сохраняет прежнее завершение про�
 
 Проверки: tests/lifecycle/test_power.py (HTTP, временные данные, синтетические источники
 и Telegram), tests/browser/test_power.ts (настоящий браузер и синтетический HTTP).
-Фактические результаты записываются отдельно в docs/verification/work-power.md.

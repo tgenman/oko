@@ -33,22 +33,17 @@ async function main() {
     }
     return eslint.lintText(source, {filePath: name});
   }
-  let results: ESLint.LintResult[] = [];
-  if (args[0] === '--stdin') {
-    if (!args[1]) throw new Error('Expected stdin filename');
-    results = await lintSource(fs.readFileSync(0, 'utf8'), args[1]);
-  } else {
-    const defaults = [
-      ...fs
-        .readdirSync(path.join(root, 'scripts'))
-        .filter((name) => /\.(?:[cm]?ts|tsx)$/.test(name))
-        .map((name) => path.join(root, 'scripts', name)),
-      path.join(root, 'eslint.config.ts'),
-      path.join(root, 'vite.config.mts'),
-    ];
-    for (const name of args.length ? args : defaults) {
-      results.push(...(await lintSource(fs.readFileSync(name, 'utf8'), name)));
-    }
+  const results: ESLint.LintResult[] = [];
+  const defaults = [
+    ...fs
+      .readdirSync(path.join(root, 'scripts'))
+      .filter((name) => /\.(?:[cm]?ts|tsx)$/.test(name))
+      .map((name) => path.join(root, 'scripts', name)),
+    path.join(root, 'eslint.config.ts'),
+    path.join(root, 'vite.config.mts'),
+  ];
+  for (const name of args.length ? args : defaults) {
+    results.push(...(await lintSource(fs.readFileSync(name, 'utf8'), name)));
   }
   const formatter = await eslint.loadFormatter('stylish');
   process.stdout.write(await formatter.format(results));

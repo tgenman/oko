@@ -73,7 +73,7 @@ def test_factory_http_transport_rejects_external_hosts_before_connecting():
     asyncio.run(request())
 
 
-def test_contract_cli_checks_staged_bytes_even_when_working_copy_differs(tmp_path):
+def test_contract_cli_checks_current_worktree(tmp_path):
     root = Path(__file__).resolve().parents[2]
     protocol = tmp_path / 'oko/processing'
     protocol.mkdir(parents=True)
@@ -84,14 +84,11 @@ def test_contract_cli_checks_staged_bytes_even_when_working_copy_differs(tmp_pat
     support.mkdir(parents=True)
     valid = 'from oko.processing.codex import CodexClient\nclass CodexService(CodexClient):\n    async def complete(self, prompt, schema, directory, choice): return "{}"\n'
     case = support / 'codex.py'
-    case.write_text(valid)
     subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
-    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
-    case.write_text(valid.replace('directory, choice)', 'directory)'))
-    command = [sys.executable, str(root / 'scripts/check_test_contracts.py'), '--staged']
-    assert subprocess.run(command, cwd=tmp_path).returncode == 0
-    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    command = [sys.executable, str(root / 'scripts/check_test_contracts.py')]
     case.write_text(valid)
+    assert subprocess.run(command, cwd=tmp_path).returncode == 0
+    case.write_text(valid.replace('directory, choice)', 'directory)'))
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 1 and 'CodexService.complete' in result.stderr
 

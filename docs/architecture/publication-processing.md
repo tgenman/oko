@@ -41,5 +41,4 @@ Restore и поле can_restore удалены из HTTP и UI.
 Обычный ручной повтор очищает монотонный и UTC-срок, сохраняя backoff; обязательные
 source-wait сохраняются. MediaOutput отвергает запись после отзыва допуска загрузки.
 
-Фактическая проверка: [отчёт #93](../verification/publication-processing-93.md).
 Связанные Publication действуют через publication_links, принадлежность фиду — через publications.feed_id. Итоговый перенос описан в [последнем состоянии](latest-publication.md).

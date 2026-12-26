@@ -89,11 +89,6 @@ def summary(path):
         ):
             raise ValueError('Invalid test groups')
         result['test_groups'] = groups
-    if 'snapshot' in data:
-        snapshot = data['snapshot']
-        if not all(isinstance(snapshot[key], str) and snapshot[key] for key in ('source', 'checkout', 'head', 'tree')):
-            raise ValueError('Invalid snapshot')
-        result['snapshot'] = snapshot
     return result
 
 
