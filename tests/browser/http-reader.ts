@@ -99,6 +99,13 @@ export async function productionReader(
     }
     const page = await readyContext.newPage();
     t?.signal.throwIfAborted();
+    // The synthetic server polls these files. A plain write empties the file first,
+    // and an empty state reads as "ready".
+    const replaceFixture = async (name: string, value: string) => {
+      const temporary = path.join(data, name + '-next');
+      await fs.writeFile(temporary, value);
+      await fs.rename(temporary, path.join(data, name));
+    };
     return {
       page,
       context: readyContext,
@@ -106,18 +113,12 @@ export async function productionReader(
       origin,
       token,
       close,
-      setYoutubeState: (state: 'error' | 'missing' | 'ready') =>
-        fs.writeFile(path.join(data, 'fixture-youtube-state'), state),
-      setArticleState: (state: 'held' | 'error' | 'ready') =>
-        fs.writeFile(path.join(data, 'fixture-article-state'), state),
-      setProcessingState: (state: 'ready' | 'error') => fs.writeFile(path.join(data, 'fixture-model-state'), state),
-      setMediaState: (state: 'held' | 'error' | 'ready') => fs.writeFile(path.join(data, 'fixture-media-state'), state),
-      advanceClock: async (seconds: number) => {
-        const temporary = path.join(data, 'fixture-clock-next');
-        await fs.writeFile(temporary, String(seconds));
-        await fs.rename(temporary, path.join(data, 'fixture-clock-offset'));
-      },
-      updatePublication: (text: string) => fs.writeFile(path.join(data, 'fixture-publication.txt'), text),
+      setYoutubeState: (state: 'error' | 'missing' | 'ready') => replaceFixture('fixture-youtube-state', state),
+      setArticleState: (state: 'held' | 'error' | 'ready') => replaceFixture('fixture-article-state', state),
+      setProcessingState: (state: 'ready' | 'error') => replaceFixture('fixture-model-state', state),
+      setMediaState: (state: 'held' | 'error' | 'ready') => replaceFixture('fixture-media-state', state),
+      advanceClock: (seconds: number) => replaceFixture('fixture-clock-offset', String(seconds)),
+      updatePublication: (text: string) => replaceFixture('fixture-publication.txt', text),
       openReader: async () => {
         await page.goto(origin + '/#token=' + token);
         await expect
