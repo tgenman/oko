@@ -149,5 +149,10 @@ def test_work_alert_distinguishes_terminal_objects_from_actionable_groups(tmp_pa
                 ('fetch','i','unavailable','unexpected-code'),
                 ('download_media','j','failed','media_unavailable')""")
         active = metrics()
+        assert 'oko_work_problem_groups_current{kind="media"} 1.0' in active
+        with database(tmp_path) as db:
+            db.execute("DELETE FROM jobs WHERE item='j'")
+            db.execute("UPDATE jobs SET problem_since=extract(epoch FROM now()) WHERE item='m'")
+        active = metrics()
         for kind in ('discover', 'filter', 'theses', 'fetch', 'media'):
             assert f'oko_work_problem_groups_current{{kind="{kind}"}} 1.0' in active

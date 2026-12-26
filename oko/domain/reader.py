@@ -25,15 +25,15 @@ class WorkSummary:
     count: int
     error_code: str | None
     retry_at: float | None
+    recent_problem: bool
 
     @property
     def requires_attention(self) -> bool:
         if self.error_code in (None, 'youtube-admission'):
             return False
-        # One object its source does not serve is expected, also while Oko keeps
-        # retrying it. New codes, whole sources and processing errors stay visible.
-        return not (
-            self.kind in ('fetch', 'download_media')
-            and self.status != 'failed'
-            and self.error_code in _OBJECT_UNAVAILABLE
-        )
+        # New codes, whole sources and processing errors always stay visible.
+        if self.kind not in ('fetch', 'download_media') or self.error_code not in _OBJECT_UNAVAILABLE:
+            return True
+        # One object its source does not serve is expected. While Oko still retries it,
+        # a problem of the last day may be the first sign that a whole host refuses.
+        return self.status == 'failed' or self.status != 'unavailable' and self.recent_problem
