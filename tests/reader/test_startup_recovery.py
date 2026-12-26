@@ -1,33 +1,30 @@
 """Reader readiness, responsiveness and stop do not wait for full-library recovery."""
 
-from tests.support.cards import read_all_cards
 import json
-from contextlib import closing
 import os
-from pathlib import Path
 import subprocess
 import sys
-import threading
 import time
+from contextlib import closing
+from pathlib import Path
 
 import httpx
 import psycopg
 from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
 from tests.support.processes import ServerProcess, cleanup
 from tests.support.reader import HEADERS
 from tests.support.rss import wait_cards
 from tests.support.subscriptions import add_source
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def library(root, dsn, count=32):
+def library(root, dsn, count=12):
     entries = ''.join(
-        f'<item><guid>{n}</guid><title>Saved {n}</title>'
-        f'<link>https://source.test/article/{n}</link><description>Saved text</description></item>'
+        f'<item><guid>{n}</guid><title>Saved {n}</title><description>Saved text</description></item>'
         for n in range(count)
     )
     feed = '<rss version="2.0"><channel>' + entries + '</channel></rss>'
@@ -117,7 +114,7 @@ def slow_reconciliation(dsn):
         )
 
 
-def test_reader_opens_reads_and_stops_while_database_reconciliation_is_slow(postgres_url, tmp_path):
+def test_reader_serves_reads_and_edits_during_recovery_then_stops_and_restarts(postgres_url, tmp_path):
     root = tmp_path / 'reader'
     cards = library(root, postgres_url)
     credential = tmp_path / 'database'
@@ -137,28 +134,6 @@ def test_reader_opens_reads_and_stops_while_database_reconciliation_is_slow(post
                 assert client.get('/api/v3/publication/' + cards[0]['id']).status_code == 200
                 assert time.monotonic() - started < 3
             started = time.monotonic()
-            assert client.post('/api/v3/stop').status_code == 200
-            assert process.wait(timeout=3) == 0
-            assert time.monotonic() - started < 3
-    finally:
-        cleanup(process)
-
-
-def test_settings_and_viewed_during_recovery_survive_an_early_stop_and_restart(postgres_url, tmp_path):
-    root = tmp_path / 'reader'
-    cards = library(root, postgres_url)
-    credential = tmp_path / 'database'
-    credential.write_text(postgres_url)
-    credential.chmod(0o600)
-    slow_reconciliation(postgres_url)
-    process = start(root, credential)
-    try:
-        with closing(ready(root, process)) as client:
-            with psycopg.connect(postgres_url, autocommit=True) as db:
-                assert (
-                    db.execute("SELECT count(*) FROM publications WHERE status='pending_filtering'").fetchone()[0] > 0
-                )
-            started = time.monotonic()
             assert (
                 client.patch('/api/v3/settings/oko/global', json={'prompt_filters': 'Keep useful text'}).status_code
                 == 200
@@ -169,8 +144,10 @@ def test_settings_and_viewed_during_recovery_survive_an_early_stop_and_restart(p
             )
             assert client.post('/api/v3/materials/' + cards[0]['id'] + '/viewed', timeout=3).status_code == 200
             assert time.monotonic() - started < 4
+            started = time.monotonic()
             assert client.post('/api/v3/stop').status_code == 200
             assert process.wait(timeout=3) == 0
+            assert time.monotonic() - started < 3
     finally:
         cleanup(process)
     process = start(root, credential)

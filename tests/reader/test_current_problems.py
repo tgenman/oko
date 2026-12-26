@@ -136,7 +136,7 @@ def test_failed_work_is_a_problem_until_it_succeeds(library, kind):
         assert row[0] is None
 
 
-def test_problem_change_belongs_to_the_transaction_of_its_cause(library):
+def test_problem_rolls_back_with_its_cause_and_survives_committed_restart(library):
     library.feed('feed')
     library.publication('article', 'feed')
     job = library.job('fetch', 'article')
@@ -146,12 +146,8 @@ def test_problem_change_belongs_to_the_transaction_of_its_cause(library):
             assert library.problems('failure-code')
             raise ValueError('rollback')
     assert library.problems() == []
-
-
-def test_problem_keeps_its_identity_and_start_after_restart(library):
-    library.feed('feed')
-    library.publication('article', 'feed')
-    library.job('fetch', 'article', 'failed', 'failure-code', 'failure')
+    library.fail(job, 'failure-code')
+    assert library.problems('failure-code')
     before = library.problems()
     library.now = 5000
     library.restart()
@@ -216,6 +212,11 @@ def test_expected_absence_and_settings_are_not_problems(library):
     library.publication('stopped', 'feed')
     library.job('filter', 'stopped', 'cancelled', 'failure-code', 'failure')
     assert library.problems() == []
+    library.publication('article')
+    library.publication('parent', 'feed', 'pending_collection', BLOCKS, links=['article'])
+    library.job('fetch', 'parent', 'done')
+    library.job('fetch', 'article', 'pending')
+    assert library.problems() == []
 
 
 def test_material_is_incomplete_only_when_nothing_else_explains_it(library):
@@ -239,16 +240,7 @@ def test_material_is_incomplete_only_when_nothing_else_explains_it(library):
     assert library.problems() == []
 
 
-def test_material_waiting_for_a_linked_article_is_not_incomplete(library):
-    library.feed('feed')
-    library.publication('article')
-    library.publication('post', 'feed', 'pending_collection', BLOCKS, links=['article'])
-    library.job('fetch', 'post', 'done')
-    library.job('fetch', 'article', 'pending')
-    assert library.problems() == []
-
-
-def test_youtube_pause_replaces_the_failures_it_explains(library):
+def test_youtube_pause_temporarily_replaces_caption_failure(library):
     library.feed('channel', 'youtube')
     library.publication('video', 'channel')
     library.media('captions', 'video', 'youtube:subtitles')

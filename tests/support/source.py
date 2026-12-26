@@ -34,14 +34,6 @@ class Image:
     data: bytes
 
 
-@dataclass(frozen=True)
-class Attachment:
-    name: str
-    data: bytes
-    kind: str
-    mime: str
-
-
 def publication(
     url: str,
     published: float,

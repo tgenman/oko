@@ -1,8 +1,10 @@
-from tests.support.cards import read_all_cards
-from tests.support.presence import presence
 import time
+
 import pytest
-from tests.support.feed_url import verify, add
+
+from tests.support.cards import read_all_cards
+from tests.support.feed_url import add, verify
+from tests.support.presence import presence
 
 
 @pytest.mark.parametrize('posts', [[5, 4, 3, 2, 1], [5, 5, 4, 3, 2, 1]])
@@ -23,6 +25,7 @@ def test_count_selects_fixed_latest_set_and_new_arrivals_do_not_consume_count(tm
         return httpx.Response(200, text='<article>Полный материал</article>')
 
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.feed_url import HEADERS
 
@@ -60,8 +63,10 @@ def test_count_selects_fixed_latest_set_and_new_arrivals_do_not_consume_count(tm
 
 def test_two_of_four_restart_keeps_selected_history_and_progress(tmp_path):
     import asyncio
+
     import httpx
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.feed_url import HEADERS
 
@@ -125,6 +130,7 @@ def test_two_of_four_restart_keeps_selected_history_and_progress(tmp_path):
 def test_finite_rss_history_reports_requested_and_available_without_archive(tmp_path):
     import httpx
     from fastapi.testclient import TestClient
+
     from tests.support.app import create_app
     from tests.support.feed_url import HEADERS
 

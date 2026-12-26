@@ -1,7 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import httpx
 
 from tests.support.app import create_app
-from tests.support.feed_url import HEADERS, RSS
+from tests.support.feed_url import HEADERS, RSS, add, client_for, verify
+from tests.support.presence import presence
 from tests.support.v3 import TestClient
 
 
@@ -44,38 +47,6 @@ def test_single_feed_default_and_strict_history(tmp_path):
         assert client.post('/api/v3/feeds/verify', json={'url': body['url']}).json()['state'] == 'existing'
 
 
-def test_youtube_credentials_and_errors_do_not_expose_secrets(tmp_path):
-    with TestClient(create_app(tmp_path, token='test', api_only=True), headers=HEADERS) as client:
-        endpoint = '/api/v3/youtube'
-        response = client.patch(
-            endpoint,
-            json={
-                'mode': 'proxy',
-                'address': 'http://proxy.test:8080',
-                'credentials': {'action': 'replace', 'username': 'secret-user', 'password': 'secret-password'},
-            },
-        )
-        assert response.status_code == 200, response.text
-        assert response.json()['has_password'] and response.json()['has_username']
-        for value in [{}, {'credentials': {'action': 'keep'}}]:
-            assert client.patch(endpoint, json=value).json()['has_password']
-        for value in [
-            None,
-            {},
-            {'action': 'replace', 'username': 'secret-user'},
-            {'action': 'clear', 'password': 'secret-password'},
-        ]:
-            result = client.patch(endpoint, json={'credentials': value})
-            assert result.status_code == 422, result.text
-            assert 'secret-' not in result.text
-        response = client.patch(endpoint, json={'address': 'http://secret-user:secret-password@proxy.test'})
-        assert response.status_code == 400
-        assert 'secret-' not in response.text
-        assert client.patch(endpoint, json={'credentials': {'action': 'clear'}}).json()['has_password'] is False
-        assert client.get(endpoint).json()['has_username'] is False
-        assert 'secret-' not in client.get('/api/v3/diagnostics').text
-
-
 def test_connection_errors_and_history_conflicts_have_typed_codes(tmp_path):
     from tests.support.subscriptions import configured_sources
 
@@ -102,3 +73,34 @@ def test_connection_errors_and_history_conflicts_have_typed_codes(tmp_path):
         assert client.post('/api/v3/feeds/verify', json={'url': 'https://offline.test/feed'}).status_code == 503
         for path in ['/api/v3/import', '/api/v3/import/preview']:
             assert client.post(path, json={'opml': '<opml><body/></opml>'}).status_code in (404, 405)
+
+
+def test_feed_verification_is_url_bound_and_only_add_persists(tmp_path):
+    with client_for(tmp_path) as client:
+        presence(client, 'reader')
+        assert (
+            client.post('/api/v3/feeds', json={'url': 'https://example.org/feed.xml', 'title': 'X'}).status_code == 422
+        )
+        checked = verify(client)
+        assert add(client, checked, url='https://example.org/other').status_code == 409
+        assert checked['candidate']['title'] == 'Новости & книги'
+        assert client.get('/api/v3/subscriptions').json() == {'folders': [], 'feeds': []}
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(lambda _: add(client, checked, title='Моё название'), range(2)))
+        assert all(response.status_code == 200 for response in responses)
+        feed = responses[0].json()
+        assert responses[1].json()['id'] == feed['id']
+        assert feed['title'] == 'Моё название'
+        assert feed['kind'] == feed['transport'] == 'rss'
+        assert client.get('/api/v3/subscriptions').json()['feeds'] == [feed]
+        client.patch('/api/v3/feeds/' + feed['id'], json={'importance': 'high'})
+        repeated = add(client, checked, title='Другое', folder='Другая').json()
+        assert repeated['id'] == feed['id']
+        assert repeated['title'] == feed['title']
+        assert repeated['folder_id'] == feed['folder_id']
+        assert repeated['importance'] == 'high'
+        checked_again = verify(client)
+        assert checked_again['existing_feed']['id'] == feed['id']
+        assert len(client.get('/api/v3/subscriptions').json()['folders']) == 1
+    with client_for(tmp_path) as client:
+        assert client.get('/api/v3/subscriptions').json()['feeds'] == [repeated]

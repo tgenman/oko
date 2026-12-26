@@ -1,19 +1,16 @@
-from tests.support.cards import read_all_cards
-from datetime import datetime
-from tests.support.presence import presence
-from tests.support.subscriptions import add_sources
-import asyncio
 import json
 import stat
-import threading
 import time
+from datetime import datetime
 
 import httpx
-import pytest
 from fastapi.testclient import TestClient
 
 from oko.collection.youtube.access import CaptionsBlocked
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
+from tests.support.presence import presence
+from tests.support.subscriptions import add_sources
 from tests.support.youtube import CHANNEL, PNG, VIDEO, feed_xml
 
 HEADERS = {'Authorization': 'Bearer test'}
@@ -167,9 +164,12 @@ def test_block_is_shared_persistent_and_retry_cannot_bypass_it(tmp_path):
 
 
 def test_proxy_configuration_redacts_preserves_and_clears_secrets(tmp_path):
+    from tests.support.v3 import TestClient as SchemaClient
+
+    endpoint = '/api/v3/youtube'
     clock = Clock()
     captions = Captions(clock, [])
-    with TestClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
+    with SchemaClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
         assert client.get('/api/v3/youtube').json()['mode'] == 'direct'
         for bad in (
             {'mode': 'proxy', 'address': 'socks5://localhost:1'},
@@ -190,18 +190,34 @@ def test_proxy_configuration_redacts_preserves_and_clears_secrets(tmp_path):
         assert response.status_code == 200
         assert response.json()['has_password']
         assert 'private-' not in response.text
+        assert response.json()['has_password'] and response.json()['has_username']
+        for value in [{}, {'credentials': {'action': 'keep'}}]:
+            assert client.patch(endpoint, json=value).json()['has_password']
+        for value in [
+            None,
+            {},
+            {'action': 'replace', 'username': 'secret-user'},
+            {'action': 'clear', 'password': 'secret-password'},
+        ]:
+            result = client.patch(endpoint, json={'credentials': value})
+            assert result.status_code == 422, result.text
+            assert 'secret-' not in result.text
+        response = client.patch(endpoint, json={'address': 'http://secret-user:secret-password@proxy.test'})
+        assert response.status_code == 400
+        assert 'secret-' not in response.text
         assert not captions.calls
         assert stat.S_IMODE((tmp_path / 'youtube-proxy.json').stat().st_mode) == 0o600
         client.patch('/api/v3/youtube', json={'mode': 'direct'})
-    with TestClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
+    with SchemaClient(app(tmp_path, clock, captions), headers=HEADERS) as client:
         config = client.get('/api/v3/youtube').json()
         assert config['mode'] == 'direct' and config['has_password'] and config['has_username']
         client.patch('/api/v3/youtube', json={'mode': 'proxy'})
         assert client.get('/api/v3/youtube').json()['has_password']
-        client.patch('/api/v3/youtube', json={'credentials': {'action': 'clear'}})
+        assert client.patch(endpoint, json={'credentials': {'action': 'clear'}}).json()['has_password'] is False
         assert not client.get('/api/v3/youtube').json()['has_password']
         assert not client.get('/api/v3/youtube').json()['has_username']
         assert 'private-' not in json.dumps(client.get('/api/v3/diagnostics').json())
+        assert 'secret-' not in client.get('/api/v3/diagnostics').text
 
 
 def test_closed_browser_and_viewed_material_allow_retry(tmp_path):

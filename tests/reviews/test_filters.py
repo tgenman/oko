@@ -1,20 +1,21 @@
-from tests.support.codex import CodexService
-from tests.support.publications import body_text, summary, filter_result, filter_state, reasons
-from tests.support.cards import read_publications_for_cards
-
-from tests.support.presence import presence
-from tests.support.filters import FilterSource, filter_model, setup_filters
 import json
 from pathlib import Path
+
 from fastapi.testclient import TestClient
+
 from tests.support.app import create_app
-from tests.support.storage import database
+from tests.support.cards import read_publications_for_cards
+from tests.support.codex import CodexService
+from tests.support.filters import FilterSource, filter_model, setup_filters
+from tests.support.presence import presence
+from tests.support.publications import body_text, filter_result, filter_state, reasons, summary
 from tests.support.reader import HEADERS, wait_for
+from tests.support.storage import database
 
 
-def test_hidden_ads_and_clean_view_preserve_original_and_restore_same_version(tmp_path: Path):
+def test_filter_preserves_original_and_only_sends_visible_clean_text_to_theses(tmp_path: Path):
     calls = []
-    options = dict(source=FilterSource(), token='test', codex_client=filter_model(calls))
+    options = dict(source=FilterSource(), token='test', codex_client=filter_model(calls, theses=True))
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
         setup_filters(client)
         cards = wait_for(
@@ -43,6 +44,11 @@ def test_hidden_ads_and_clean_view_preserve_original_and_restore_same_version(tm
         assert body_text(material) == 'Открылась библиотека. Реклама: купите курс.'
         assert sum(f['count'] for f in client.get('/api/v3/folders').json()) == 2
         assert client.post('/api/v3/materials/' + hidden['id'] + '/filter/restore').status_code == 404
+        client.patch('/api/v3/settings/oko/global', json={'theses': True})
+        wait_for(client, lambda: all(summary(c) for c in read_publications_for_cards(client, '/api/v3/cards')))
+        inputs = [r for r in calls]
+        texts = {p['sources'][0]['text'] for p in inputs if p['operation'] == 'theses'}
+        assert texts == {'Открылась библиотека. ', 'Изменён закон о выборах.'}
         client.patch('/api/v3/settings/oko/global', json={'prompt_filters': 'Ещё раз убирай рекламу.'})
         wait_for(
             client,
@@ -55,20 +61,6 @@ def test_hidden_ads_and_clean_view_preserve_original_and_restore_same_version(tm
         assert 'restored' not in filter_result(client.get('/api/v3/publication/' + hidden['id']).json())
         client.post('/api/v3/materials/' + hidden['id'] + '/viewed')
         assert filter_result(client.get('/api/v3/publication/' + hidden['id']).json())['hidden']
-
-
-def test_theses_receive_clean_text_and_hidden_material_is_not_summarized(tmp_path):
-    calls = []
-    with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', codex_client=filter_model(calls, theses=True)),
-        headers=HEADERS,
-    ) as client:
-        setup_filters(client)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        wait_for(client, lambda: all(summary(c) for c in read_publications_for_cards(client, '/api/v3/cards')))
-        inputs = [r for r in calls]
-        texts = {p['sources'][0]['text'] for p in inputs if p['operation'] == 'theses'}
-        assert texts == {'Открылась библиотека. ', 'Изменён закон о выборах.'}
 
 
 def test_unknown_filter_fragment_is_error_and_forbidden_ai_sends_nothing(tmp_path):

@@ -1,35 +1,22 @@
-from tests.support.cards import read_all_cards
-from tests.support.presence import presence
-from pathlib import Path
 from fastapi.testclient import TestClient
+
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
+from tests.support.filters import FilterSource, filter_model, setup_filters
+from tests.support.presence import presence
+from tests.support.publications import filter_state
+from tests.support.reader import HEADERS, wait_for
+from tests.support.sources import LateSource
 from tests.support.synthetic_source import SyntheticSource
-from tests.support.processes import wait_cards
 
-HEADERS = {'Authorization': 'Bearer test-token'}
-
-
-def test_folder_confirmation_retains_all_originals_and_is_repeatable(tmp_path: Path):
-    with TestClient(create_app(tmp_path, source=SyntheticSource(), token='test-token'), headers=HEADERS) as client:
-        client.patch('/api/v3/settings/oko/global', json={})
-        presence(client, 'a')
-        originals = wait_cards(client, 3)
-        response = client.post('/api/v3/folders/fixture/completion/preview')
-        assert response.status_code == 200
-        preview = response.json()
-        assert preview['cards_count'] == 3 and preview['publications_count'] == 3
-        assert len(read_all_cards(client, '/api/v3/cards')) == 3
-        for _ in range(2):
-            response = client.post('/api/v3/folders/fixture/completion', json={'token': preview['token']})
-            assert response.status_code == 200
-        assert read_all_cards(client, '/api/v3/cards') == []
-        for item in originals:
-            assert client.get('/api/v3/publication/' + item['id']).status_code == 200
+FOLDER_HEADERS = {'Authorization': 'Bearer test-token'}
 
 
 def test_new_arrivals_require_new_confirmation_and_old_retry_leaves_them(tmp_path):
     import httpx
-    from tests.support.rss import rss, import_feed, wait_cards as rss_cards
+
+    from tests.support.rss import import_feed, rss
+    from tests.support.rss import wait_cards as rss_cards
 
     current = [rss()]
 
@@ -38,7 +25,7 @@ def test_new_arrivals_require_new_confirmation_and_old_retry_leaves_them(tmp_pat
 
     with TestClient(
         create_app(tmp_path, token='test-token', rss_enabled=True, rss_transport=httpx.MockTransport(response)),
-        headers=HEADERS,
+        headers=FOLDER_HEADERS,
     ) as client:
         feed = import_feed(client)
         folder = feed['folder_id']
@@ -63,7 +50,9 @@ def test_new_arrivals_require_new_confirmation_and_old_retry_leaves_them(tmp_pat
 
 def test_other_folder_and_wrong_folder_confirmation_are_untouched(tmp_path):
     import httpx
-    from tests.support.rss import rss, import_feed, wait_cards as rss_cards
+
+    from tests.support.rss import import_feed, rss
+    from tests.support.rss import wait_cards as rss_cards
 
     def response(request):
         return httpx.Response(200, text=rss() if request.url.path == '/feed' else '<article>Другой материал</article>')
@@ -76,7 +65,7 @@ def test_other_folder_and_wrong_folder_confirmation_are_untouched(tmp_path):
             rss_enabled=True,
             rss_transport=httpx.MockTransport(response),
         ),
-        headers=HEADERS,
+        headers=FOLDER_HEADERS,
     ) as client:
         import_feed(client)
         other = next(
@@ -91,3 +80,46 @@ def test_other_folder_and_wrong_folder_confirmation_are_untouched(tmp_path):
         assert client.post('/api/v3/folders/fixture/completion', json={'token': preview['token']}).status_code == 200
         assert len(read_all_cards(client, '/api/v3/cards')) == 1
         assert len(read_all_cards(client, '/api/v3/cards?folder=' + other)) == 1
+
+
+def test_feed_completion_includes_hidden_and_preserves_subscription(tmp_path):
+    with TestClient(
+        create_app(tmp_path, source=FilterSource(), token='test', codex_client=filter_model([])), headers=HEADERS
+    ) as client:
+        setup_filters(client)
+        wait_for(
+            client,
+            lambda: (
+                len(rows := read_all_cards(client, '/api/v3/cards?show_hidden=true')) == 3
+                and all(filter_state(client.get('/api/v3/publication/' + r['id']).json()) == 'ready' for r in rows)
+            ),
+        )
+        assert len(read_all_cards(client, '/api/v3/cards')) == 2
+        preview = client.post('/api/v3/feeds/fixture/completion/preview').json()
+        assert preview['publications_count'] == 3
+        response = client.post(
+            '/api/v3/feeds/fixture/completion',
+            json={'token': preview['token']},
+        )
+        assert response.status_code == 200, response.text
+        assert read_all_cards(client, '/api/v3/cards?show_hidden=true') == []
+        assert client.get('/api/v3/subscriptions').json()['feeds'][0]['id'] == 'fixture'
+        assert not client.get('/api/v3/reading-composition').json()['feeds'][0]['has_unviewed']
+        assert client.post('/api/v3/feeds/fixture/completion', json={'token': preview['token']}).status_code == 200
+
+
+def test_loading_publications_count_towards_feed_completion(tmp_path):
+    with TestClient(create_app(tmp_path, source=LateSource(), token='test'), headers=HEADERS) as client:
+        presence(client, 'a')
+        client.patch('/api/v3/settings/oko/global', json={'theses': False})
+        # Collection is already active without a browser.
+        wait_for(client, lambda: len(read_all_cards(client, '/api/v3/cards')) == 3)
+        assert all(card['loading'] for card in read_all_cards(client, '/api/v3/cards'))
+        assert client.get('/api/v3/reading-composition').json()['count'] == 3
+        assert client.get('/api/v3/reading-composition').json()['feeds'][0]['has_unviewed'] is True
+        rows = read_all_cards(client, '/api/v3/cards')
+        assert any(r['loading'] for r in rows)
+        token = client.post('/api/v3/feeds/fixture/completion/preview').json()['token']
+        assert client.post('/api/v3/feeds/fixture/completion', json={'token': token}).status_code == 200
+        assert read_all_cards(client, '/api/v3/cards') == []
+        assert not list((tmp_path / 'content').glob('*/*'))

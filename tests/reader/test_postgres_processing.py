@@ -1,14 +1,16 @@
-from tests.support.codex import CodexService
-from tests.support.publications import filter_result, filter_state, summary
-from tests.support.storage_action import storage_action
-from tests.support.subscription_action import subscription_action
-
 """Worker invariants on PostgreSQL: accepted output, restart and late completion."""
+
 import asyncio
 import json
 
+import pytest
+
 from tests.support.cards import read_all_cards
+from tests.support.codex import CodexService
+from tests.support.publications import filter_result, filter_state, summary
 from tests.support.storage import Store
+from tests.support.storage_action import storage_action
+from tests.support.subscription_action import subscription_action
 from tests.support.worker_library import pass_worker, saved, worker_library, workers
 
 
@@ -118,76 +120,6 @@ def test_disabling_filter_keeps_ready_result_and_hiddenness_over_http(postgres_u
         assert [card['id'] for card in read_all_cards(client, '/api/v3/cards?show_hidden=true')] == [item]
 
 
-def test_http_disabling_filter_does_not_cancel_started_model_call(postgres_url, tmp_path):
-    import threading
-
-    from fastapi.testclient import TestClient
-
-    from tests.support.app import create_app
-    from tests.support.filters import filter_model
-    from tests.support.reader import HEADERS, wait_for
-
-    store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
-    storage_action(store.subscriptions, 'set_work_enabled', False)
-    store.db.close()
-    started, release = threading.Event(), threading.Event()
-    calls = []
-    upstream = filter_model(calls)
-
-    async def respond(request):
-        started.set()
-        await asyncio.to_thread(release.wait, 10)
-        return upstream.handler(request)
-
-    app = create_app(
-        tmp_path, token='test', api_only=True, database_url=postgres_url, codex_client=CodexService(respond)
-    )
-    with TestClient(app, headers=HEADERS) as client:
-        try:
-            assert client.patch('/api/v3/settings/oko/global', json={'filter_enabled': True}).status_code == 200
-            assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
-            assert started.wait(5)
-            response = client.patch('/api/v3/settings/oko/global', json={'filter_enabled': False})
-            assert response.status_code == 200, response.text
-            release.set()
-            result = wait_for(
-                client,
-                lambda: (
-                    value
-                    if filter_state(value := client.get('/api/v3/publication/' + item).json()) == 'ready'
-                    else None
-                ),
-            )
-            assert filter_result(result) is not None
-        finally:
-            release.set()
-
-
-def test_disabled_filter_without_a_result_is_reported_disabled_over_http(postgres_url, tmp_path):
-    from fastapi.testclient import TestClient
-
-    from oko.subscriptions.subscriptions import Overrides
-    from tests.support.app import create_app
-    from tests.support.reader import HEADERS
-
-    store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
-    try:
-        subscription_action(store, 'update_settings', 'oko', 'global', Overrides(filter_enabled=False))
-        storage_action(store.effects, 'settings_changed')
-        storage_action(store.subscriptions, 'set_work_enabled', False)
-    finally:
-        store.db.close()
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, database_url=postgres_url), headers=HEADERS
-    ) as client:
-        response = client.get('/api/v3/publication/' + item)
-        assert response.status_code == 200, response.text
-        assert filter_result(response.json()) is None
-        assert not any(
-            job['operation'] == 'filter' and job['status'] in ('pending', 'running') for job in response.json()['jobs']
-        )
-
-
 def test_disabling_theses_keeps_ready_result_over_http(postgres_url, tmp_path):
     from fastapi.testclient import TestClient
 
@@ -214,7 +146,7 @@ def test_disabling_theses_keeps_ready_result_over_http(postgres_url, tmp_path):
         assert client.get('/api/v3/publication/' + item).json()['summarized_content'] == before
 
 
-def test_disabled_theses_without_result_are_reported_disabled_over_http(postgres_url, tmp_path):
+def test_disabled_stages_without_results_have_no_active_jobs(postgres_url, tmp_path):
     from fastapi.testclient import TestClient
 
     from oko.subscriptions.subscriptions import Overrides
@@ -236,6 +168,10 @@ def test_disabled_theses_without_result_are_reported_disabled_over_http(postgres
         assert summary(response.json()) is None
         assert not any(
             job['operation'] == 'theses' and job['status'] in ('pending', 'running') for job in response.json()['jobs']
+        )
+        assert filter_result(response.json()) is None
+        assert not any(
+            job['operation'] == 'filter' and job['status'] in ('pending', 'running') for job in response.json()['jobs']
         )
 
 
@@ -290,7 +226,8 @@ def test_http_rule_change_keeps_started_attempt(postgres_url, tmp_path):
             release.set()
 
 
-def test_http_codex_model_change_keeps_started_filter(postgres_url, tmp_path):
+@pytest.mark.parametrize('disable', [False, True], ids=['model', 'disable'])
+def test_running_filter_keeps_its_model_when_disabled_or_reconfigured(postgres_url, tmp_path, disable):
     import threading
 
     from fastapi.testclient import TestClient
@@ -318,15 +255,20 @@ def test_http_codex_model_change_keeps_started_filter(postgres_url, tmp_path):
     )
     with TestClient(app, headers=HEADERS) as client:
         try:
+            if disable:
+                assert client.patch('/api/v3/settings/oko/global', json={'filter_enabled': True}).status_code == 200
             assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
             assert started.wait(5)
-            response = client.put(
-                '/api/v3/processors/codex',
-                json={
-                    kind: dict(model='synthetic-second', reasoning_effort='low', fast=False)
-                    for kind in ('filter', 'theses')
-                },
-            )
+            if disable:
+                response = client.patch('/api/v3/settings/oko/global', json={'filter_enabled': False})
+            else:
+                response = client.put(
+                    '/api/v3/processors/codex',
+                    json={
+                        kind: dict(model='synthetic-second', reasoning_effort='low', fast=False)
+                        for kind in ('filter', 'theses')
+                    },
+                )
             assert response.status_code == 200, response.text
             release.set()
             result = wait_for(
@@ -346,14 +288,12 @@ def test_http_codex_model_change_keeps_started_filter(postgres_url, tmp_path):
 
 
 def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_path):
-    import json
-
     from oko.execution import Execution
     from oko.processing.execution import CodexSettings
     from oko.subscriptions.subscriptions import FeedPatch
     from oko.workers.control import JobControl
     from oko.workers.processing import FilterWorker
-    from tests.reader.test_codex_settings import Models, configuration
+    from tests.support.codex import Models, configuration
 
     class Recording(Models):
         async def complete(self, prompt, schema, directory, choice):

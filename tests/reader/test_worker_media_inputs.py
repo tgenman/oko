@@ -100,32 +100,17 @@ def test_media_key_cannot_read_outside_library(tmp_path, kind):
         assert external.read_text() == 'private'
     finally:
         store.db.close()
+    if kind == 'absolute':
+        from tests.support.app import create_app
+        from tests.support.reader import HEADERS
+        from tests.support.v3 import TestClient
 
-
-def test_reader_http_does_not_serve_a_media_key_outside_the_library(tmp_path):
-    from tests.support.app import create_app
-    from tests.support.reader import HEADERS
-    from tests.support.v3 import TestClient
-
-    root = tmp_path / 'library'
-    store, item, execution, tasks = worker_library(root)
-    try:
-        source = StructuredSource(None)
-        accept_material(store, item, image_material(source, store, item))
-        job = claim_job(store, store.clock(), feeds=['fixture'], media_only=True)
-        secret = tmp_path / 'outside.txt'
-        secret.write_text('private')
-        with store.queue.transaction(lambda: True):
-            store.db.execute(
-                "UPDATE media_files SET status='ready',storage_key=%s WHERE id=%s", (str(secret), job.item)
-            )
-    finally:
-        store.db.close()
-    with TestClient(create_app(root, token='test', api_only=True), headers=HEADERS) as client:
-        response = client.get('/api/v3/materials/' + item + '/media/' + job.item)
-        assert response.status_code == 404
-        assert 'private' not in response.text
-        assert client.get('/api/v3/publication/' + item).status_code == 200
+        root = tmp_path / 'library'
+        with TestClient(create_app(root, token='test', api_only=True), headers=HEADERS) as client:
+            response = client.get('/api/v3/materials/' + item + '/media/' + job.item)
+            assert response.status_code == 404
+            assert 'private' not in response.text
+            assert client.get('/api/v3/publication/' + item).status_code == 200
 
 
 def test_failed_media_attempt_and_diagnostic_roll_back_together(tmp_path, monkeypatch):

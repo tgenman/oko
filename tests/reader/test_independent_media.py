@@ -1,19 +1,19 @@
 """Publication text and individual media jobs through the real reader HTTP."""
 
-from tests.support.publications import body_text, reasons
-from tests.support.cards import read_all_cards
 import asyncio
 import threading
 
 import httpx
 import pytest
 
-from tests.support.publication_pipeline import publication_root
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
+from tests.support.publication_pipeline import publication_root
+from tests.support.publications import body_text, reasons
+from tests.support.reader import wait_for
 from tests.support.telegram import configure_fast_web, settled
 from tests.support.telegram_web import page
 from tests.support.v3 import TestClient
-from tests.support.reader import wait_for
 
 HEADERS = {'Authorization': 'Bearer test'}
 
@@ -22,6 +22,7 @@ def test_partial_text_is_readable_while_new_photo_download_is_held(tmp_path):
     root = publication_root(tmp_path)
     phase = [0]
     import time
+
     from tests.support.storage import database
 
     offset = [0.0]
@@ -122,7 +123,8 @@ def test_partial_text_is_readable_while_new_photo_download_is_held(tmp_path):
             release.set()
 
 
-def test_viewed_media_job_saves_its_late_file(tmp_path):
+@pytest.mark.parametrize('bulk', [False, True], ids=['material', 'cards'])
+def test_viewed_media_job_saves_its_late_file(tmp_path, bulk):
     root = publication_root(tmp_path)
     started, release = threading.Event(), threading.Event()
 
@@ -143,13 +145,21 @@ def test_viewed_media_job_saves_its_late_file(tmp_path):
     ) as client:
         try:
             configure_fast_web(client)
-            client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox'))
+            assert (
+                client.post(
+                    '/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox')
+                ).status_code
+                == 200
+            )
             assert started.wait(3)
             cards = read_all_cards(client, '/api/v3/cards')
             assert len(cards) == 1
             item = cards[0]['id']
             assert client.get('/api/v3/status/details').status_code == 200
-            assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
+            if bulk:
+                assert client.post('/api/v3/cards/read', json={'ids': [item]}).status_code == 204
+            else:
+                assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
             release.set()
             wait_for(client, lambda: client.get('/api/v3/status/details').json()['work'] == [{'phase': 'idle'}])
             retained = client.get('/api/v3/publication/' + item).json()
@@ -379,8 +389,8 @@ def test_manual_fetch_retry_preserves_a_source_wait_and_saved_text(tmp_path):
     'point,committed', [('after_media_move', False), ('before_media_commit', False), ('after_media_commit', True)]
 )
 def test_process_death_at_media_acceptance_never_exposes_uncommitted_bytes(tmp_path, point, committed):
+    from tests.support.processes import cleanup, connect, launch
     from tests.support.storage import database
-    from tests.support.processes import launch, connect, cleanup
 
     root = publication_root(tmp_path)
     started = threading.Event()

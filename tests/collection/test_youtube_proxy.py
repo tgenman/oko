@@ -2,23 +2,23 @@
 
 import asyncio
 import base64
-from contextlib import contextmanager
-from email.utils import formatdate
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import ssl
 import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
+from email.utils import formatdate
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
 
-from oko.collection.youtube.source import LocalCaptions
 from oko.collection.youtube.access import CaptionsBlocked
+from oko.collection.youtube.source import LocalCaptions
 
 
 @pytest.fixture
@@ -196,6 +196,12 @@ def test_real_sdk_https_requests_use_authenticated_connect_proxy(tmp_path, monke
         assert len(connects) == 3
         assert all(entry[2] == auth for entry in connects)
         assert {entry[1] for entry in connects} == {'youtube.test:443', 'captions.test:443'}
+    with server(tls=tls, reject_proxy=True) as (origin, calls):
+        result, raw = worker(origin.replace('://', '://private-user:private-password@'))
+        assert result['error'] and not result.get('blocked')
+        assert len(calls) == 1
+        assert 'private-user' not in raw and 'private-password' not in raw
+        assert 'External socket prohibited' not in raw  # No attempted direct fallback.
 
 
 def test_real_sdk_http_proxy_and_direct_mode_ignore_environment(tmp_path, monkeypatch):
@@ -230,27 +236,12 @@ def test_real_429_is_not_retried_and_retry_after_crosses_worker_pipe(tmp_path, m
         assert len(calls) == 1
 
 
-def test_sdk_bot_response_is_classified_as_blocked(tmp_path, monkeypatch):
+def test_worker_distinguishes_bot_block_from_private_caption_error(tmp_path, monkeypatch):
     sdk_environment(tmp_path, monkeypatch, 'http://youtube.test')
     with server(outcome='blocked') as (proxy, calls):
         result, _ = worker(proxy)
         assert result.get('blocked'), result
         assert len(calls) == 2
-
-
-def test_proxy_error_has_no_direct_fallback_or_secret_output(tmp_path, monkeypatch, certificate):
-    cert, tls = certificate
-    sdk_environment(tmp_path, monkeypatch, 'https://youtube.test', cert)
-    with server(tls=tls, reject_proxy=True) as (origin, calls):
-        result, raw = worker(origin.replace('://', '://private-user:private-password@'))
-        assert result['error'] and not result.get('blocked')
-        assert len(calls) == 1
-        assert 'private-user' not in raw and 'private-password' not in raw
-        assert 'External socket prohibited' not in raw  # No attempted direct fallback.
-
-
-def test_signed_caption_url_never_leaves_worker(tmp_path, monkeypatch):
-    sdk_environment(tmp_path, monkeypatch, 'http://youtube.test')
     with server(outcome='caption-error') as (proxy, calls):
         result, raw = worker(proxy)
         assert result['error'] and not result.get('blocked')

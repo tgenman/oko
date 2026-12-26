@@ -1,12 +1,13 @@
-"""Forward-only web restrictions keep metadata as an explicitly incomplete excerpt."""
-
-from tests.support.publications import body_text, reasons
 import time
+
 import httpx
 import pytest
+
 from tests.support.app import create_app
+from tests.support.publications import body_text, reasons
+from tests.support.reader import wait_for
 from tests.support.telegram import configure_fast_web, settled
-from tests.support.telegram_web import page, forwarded_unavailable_page, preview_metadata_page
+from tests.support.telegram_web import forwarded_unavailable_page, hidden_fallback_page, page, preview_metadata_page
 from tests.support.v3 import TestClient
 
 
@@ -40,7 +41,9 @@ def test_metadata_does_not_replace_a_genuine_full_local_copy(tmp_path):
 
 def test_restricted_source_preserves_legacy_conflicting_quote(tmp_path):
     import json
+
     import psycopg
+
     from tests.support.storage import database_url
 
     restricted = [False]
@@ -202,3 +205,70 @@ def test_preview_failure_reason_lives_in_job_and_not_publication_content(tmp_pat
         assert client.get('/api/v3/status/details').json()['problems']['count'] == 1
         source = client.get('/api/v3/collection-status').json()['sources'][0]
         assert source['state'] == 'error' and source['error_count'] == 1
+
+
+TEXT = 'Available text <tg-emoji emoji-id="1"><b>🔵</b></tg-emoji> <a href="https://example.test/source">Source</a>'
+
+
+@pytest.mark.parametrize('active', [False, True])
+def test_hidden_fallback_is_ignored_but_active_restriction_is_not(tmp_path, active):
+    def response(request):
+        return httpx.Response(200, text=hidden_fallback_page(TEXT, active))
+
+    options = dict(token='test', api_only=True, rss_transport=httpx.MockTransport(response))
+    with TestClient(create_app(tmp_path, **options), headers={'Authorization': 'Bearer test'}) as client:
+        configure_fast_web(client)
+        added = client.post('/api/v3/telegram/connect', json=dict(source_locator='@fixture', folder='Inbox')).json()
+        identity = settled(client)[0]['id']
+        content = client.get('/api/v3/publication/' + identity).json()
+        from tests.support.publications import body_text, reasons
+
+        assert bool(reasons(content)) == active
+        assert 'Available text 🔵' in body_text(content) and '[Source](https://example.test/source)' in body_text(
+            content
+        )
+        assert not any(block['type'] == 'external_media' for block in content['content'].get('blocks', []))
+        assert [media for media in content['media'] if media['url'] is not None] == []
+        state = client.get('/api/v3/collection-status/' + added['feed_id']).json()['source']
+        assert state['state'] == ('error' if active else 'complete')
+        assert client.get('/api/v3/status/details').json()['problems']['count'] == (1 if active else 0)
+
+
+HEADERS = {'Authorization': 'Bearer test'}
+
+
+def test_web_full_copy_is_not_polled_and_terminal_reload_keeps_old_media(tmp_path):
+    state = ['Original']
+    html_fetches, downloads = [], []
+
+    def response(request):
+        if request.url.host == 'cdn.example':
+            downloads.append(state[0])
+            return httpx.Response(200, content=b'old-image') if state[0] == 'Original' else httpx.Response(404)
+        if 'before' in request.url.params:
+            html_fetches.append(state[0])
+        photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/image.jpg\')"></a>'
+        return httpx.Response(200, text=page([(11, state[0] + photo)]))
+
+    with TestClient(
+        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)), headers=HEADERS
+    ) as client:
+        configure_fast_web(client)
+        feed = client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}).json()[
+            'feed_id'
+        ]
+        item = settled(client)[0]['id']
+        old = client.get('/api/v3/publication/' + item).json()
+        assert downloads == ['Original']
+        state[0] = 'Edited'
+        client.post('/api/v3/collect', json={'scope': 'feed', 'feed_id': feed})
+        wait_for(
+            client, lambda: client.get('/api/v3/collection-status/' + feed).json()['source']['state'] == 'complete'
+        )
+        assert downloads == ['Original']
+        client.post('/api/v3/materials/' + item + '/retry')
+        kept = client.get('/api/v3/publication/' + item).json()
+        assert kept['content'] == old['content']
+        assert any(block.get('text') == 'Original' for block in kept['content']['blocks'])
+        assert client.get([a for a in kept['media'] if a['url'] is not None][0]['url']).content == b'old-image'
+        assert downloads == ['Original']

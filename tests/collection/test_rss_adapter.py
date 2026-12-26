@@ -14,9 +14,11 @@ def test_rss_discovery_is_ready_and_links_a_separate_article_without_fetching_it
 
     def respond(request):
         calls.append(str(request.url))
+        if request.url.path == '/file.pdf':
+            return httpx.Response(200, content=b'pdf', headers={'content-type': 'application/pdf'})
         return httpx.Response(
             200,
-            text='<rss><channel><title>Feed</title><description>Description</description><item><guid>entry/1</guid><link>https://web.example/article</link><title>Announcement</title><description>Excerpt</description></item></channel></rss>',
+            text='<rss><channel><title>Feed</title><description>Description</description><item><guid>entry/1</guid><link>https://web.example/article</link><title>Announcement</title><description>Excerpt</description><enclosure url="/file.pdf" type="application/pdf" length="3"/></item></channel></rss>',
         )
 
     adapter = RSSAdapter(httpx.MockTransport(respond))
@@ -34,11 +36,28 @@ def test_rss_discovery_is_ready_and_links_a_separate_article_without_fetching_it
     assert not page.has_more and set(calls) == {'https://rss.example/feed'}
     assert asyncio.run(adapter.fetch(value.metadata.reference)) == value
     assert len(asyncio.run(adapter.discover(feed.reference, '', 10)).publications) == 1
+    from io import BytesIO
+
+    (media,) = value.media
+    assert (
+        media.locator == 'https://rss.example/file.pdf'
+        and media.mime_type == 'application/pdf'
+        and media.size_bytes == 3
+    )
+    assert media.publication_url == value.metadata.reference.url
+    assert value.content['blocks'][-1]['role'] == 'attachment'
+    assert all('/file.pdf' not in url for url in calls)
+    before = list(calls)
+    output = BytesIO()
+    actual = asyncio.run(adapter.download_media(value.metadata.reference, media, output))
+    assert actual.size_bytes == 3 and output.getvalue() == b'pdf'
+    assert calls == before + ['https://rss.example/file.pdf']
 
 
 def test_rss_identity_accepts_guid_without_url_and_reports_missing_key_and_collisions():
-    from oko.collection.adapters import AdapterException, AdapterErrorKind
     import pytest
+
+    from oko.collection.adapters import AdapterErrorKind, AdapterException
 
     raw = [
         '<item><guid>only-id</guid><description>Text</description></item><item><title>No identity</title></item><item><link>https://web.example/fallback</link></item>'
@@ -99,6 +118,7 @@ def test_rss_archive_window_is_inclusive_old_to_new_and_survives_restart():
 
 def test_rss_cursor_rejects_another_feed_and_invalid_external_reference():
     import pytest
+
     from oko.collection.adapters import AdapterException, ExternalKey, ExternalReference
 
     adapter = RSSAdapter(httpx.MockTransport(lambda _: httpx.Response(200, text='<rss><channel/></rss>')))
@@ -111,40 +131,6 @@ def test_rss_cursor_rejects_another_feed_and_invalid_external_reference():
     with pytest.raises(AdapterException) as caught:
         asyncio.run(adapter.fetch(malformed))
     assert caught.value.issue.code == 'invalid-reference'
-
-
-def test_rss_enclosures_are_individual_media_and_are_downloaded_only_on_request():
-    from io import BytesIO
-
-    calls = []
-
-    def respond(request):
-        calls.append(str(request.url))
-        if request.url.path == '/file.pdf':
-            return httpx.Response(200, content=b'pdf', headers={'content-type': 'application/pdf'})
-        return httpx.Response(
-            200,
-            text='<rss><channel><item><guid>1</guid><description>Text</description><enclosure url="/file.pdf" type="application/pdf" length="3"/></item></channel></rss>',
-        )
-
-    adapter = RSSAdapter(httpx.MockTransport(respond))
-    feed = asyncio.run(adapter.resolve_feed('https://rss.example/feed'))
-    page = asyncio.run(adapter.discover(feed.reference, feed.latest_cursor, 10))
-    (value,) = page.publications
-    (media,) = value.media
-    assert (
-        media.locator == 'https://rss.example/file.pdf'
-        and media.mime_type == 'application/pdf'
-        and media.size_bytes == 3
-    )
-    assert media.publication_url == value.metadata.reference.url
-    assert value.content['blocks'][-1]['role'] == 'attachment'
-    assert all('/file.pdf' not in url for url in calls)
-    before = list(calls)
-    output = BytesIO()
-    actual = asyncio.run(adapter.download_media(value.metadata.reference, media, output))
-    assert actual.size_bytes == 3 and output.getvalue() == b'pdf'
-    assert calls == before + ['https://rss.example/file.pdf']
 
 
 def test_rss_worker_keeps_adapter_keys_and_ready_content_across_pages():
@@ -171,8 +157,9 @@ def test_rss_worker_keeps_adapter_keys_and_ready_content_across_pages():
 
 
 def test_malformed_record_keeps_its_key_and_does_not_drop_healthy_peers():
-    from oko.collection.adapters import AdapterErrorKind, AdapterException
     import pytest
+
+    from oko.collection.adapters import AdapterErrorKind, AdapterException
 
     raw = '<rss><channel><item><guid>bad</guid><description><![CDATA[<a href="https://[bad/">Bad</a>]]></description></item><item><guid>good</guid><description>Good</description></item></channel></rss>'
     adapter = RSSAdapter(httpx.MockTransport(lambda _: httpx.Response(200, text=raw)))
@@ -190,8 +177,9 @@ def test_malformed_record_keeps_its_key_and_does_not_drop_healthy_peers():
 
 
 def test_latest_rss_metadata_does_not_fetch_history_until_the_offset_needs_it():
-    from oko.collection.adapters import AdapterException, AdapterErrorKind
     import pytest
+
+    from oko.collection.adapters import AdapterErrorKind, AdapterException
 
     calls = []
 
@@ -215,9 +203,10 @@ def test_latest_rss_metadata_does_not_fetch_history_until_the_offset_needs_it():
 
 
 def test_failed_rss_history_page_is_retried_without_advancing_cursor():
-    from oko.workers.feed_discovery import discover_rss
-    from oko.collection.contracts import SourceError
     import pytest
+
+    from oko.collection.contracts import SourceError
+    from oko.workers.feed_discovery import discover_rss
 
     failures = [True]
 

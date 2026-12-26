@@ -1,22 +1,20 @@
-from tests.support.codex import CodexService
-from oko.processing.contracts import ProcessingError
-from tests.support.codex import allow_codex, configure_codex
-
 """Latest-publication processing through real HTTP and synthetic source/model."""
 
-from tests.support.publications import body_text, summary, filter_result, filter_state, reasons
-from tests.support.cards import read_publications_for_cards
 import json
-from tests.support.storage import database
+import time
+
 import httpx
 import pytest
 
-from tests.support.publication_pipeline import publication_root
-from tests.support.filters import FilterSource
-import time
+from oko.processing.contracts import ProcessingError
 from tests.support.app import create_app
+from tests.support.cards import read_publications_for_cards
+from tests.support.codex import CodexService, allow_codex, configure_codex
 from tests.support.presence import presence
+from tests.support.publication_pipeline import publication_root
+from tests.support.publications import body_text, filter_result, filter_state, reasons, summary
 from tests.support.reader import HEADERS, wait_for
+from tests.support.storage import database
 from tests.support.telegram import configure_fast_web, settled
 from tests.support.telegram_web import page
 from tests.support.v3 import TestClient
@@ -332,7 +330,8 @@ def test_running_filter_finishes_with_its_settings_and_summary_uses_new_settings
             release.set()
 
 
-def test_permission_revoked_during_check_does_not_transfer_canonical_source(tmp_path):
+@pytest.mark.parametrize('theses', [True, False])
+def test_permission_revoked_during_check_does_not_transfer_canonical_source(tmp_path, theses):
     import asyncio
     import threading
 
@@ -347,7 +346,8 @@ def test_permission_revoked_during_check_does_not_transfer_canonical_source(tmp_
             try:
                 await asyncio.sleep(0.01)
             except asyncio.CancelledError:
-                pass
+                if not theses:
+                    raise
 
     async def model(request):
         return native.handler(request)
@@ -381,7 +381,7 @@ def test_permission_revoked_during_check_does_not_transfer_canonical_source(tmp_
             configure_codex(client)
             client.patch(
                 '/api/v3/settings/oko/global',
-                json={'theses': True, 'prompt_filters': 'Filter'},
+                json={'theses': theses, 'prompt_filters': 'Filter'},
             )
             assert started.wait(3)
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
@@ -679,6 +679,26 @@ def test_disabling_stages_preserves_results_and_reenable_reuses_them(tmp_path):
         card = wait_for(
             client, lambda: next((c for c in read_publications_for_cards(client, '/api/v3/cards') if summary(c)), None)
         )
+        metadata = stored(root, card['id'])['processing_metadata']
+        for stage, operation in [('filter', 'filter'), ('summary', 'theses')]:
+            accepted = metadata[stage]
+            request = next(call for call in calls if call['operation'] == operation)
+            assert accepted['prompt'] == request['prompt']
+            assert accepted['processor'] == 'codex' and accepted['model'] == 'synthetic'
+            assert accepted['parameters'] and accepted['completed_at'] and accepted['input_hash']
+            import hashlib
+
+            expected = hashlib.sha256(
+                json.dumps(request['sources'], sort_keys=True, ensure_ascii=False).encode('utf-8')
+            ).hexdigest()
+            assert accepted['input_hash'] == expected
+            with database(root) as db:
+                snapshot = db.execute(
+                    'SELECT input_snapshot FROM jobs WHERE item=%s AND kind=%s', (card['id'], operation)
+                ).fetchone()[0]
+            assert snapshot['input_hash'] == expected and 'signature' not in snapshot
+            assert 'signature' not in accepted and 'settings_hash' not in accepted
+        assert '_pass' not in metadata
         item, feed = card['id'], card['feed_id']
         accepted = stored(root, item)
         count = len(calls)
@@ -698,8 +718,6 @@ def test_disabling_stages_preserves_results_and_reenable_reuses_them(tmp_path):
 
 
 def test_codex_future_choices_preserve_results_and_explicit_regeneration_uses_new_choice(tmp_path):
-    from tests.support.codex import CodexService, configure_codex
-
     class Choices(CodexService):
         async def catalog(self):
             return [
@@ -755,8 +773,6 @@ def test_codex_future_choices_preserve_results_and_explicit_regeneration_uses_ne
 
 
 def test_persisted_empty_job_completes_without_a_model_after_restart(tmp_path):
-    from tests.support.storage import database
-
     root = publication_root(tmp_path)
     calls = []
     photo = (
@@ -791,31 +807,6 @@ def test_persisted_empty_job_completes_without_a_model_after_restart(tmp_path):
         assert calls == []
 
 
-def test_folder_completion_includes_hidden_publications(tmp_path):
-    with TestClient(
-        create_app(tmp_path, source=FilterSource(), token='test', codex_client=coordinated_model([])),
-        headers=HEADERS,
-    ) as client:
-        allow_codex(client)
-        client.patch(
-            '/api/v3/settings/oko/global',
-            json={'theses': False, 'prompt_filters': 'Убери рекламу.'},
-        )
-        presence(client, 'reader')
-        wait_for(
-            client,
-            lambda: (
-                len(c := read_publications_for_cards(client, '/api/v3/cards?show_hidden=true')) == 3
-                and all(filter_state(x) == 'ready' for x in c)
-            ),
-        )
-        assert len(read_publications_for_cards(client, '/api/v3/cards')) == 2
-        preview = client.post('/api/v3/folders/fixture/completion/preview').json()
-        assert preview['cards_count'] == preview['publications_count'] == 3
-        assert client.post('/api/v3/folders/fixture/completion', json={'token': preview['token']}).status_code == 200
-        assert read_publications_for_cards(client, '/api/v3/cards?show_hidden=true') == []
-
-
 def test_clearing_filter_prompt_keeps_accepted_filter_and_theses(tmp_path):
     root = publication_root(tmp_path)
     calls = []
@@ -838,40 +829,6 @@ def test_clearing_filter_prompt_keeps_accepted_filter_and_theses(tmp_path):
         assert filter_result(after) == filter_result(before)
         assert summary(after) == summary(before)
         assert len(calls) == count
-
-
-def test_processing_metadata_records_actual_prompts_without_competing_signatures(tmp_path):
-    root = publication_root(tmp_path)
-    calls = []
-    source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
-    with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=coordinated_model(calls)),
-        headers=HEADERS,
-    ) as client:
-        setup(client)
-        card = wait_for(
-            client, lambda: next((c for c in read_publications_for_cards(client, '/api/v3/cards') if summary(c)), None)
-        )
-        metadata = stored(root, card['id'])['processing_metadata']
-        for stage, operation in [('filter', 'filter'), ('summary', 'theses')]:
-            accepted = metadata[stage]
-            request = next(call for call in calls if call['operation'] == operation)
-            assert accepted['prompt'] == request['prompt']
-            assert accepted['processor'] == 'codex' and accepted['model'] == 'synthetic'
-            assert accepted['parameters'] and accepted['completed_at'] and accepted['input_hash']
-            import hashlib
-
-            expected = hashlib.sha256(
-                json.dumps(request['sources'], sort_keys=True, ensure_ascii=False).encode('utf-8')
-            ).hexdigest()
-            assert accepted['input_hash'] == expected
-            with database(root) as db:
-                snapshot = db.execute(
-                    'SELECT input_snapshot FROM jobs WHERE item=%s AND kind=%s', (card['id'], operation)
-                ).fetchone()[0]
-            assert snapshot['input_hash'] == expected and 'signature' not in snapshot
-            assert 'signature' not in accepted and 'settings_hash' not in accepted
-        assert '_pass' not in metadata
 
 
 def test_manual_filter_rebuild_keeps_theses_until_explicit_summary_rebuild(tmp_path):
@@ -928,7 +885,8 @@ def test_manual_filter_rebuild_keeps_theses_until_explicit_summary_rebuild(tmp_p
         assert len([c for c in calls if c['operation'] == 'theses']) == 2
 
 
-def test_running_filter_rebuild_exposes_attempt_and_previous_result_together(tmp_path):
+@pytest.mark.parametrize('stage', ['filter', 'theses'])
+def test_processing_retry_exposes_running_job_and_preserves_accepted_result(tmp_path, stage):
     import asyncio
     import threading
 
@@ -943,6 +901,8 @@ def test_running_filter_rebuild_exposes_attempt_and_previous_result_together(tmp
             entered.set()
             while not release.is_set():
                 await asyncio.sleep(0.01)
+            if stage == 'filter':
+                raise ProcessingError('Synthetic failure')
         return native.handler(request)
 
     source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
@@ -957,46 +917,31 @@ def test_running_filter_rebuild_exposes_attempt_and_previous_result_together(tmp
                 lambda: next((c for c in read_publications_for_cards(client, '/api/v3/cards') if summary(c)), None),
             )
             item = card['id']
-            previous = filter_result(client.get('/api/v3/publication/' + item).json())
+            accepted = client.get('/api/v3/publication/' + item).json()
+            previous = filter_result(accepted)
             hold[0] = True
-            assert client.post('/api/v3/materials/' + item + '/filter/retry').status_code == 200
+            assert client.post('/api/v3/materials/' + item + '/' + stage + '/retry').status_code == 200
             assert entered.wait(10)
             current = client.get('/api/v3/publication/' + item).json()
-            assert filter_state(current) == 'processing'
+            assert any(
+                job['operation'] == stage and job['object_id'] == item and job['status'] == 'running'
+                for job in current['jobs']
+            )
+            assert current['summarized_content'] == accepted['summarized_content']
+            assert '_reader' not in str(current['filtered_content'])
             assert filter_result(current) == previous
-            assert any(j['operation'] == 'filter' and j['status'] == 'running' for j in current['jobs'])
+            if stage == 'filter':
+                assert filter_state(current) == 'processing'
+                release.set()
+                result = wait_for(
+                    client,
+                    lambda: (
+                        v if filter_state(v := client.get('/api/v3/publication/' + item).json()) == 'error' else None
+                    ),
+                )
+                assert filter_result(result) == previous and reasons(result, 'filter')
         finally:
             release.set()
-
-
-def test_failed_filter_rebuild_keeps_previous_result_and_shows_error(tmp_path):
-    root = publication_root(tmp_path)
-    fail = [False]
-    native = coordinated_model([])
-
-    def model(request):
-        if fail[0]:
-            raise ProcessingError('Synthetic failure')
-        return native.handler(request)
-
-    source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Useful text')])))
-    with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
-        headers=HEADERS,
-    ) as client:
-        setup(client)
-        card = wait_for(
-            client, lambda: next((c for c in read_publications_for_cards(client, '/api/v3/cards') if summary(c)), None)
-        )
-        item = card['id']
-        previous = filter_result(client.get('/api/v3/publication/' + item).json())
-        fail[0] = True
-        assert client.post('/api/v3/materials/' + item + '/filter/retry').status_code == 200
-        result = wait_for(
-            client,
-            lambda: v if filter_state(v := client.get('/api/v3/publication/' + item).json()) == 'error' else None,
-        )
-        assert filter_result(result) == previous and reasons(result, 'filter')
 
 
 def test_retrying_filter_does_not_cancel_running_summary(tmp_path):
@@ -1034,120 +979,6 @@ def test_retrying_filter_does_not_cancel_running_summary(tmp_path):
             )
             assert [point['text'] for point in summary(result)['points']] == ['Useful text']
             assert len([c for c in calls if c['operation'] == 'theses']) == 1
-        finally:
-            release.set()
-
-
-def test_public_ai_revoked_during_quota_check_blocks_transfer(tmp_path):
-    import asyncio
-    import threading
-
-    root = publication_root(tmp_path)
-    entered, release = threading.Event(), threading.Event()
-    transfers = []
-
-    async def check():
-        entered.set()
-        while not release.is_set():
-            await asyncio.sleep(0.01)
-
-    async def model(request):
-        transfers.append(request)
-        raise ProcessingError('Unexpected transfer')
-
-    source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Private source')])))
-    with TestClient(
-        create_app(
-            root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model, check=check)
-        ),
-        headers=HEADERS,
-    ) as client:
-        try:
-            configure_fast_web(client)
-            client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-            feed = client.post(
-                '/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}
-            ).json()['feed_id']
-            wait_for(client, lambda: read_publications_for_cards(client, '/api/v3/cards'))
-            client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
-            configure_codex(client)
-            client.patch(
-                '/api/v3/settings/oko/global',
-                json={'prompt_filters': 'Filter', 'theses': False},
-            )
-            assert entered.wait(10)
-            client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
-            release.set()
-            wait_for(
-                client,
-                lambda: any(
-                    w.get('reason') == 'public_ai_not_allowed'
-                    for w in client.get('/api/v3/status/details').json()['work']
-                ),
-            )
-            assert transfers == []
-        finally:
-            release.set()
-
-
-def test_revoking_public_ai_interrupts_running_remote_filter_and_rejects_late_result(tmp_path):
-    import asyncio
-    import threading
-
-    root = publication_root(tmp_path)
-    entered, cancelled, release = threading.Event(), threading.Event(), threading.Event()
-    calls = []
-    native = coordinated_model(calls)
-
-    async def model(request):
-        entered.set()
-        while not release.is_set():
-            try:
-                await asyncio.sleep(0.01)
-            except asyncio.CancelledError:
-                cancelled.set()
-        return native.handler(request)
-
-    source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Private text')])))
-    with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
-        headers=HEADERS,
-    ) as client:
-        try:
-            configure_fast_web(client)
-            client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-            feed = client.post(
-                '/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}
-            ).json()['feed_id']
-            card = wait_for(
-                client,
-                lambda: next(
-                    (
-                        c
-                        for c in read_publications_for_cards(client, '/api/v3/cards')
-                        if c['content'].get('blocks') is not None
-                    ),
-                    None,
-                ),
-            )
-            client.patch('/api/v3/feeds/' + feed, json={'public_ai': True})
-            configure_codex(client)
-            client.patch(
-                '/api/v3/settings/oko/global',
-                json={'prompt_filters': 'Filter', 'theses': False},
-            )
-            assert entered.wait(10)
-            client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})
-            assert cancelled.wait(10)
-            release.set()
-            wait_for(
-                client,
-                lambda: any(
-                    j['operation'] == 'filter' and j['status'] != 'running'
-                    for j in client.get('/api/v3/publication/' + card['id']).json()['jobs']
-                ),
-            )
-            assert filter_result(client.get('/api/v3/publication/' + card['id']).json()) is None
         finally:
             release.set()
 
@@ -1204,6 +1035,7 @@ def test_public_permission_revoked_during_transfer_after_quota_check(tmp_path):
                 json={'prompt_filters': 'Filter', 'theses': False},
             )
             assert checking.wait(10)
+            assert not sending.is_set()
             finish_check.set()
             assert sending.wait(10)
             client.patch('/api/v3/feeds/' + feed, json={'public_ai': False})

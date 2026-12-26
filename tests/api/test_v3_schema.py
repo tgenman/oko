@@ -26,7 +26,7 @@ def accepts(name, value):
     return validator.is_valid(value)
 
 
-def test_v3_exact_history_and_absence_are_distinct():
+def test_history_selection_progress_and_terminal_states():
     assert accepts('HistoryCountSelection', {'mode': 'count', 'count': '9007199254740993'})
     assert not accepts('HistoryCountSelection', {'mode': 'date', 'date': '2026-10-14', 'timezone': 'Europe/Moscow'})
     for invalid in [
@@ -41,47 +41,6 @@ def test_v3_exact_history_and_absence_are_distinct():
     assert accepts('HistoryState', {'state': 'absent'})
     assert not accepts('HistoryState', {'state': 'absent', 'selection': {'mode': 'count', 'count': '20'}})
 
-
-def test_settings_reset_is_not_feed_patch_null():
-    for payload in [{}, {'theses': False}, {'theses': None}]:
-        assert accepts('SettingsPatch', payload)
-    for key in ['folder_id', 'importance', 'public_ai']:
-        assert not accepts('FeedPatchRequest', {key: None})
-    assert not accepts('FeedPatchRequest', {'initial_days': 7})
-    assert not accepts('SettingsPatch', {'theses': 'false'})
-    assert not accepts('SettingsPatch', {'events': True})
-
-
-def test_lifetime_and_timestamp_reject_unknown_forms():
-    assert accepts('ExplicitLifetimePolicy', {'kind': 'explicit'})
-    assert not accepts('ExplicitLifetimePolicy', {'kind': 'explicit', 'lease_seconds': 6})
-    assert not accepts('Timestamp', '2026-10-15T10:00:00')
-
-
-def test_target_registry_is_well_formed():
-    spec = contract()
-    operations = [
-        (path, method, op)
-        for path, methods in spec['paths'].items()
-        for method, op in methods.items()
-        if method in {'get', 'post', 'put', 'patch', 'delete'}
-    ]
-    assert spec['info']['version'] == '3.0.0'
-    assert operations
-    assert all(path.startswith('/api/v3/') for path, _, _ in operations)
-    assert len({op['operationId'] for _, _, op in operations}) == len(operations)
-    for path, method, operation in operations:
-        assert operation['description'], (path, method)
-        assert '422' in operation['responses'], (path, method)
-    assert not any('reconnect_feed' in str(schema) for schema in spec['components']['schemas'].values())
-
-
-def test_ready_processing_requires_a_result_and_legacy_problems_keep_raw_code():
-    assert not accepts('CodexChoice', {'model': 'example', 'reasoning_effort': 'high'})
-    assert accepts('CodexChoiceRequest', {'model': 'example', 'reasoning_effort': 'high'})
-
-
-def test_persisted_not_started_history_has_explicit_progress():
     selection = {'mode': 'count', 'count': '20'}
     assert not accepts('HistoryState', {'state': 'not_started', 'selection': selection})
     progress = dict(
@@ -100,18 +59,6 @@ def test_persisted_not_started_history_has_explicit_progress():
     )
     assert accepts('HistoryState', {'state': 'not_started', 'selection': selection, 'progress': progress})
 
-
-def test_problem_keeps_title_and_consequence_separate_from_diagnostic_message():
-    spec = contract()
-    for name in ['CurrentProblem', 'RetryingProblem']:
-        example = spec['components']['schemas'][name]['examples'][0]
-        assert accepts(name, example)
-        for field in ['title', 'consequence', 'message']:
-            assert field in example
-            assert not accepts(name, {key: value for key, value in example.items() if key != field})
-
-
-def test_history_reports_manifest_pause_and_terminal_facts():
     spec = contract()
     paused = spec['components']['schemas']['HistoryPaused']['examples'][0]
     assert 'paused_phase' in paused
@@ -124,13 +71,78 @@ def test_history_reports_manifest_pause_and_terminal_facts():
     assert accepts('HistoryCancelled', dict(cancelled, progress=dict(cancelled['progress'], retrying=1)))
 
 
-def test_existing_reading_fields_and_demo_position_are_preserved():
+def test_settings_patch_reset_and_processor_restrictions():
+    for payload in [{}, {'theses': False}, {'theses': None}]:
+        assert accepts('SettingsPatch', payload)
+    for key in ['folder_id', 'importance', 'public_ai']:
+        assert not accepts('FeedPatchRequest', {key: None})
+    assert not accepts('FeedPatchRequest', {'initial_days': 7})
+    assert not accepts('SettingsPatch', {'theses': 'false'})
+    assert not accepts('SettingsPatch', {'events': True})
+
+    assert not accepts('SettingsPatch', {'processor': 'codex'})
+    assert not accepts('SettingsPatch', {'processor': 'unknown-processor'})
+    assert not accepts('StoredOverrides', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
+    assert not accepts('SettingsPatch', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
+    assert accepts(
+        'CodexAvailability',
+        {
+            'state': 'unavailable',
+            'auth': 'unchecked',
+            'version': None,
+            'limits_checked': False,
+            'quota_windows': [],
+            'reason': 'unavailable',
+            'message': 'Not checked',
+        },
+    )
+
+    assert not accepts('CodexChoice', {'model': 'example', 'reasoning_effort': 'high'})
+    assert accepts('CodexChoiceRequest', {'model': 'example', 'reasoning_effort': 'high'})
+
+
+def test_v3_operations_discriminators_and_scalar_formats():
+    spec = contract()
+    operations = [
+        (path, method, op)
+        for path, methods in spec['paths'].items()
+        for method, op in methods.items()
+        if method in {'get', 'post', 'put', 'patch', 'delete'}
+    ]
+    assert spec['info']['version'] == '3.0.0'
+    assert operations
+    assert all(path.startswith('/api/v3/') for path, _, _ in operations)
+    assert len({op['operationId'] for _, _, op in operations}) == len(operations)
+    for path, method, operation in operations:
+        assert operation['description'], (path, method)
+        assert '422' in operation['responses'], (path, method)
+    assert not any('reconnect_feed' in str(schema) for schema in spec['components']['schemas'].values())
+
+    schemas = contract()['components']['schemas']
+    for name, schema in schemas.items():
+        discriminator = schema.get('discriminator')
+        if not discriminator:
+            continue
+        expected = {}
+        for variant in schema['oneOf']:
+            ref = variant['$ref']
+            field = schemas[ref.split('/')[-1]]['properties'][discriminator['propertyName']]
+            values = [field['const']] if 'const' in field else field['enum']
+            for value in values:
+                assert value not in expected, (name, value)
+                expected[value] = ref
+        assert discriminator.get('mapping') == expected, name
+
+    assert accepts('ExplicitLifetimePolicy', {'kind': 'explicit'})
+    assert not accepts('ExplicitLifetimePolicy', {'kind': 'explicit', 'lease_seconds': 6})
+    assert not accepts('Timestamp', '2026-10-15T10:00:00')
+
+
+def test_reading_composition_and_subscription_transport():
     assert accepts('SubscriptionFolder', {'id': 'fixture', 'title': 'Тестовый источник', 'position': -1})
     assert accepts('ReadingComposition', {'folders': [], 'feeds': [], 'count': 0})
     assert not accepts('ReadingComposition', {'folders': [], 'feeds': []})
 
-
-def test_saved_subscription_transport_and_unresolved_connection_are_preserved():
     feed = contract()['components']['schemas']['UnresolvedSubscriptionFeed']['examples'][0]
     assert accepts(
         'SubscriptionFeed', dict(feed, transport=None, connection='ambiguous', original_urls=['@saved_name', '-100123'])
@@ -139,7 +151,7 @@ def test_saved_subscription_transport_and_unresolved_connection_are_preserved():
     assert 'TelegramLegacyClientSubscriptionFeed' not in contract()['components']['schemas']
 
 
-def test_error_envelope_and_problem_contract():
+def test_problem_diagnostics_and_typed_recovery():
     assert accepts('ErrorEnvelope', dict(code='action_invalid', message='Invalid', details=None, diagnostic_id=None))
     assert not accepts('ErrorEnvelope', dict(code='other', message='Invalid', details=None, diagnostic_id=None))
     unavailable = {
@@ -158,44 +170,14 @@ def test_error_envelope_and_problem_contract():
     assert 'updated_at' not in problem
     assert 'count' not in problem
 
+    spec = contract()
+    for name in ['CurrentProblem', 'RetryingProblem']:
+        example = spec['components']['schemas'][name]['examples'][0]
+        assert accepts(name, example)
+        for field in ['title', 'consequence', 'message']:
+            assert field in example
+            assert not accepts(name, {key: value for key, value in example.items() if key != field})
 
-def test_processor_selection_is_rejected_at_all_scopes():
-    assert not accepts('SettingsPatch', {'processor': 'codex'})
-    assert not accepts('SettingsPatch', {'processor': 'unknown-processor'})
-    assert not accepts('StoredOverrides', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
-    assert not accepts('SettingsPatch', {'processor': {'kind': 'legacy', 'value': 'unknown-processor'}})
-    assert accepts(
-        'CodexAvailability',
-        {
-            'state': 'unavailable',
-            'auth': 'unchecked',
-            'version': None,
-            'limits_checked': False,
-            'quota_windows': [],
-            'reason': 'unavailable',
-            'message': 'Not checked',
-        },
-    )
-
-
-def test_discriminator_mappings_use_wire_literals_for_every_variant():
-    schemas = contract()['components']['schemas']
-    for name, schema in schemas.items():
-        discriminator = schema.get('discriminator')
-        if not discriminator:
-            continue
-        expected = {}
-        for variant in schema['oneOf']:
-            ref = variant['$ref']
-            field = schemas[ref.split('/')[-1]]['properties'][discriminator['propertyName']]
-            values = [field['const']] if 'const' in field else field['enum']
-            for value in values:
-                assert value not in expected, (name, value)
-                expected[value] = ref
-        assert discriminator.get('mapping') == expected, name
-
-
-def test_recovery_variants_require_their_domain_targets_and_reject_reconnect():
     for invalid in [
         {'kind': 'reconnect_feed', 'feed_id': 'old'},
         {'kind': 'retry_material'},

@@ -121,7 +121,7 @@ def test_retrying_a_missing_file_does_not_refetch_saved_article(tmp_path):
         assert calls.count('/article') == 1
 
 
-def test_failed_media_is_retried_until_saved_without_refetching_article(tmp_path):
+def test_article_then_media_retry_without_refetching_saved_content(tmp_path):
     import time
 
     calls = []
@@ -132,7 +132,9 @@ def test_failed_media_is_retried_until_saved_without_refetching_article(tmp_path
         if request.url.path == '/feed':
             return httpx.Response(200, text=rss())
         if request.url.path == '/article':
-            return httpx.Response(200, text='<article><p>Saved article</p><img src="/image.png"></article>')
+            if calls.count('/article') == 1:
+                return httpx.Response(503)
+            return httpx.Response(200, text='<article><p>Recovered article</p><img src="/image.png"></article>')
         if calls.count('/image.png') == 1:
             return httpx.Response(503)
         return httpx.Response(200, content=b'image', headers={'content-type': 'image/png'})
@@ -154,6 +156,25 @@ def test_failed_media_is_retried_until_saved_without_refetching_article(tmp_path
         wait_for(
             client,
             lambda: any(
+                job['operation'] == 'fetch' and job['reason_message']
+                for job in client.get('/api/v3/publication/' + item).json()['jobs']
+            ),
+        )
+        offset[0] += 61
+        value = wait_for(
+            client,
+            lambda: (
+                v
+                if (v := client.get('/api/v3/publication/' + item).json())
+                and any('Recovered article' in str(article['content']) for article in v['linked_publications'])
+                else None
+            ),
+        )
+        assert calls.count('/article') == 2
+        assert value['linked_publications'][0]['status'] == 'ready'
+        wait_for(
+            client,
+            lambda: any(
                 job['operation'] == 'download_media' and job['reason_message']
                 for job in client.get('/api/v3/publication/' + item).json()['jobs']
             ),
@@ -167,13 +188,13 @@ def test_failed_media_is_retried_until_saved_without_refetching_article(tmp_path
             ),
         )
         assert calls.count('/image.png') == 2
-        assert calls.count('/article') == 1
+        assert calls.count('/article') == 2
 
 
 def test_rediscovery_does_not_replace_a_collected_telegram_post(tmp_path, monkeypatch):
+    from oko.collection.telegram.adapter import TelegramWebAdapter
     from tests.support.telegram import configure_fast_web, settled
     from tests.support.telegram_web import page
-    from oko.collection.telegram.adapter import TelegramWebAdapter
 
     observed = []
     original_fetch = TelegramWebAdapter.fetch
@@ -349,7 +370,7 @@ def test_unavailable_article_is_a_job_result_without_source_deleted_flag(tmp_pat
             ).fetchone()[0]
 
 
-def test_incomplete_rss_record_is_fetched_directly_by_adapter(tmp_path, monkeypatch):
+def test_incomplete_rss_record_is_fetched_directly_by_adapter(tmp_path):
     from tests.support.storage import database
 
     def source(request):
@@ -365,6 +386,9 @@ def test_incomplete_rss_record_is_fetched_directly_by_adapter(tmp_path, monkeypa
         import_feed(client)
         presence(client, 'reader')
         item = wait_cards(client)[0]['id']
+        initial = client.get('/api/v3/publication/' + item).json()
+        assert initial['platform'] == 'rss'
+        assert 'Анонс статьи' in str(initial['content']['blocks'])
         with database(tmp_path) as db:
             db.execute("UPDATE publications SET content='{}'::jsonb,status='pending_collection' WHERE id=%s", (item,))
         assert client.post('/api/v3/materials/' + item + '/retry').status_code == 200
@@ -379,55 +403,6 @@ def test_incomplete_rss_record_is_fetched_directly_by_adapter(tmp_path, monkeypa
             ),
         )
         assert any('Анонс статьи' in str(block) for block in value['content']['blocks'])
-
-
-def test_failed_article_fetch_is_retried_until_success(tmp_path):
-    import time
-
-    calls = []
-    offset = [0.0]
-
-    def source(request):
-        calls.append(request.url.path)
-        if request.url.path == '/feed':
-            return httpx.Response(200, text=rss())
-        if calls.count('/article') == 1:
-            return httpx.Response(503)
-        return httpx.Response(200, text='<article><p>Recovered article</p></article>')
-
-    options = dict(
-        token='test-token',
-        rss_enabled=True,
-        rss_transport=httpx.MockTransport(source),
-        clock=lambda: time.monotonic() + offset[0],
-        wall_clock=lambda: time.time() + offset[0],
-    )
-    with TestClient(create_app(tmp_path, **options), headers={'Authorization': 'Bearer test-token'}) as client:
-        client.patch(
-            '/api/v3/settings/oko/global', json={'theses': False, 'retry_initial_seconds': 60, 'retry_max_seconds': 120}
-        )
-        import_feed(client)
-        presence(client, 'reader')
-        item = wait_cards(client, idle=False)[0]['id']
-        wait_for(
-            client,
-            lambda: any(
-                job['operation'] == 'fetch' and job['reason_message']
-                for job in client.get('/api/v3/publication/' + item).json()['jobs']
-            ),
-        )
-        offset[0] += 61
-        value = wait_for(
-            client,
-            lambda: (
-                v
-                if (v := client.get('/api/v3/publication/' + item).json())
-                and any('Recovered article' in str(article['content']) for article in v['linked_publications'])
-                else None
-            ),
-        )
-        assert calls.count('/article') == 2
-        assert value['linked_publications'][0]['status'] == 'ready'
 
 
 def test_new_rss_publications_are_still_discovered_after_a_successful_collection(tmp_path):
@@ -457,38 +432,6 @@ def test_new_rss_publications_are_still_discovered_after_a_successful_collection
         contents = [client.get('/api/v3/publication/' + card['id']).json()['content'] for card in cards]
         assert any('First body' in str(content) for content in contents)
         assert any('Second body' in str(content) for content in contents)
-
-
-def test_pending_telegram_members_without_body_are_not_treated_as_collected(tmp_path):
-    from tests.support.storage import database
-    from tests.support.telegram import configure_fast_web, settled
-    from tests.support.telegram_web import page
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            api_only=True,
-            rss_transport=httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Post')]))),
-        ),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        assert (
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}).status_code
-            == 200
-        )
-        item = settled(client, timeout=15)[0]['id']
-        with database(tmp_path) as db:
-            db.execute(
-                "UPDATE publications SET status='pending_collection',content=%s::jsonb WHERE id=%s",
-                ('{"extra":{"telegram":{"members":[11]}}}', item),
-            )
-        response = client.get('/api/v3/publication/' + item)
-        assert response.status_code == 200, response.text
-        assert response.json()['status'] == 'pending_collection'
-        assert response.json()['content']['extra']['telegram']['members'] == [11]
-        assert response.json()['content']['blocks'] == []
 
 
 def test_retry_rejects_late_response_from_previous_fetch_generation(tmp_path):
@@ -543,7 +486,7 @@ def test_retry_rejects_late_response_from_previous_fetch_generation(tmp_path):
             release.set()
 
 
-def test_incomplete_telegram_post_is_fetched_directly_by_adapter(tmp_path, monkeypatch):
+def test_incomplete_telegram_post_is_fetched_directly_by_adapter(tmp_path):
     from tests.support.storage import database
     from tests.support.telegram import configure_fast_web, settled
     from tests.support.telegram_web import page
@@ -563,11 +506,19 @@ def test_incomplete_telegram_post_is_fetched_directly_by_adapter(tmp_path, monke
             == 200
         )
         item = settled(client, timeout=15)[0]['id']
+        value = client.get('/api/v3/publication/' + item).json()
+        assert any('Recovered post' in str(block) for block in value['content']['blocks'])
+        assert value['content']['extra']['telegram']['members'] == [11]
         with database(tmp_path) as db:
             db.execute(
                 "UPDATE publications SET status='pending_collection',content=%s::jsonb WHERE id=%s",
                 ('{"extra":{"telegram":{"members":[11]}}}', item),
             )
+        response = client.get('/api/v3/publication/' + item)
+        assert response.status_code == 200, response.text
+        assert response.json()['status'] == 'pending_collection'
+        assert response.json()['content']['extra']['telegram']['members'] == [11]
+        assert response.json()['content']['blocks'] == []
         assert client.post('/api/v3/materials/' + item + '/retry').status_code == 200
         value = wait_for(
             client,
@@ -582,9 +533,9 @@ def test_incomplete_telegram_post_is_fetched_directly_by_adapter(tmp_path, monke
         assert value['content']['extra']['telegram']['members'] == [11]
 
 
-def test_incomplete_youtube_publication_is_fetched_directly_by_adapter(tmp_path, monkeypatch):
+def test_incomplete_youtube_publication_is_fetched_directly_by_adapter(tmp_path):
     from tests.support.storage import database
-    from tests.support.youtube import VIDEO, PNG, feed_xml, subscribe, History
+    from tests.support.youtube import PNG, VIDEO, History, feed_xml, subscribe
 
     def source(request):
         if request.url.path == '/feeds/videos.xml':
@@ -610,6 +561,10 @@ def test_incomplete_youtube_publication_is_fetched_directly_by_adapter(tmp_path,
         subscribe(client)
         presence(client, 'reader')
         item = wait_cards(client)[0]['id']
+        value = client.get('/api/v3/publication/' + item).json()
+        assert any(
+            block['type'] == 'external_media' and block['kind'] == 'video' for block in value['content']['blocks']
+        )
         with database(tmp_path) as db:
             db.execute("UPDATE publications SET status='pending_collection',content='{}'::jsonb WHERE id=%s", (item,))
         assert client.post('/api/v3/materials/' + item + '/retry').status_code == 200
@@ -628,94 +583,13 @@ def test_incomplete_youtube_publication_is_fetched_directly_by_adapter(tmp_path,
         )
 
 
-def test_rss_discovery_accepts_adapter_content_without_material(tmp_path, monkeypatch):
-    def source(request):
-        return httpx.Response(200, text=rss(url=''))
-
-    with TestClient(
-        create_app(tmp_path, token='test-token', rss_enabled=True, rss_transport=httpx.MockTransport(source)),
-        headers={'Authorization': 'Bearer test-token'},
-    ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        import_feed(client)
-        presence(client, 'reader')
-        item = wait_cards(client, idle=False)[0]['id']
-        value = wait_for(
-            client,
-            lambda: (
-                v
-                if (v := client.get('/api/v3/publication/' + item).json())
-                and 'Анонс статьи' in str(v['content']['blocks'])
-                else None
-            ),
-        )
-        assert value['platform'] == 'rss'
-
-
-def test_telegram_discovery_accepts_adapter_content_without_material(tmp_path, monkeypatch):
-    from tests.support.telegram import configure_fast_web, settled
-    from tests.support.telegram_web import page
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            api_only=True,
-            rss_transport=httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'New post')]))),
-        ),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        assert (
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}).status_code
-            == 200
-        )
-        item = settled(client, timeout=15)[0]['id']
-        value = client.get('/api/v3/publication/' + item).json()
-        assert any('New post' in str(block) for block in value['content']['blocks'])
-        assert value['content']['extra']['telegram']['members'] == [11]
-
-
-def test_youtube_discovery_accepts_adapter_content_without_material(tmp_path, monkeypatch):
-    from tests.support.youtube import VIDEO, PNG, feed_xml, subscribe, History
-
-    def source(request):
-        if request.url.path == '/feeds/videos.xml':
-            return httpx.Response(200, text=feed_xml())
-        return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
-
-    class Captions:
-        async def fetch(self, video):
-            return 'captions'
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test-token',
-            rss_enabled=True,
-            rss_transport=httpx.MockTransport(source),
-            youtube_captions=Captions(),
-            youtube_history=History([VIDEO]),
-        ),
-        headers={'Authorization': 'Bearer test-token'},
-    ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        subscribe(client)
-        presence(client, 'reader')
-        item = wait_cards(client)[0]['id']
-        value = client.get('/api/v3/publication/' + item).json()
-        assert any(
-            block['type'] == 'external_media' and block['kind'] == 'video' for block in value['content']['blocks']
-        )
-
-
 def test_injected_source_fetch_also_uses_publication_adapter(tmp_path, monkeypatch):
     import time
-    from oko.collection.contracts import DiscoveryResult
-    from tests.support.source import publication
-    from tests.support.source import StructuredSource
-    from tests.support.synthetic_material import material
+
     from oko.collection.adapters import ExternalReference
+    from oko.collection.contracts import DiscoveryResult
+    from tests.support.source import StructuredSource, publication
+    from tests.support.synthetic_material import material
 
     original = StructuredSource.fetch
     seen = []
@@ -743,75 +617,3 @@ def test_injected_source_fetch_also_uses_publication_adapter(tmp_path, monkeypat
         item = wait_cards(client)[0]['id']
         assert 'From adapter' in str(client.get('/api/v3/publication/' + item).json()['content']['blocks'])
         assert seen
-
-
-def test_worker_discovers_rss_without_source_wrapper(tmp_path, monkeypatch):
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test-token',
-            rss_enabled=True,
-            rss_transport=httpx.MockTransport(lambda _: httpx.Response(200, text=rss(url=''))),
-        ),
-        headers={'Authorization': 'Bearer test-token'},
-    ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        import_feed(client)
-        presence(client, 'reader')
-        item = wait_cards(client)[0]['id']
-        assert 'Анонс статьи' in str(client.get('/api/v3/publication/' + item).json()['content']['blocks'])
-
-
-def test_worker_discovers_telegram_without_source_wrapper(tmp_path, monkeypatch):
-    from tests.support.telegram import configure_fast_web, settled
-    from tests.support.telegram_web import page
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            api_only=True,
-            rss_transport=httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Telegram post')]))),
-        ),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        assert (
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}).status_code
-            == 200
-        )
-        item = settled(client, timeout=15)[0]['id']
-        assert 'Telegram post' in str(client.get('/api/v3/publication/' + item).json()['content']['blocks'])
-
-
-def test_worker_discovers_youtube_without_source_wrapper(tmp_path, monkeypatch):
-    from tests.support.youtube import VIDEO, PNG, feed_xml, subscribe, History
-
-    def source(request):
-        if request.url.path == '/feeds/videos.xml':
-            return httpx.Response(200, text=feed_xml())
-        return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
-
-    class Captions:
-        async def fetch(self, video):
-            return 'captions'
-
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test-token',
-            rss_enabled=True,
-            rss_transport=httpx.MockTransport(source),
-            youtube_captions=Captions(),
-            youtube_history=History([VIDEO]),
-        ),
-        headers={'Authorization': 'Bearer test-token'},
-    ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        subscribe(client)
-        presence(client, 'reader')
-        item = wait_cards(client)[0]['id']
-        value = client.get('/api/v3/publication/' + item).json()
-        assert any(
-            block['type'] == 'external_media' and block['kind'] == 'video' for block in value['content']['blocks']
-        )

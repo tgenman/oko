@@ -1,13 +1,16 @@
-from tests.support.publications import summary, reason, body_text
-from tests.support.cards import read_all_cards
-from tests.support.presence import presence
-from oko.processing.codex import LocalCodex
-from tests.support.codex import CodexService, configure_codex
 from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
+
+from oko.processing.codex import LocalCodex
 from tests.support.app import create_app
-from tests.support.synthetic_source import SyntheticSource
+from tests.support.cards import read_all_cards
+from tests.support.codex import CodexService, configure_codex
+from tests.support.presence import presence
+from tests.support.publications import body_text, reason, summary
 from tests.support.reader import HEADERS, setup_reader, wait_for
+from tests.support.synthetic_source import SyntheticSource
 
 
 def test_codex_reports_unavailable_before_any_content_is_sent(tmp_path: Path, monkeypatch):
@@ -131,25 +134,19 @@ exec /bin/sleep 30
         assert client.post('/api/v3/processors/codex/check').status_code == 409
 
 
-def test_probe_output_limit_does_not_expose_diagnostics(tmp_path, monkeypatch):
-    fake_cli(tmp_path, monkeypatch, '/usr/bin/head -c 20000 /dev/zero\n')
-    with TestClient(create_app(tmp_path / 'store', token='test', codex_client=LocalCodex()), headers=HEADERS) as client:
-        presence(client, 'reader')
-        response = client.post('/api/v3/processors/codex/check')
-        assert response.status_code == 200
-        assert 'Проверка Codex не завершена' in response.json()['message']
-        assert len(response.content) < 1000
-        assert response.json()['state'] == 'unavailable'
-
-
-def test_allowed_codex_theses_use_contract_and_are_retained(tmp_path):
+def test_codex_theses_require_permission_and_survive_viewing_and_restart(tmp_path):
     service = CodexService()
     with TestClient(
         create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
     ) as client:
         configure_codex(client)
         item = setup_reader(client, theses=True)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_theses': 'Один тезис'})
+        assert (
+            client.patch(
+                '/api/v3/settings/oko/global', json={'theses': True, 'prompt_theses': 'Один тезис о просмотре.'}
+            ).status_code
+            == 200
+        )
         denied = wait_for(
             client, lambda: m if reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') else None
         )
@@ -160,11 +157,29 @@ def test_allowed_codex_theses_use_contract_and_are_retained(tmp_path):
             client, lambda: m if summary((m := client.get('/api/v3/publication/' + item).json())) else None
         )
         assert summary(material)['points'][0]['text'] == 'Просмотрено удаляет содержимое.'
-        assert 'Один тезис' in service.inputs[0]
+        assert 'Один тезис о просмотре.' in service.inputs[0]
         assert '"generation":' in service.inputs[0]
+        wait_for(
+            client,
+            lambda: all(
+                summary(client.get('/api/v3/publication/' + c['id']).json())
+                for c in read_all_cards(client, '/api/v3/cards')
+            ),
+        )
+        count = len(service.inputs)
         assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
         assert client.get('/api/v3/publication/' + item).status_code == 200
         assert not (tmp_path / 'staging' / item).exists()
+        assert body_text(material).startswith('Это тестовая публикация.')
+        retained = client.get('/api/v3/publication/' + item).json()
+        assert summary(retained) == summary(material)
+        assert body_text(retained) == body_text(material)
+    with TestClient(
+        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
+    ) as client:
+        presence(client, 'reader')
+        assert summary(client.get('/api/v3/publication/' + item).json())
+        assert len(service.inputs) == count
 
 
 def test_codex_refuses_unknown_source_and_keeps_original(tmp_path):
@@ -236,31 +251,6 @@ def test_late_codex_result_after_permission_change_is_not_published(tmp_path):
         assert before is None and summary(denied) is None
 
 
-def test_completed_codex_theses_survive_restart_without_another_call(tmp_path):
-    service = CodexService()
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
-    ) as client:
-        configure_codex(client)
-        item = setup_reader(client, theses=True)
-        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        wait_for(
-            client,
-            lambda: all(
-                summary(client.get('/api/v3/publication/' + c['id']).json())
-                for c in read_all_cards(client, '/api/v3/cards')
-            ),
-        )
-        count = len(service.inputs)
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
-    ) as client:
-        presence(client, 'reader')
-        assert summary(client.get('/api/v3/publication/' + item).json())
-        assert len(service.inputs) == count
-
-
 def test_missing_login_is_reported_as_authorization_in_material(tmp_path, monkeypatch):
     fake_cli(
         tmp_path,
@@ -292,12 +282,21 @@ esac
         assert summary(material) is None
 
 
-def test_codex_unknown_quota_prevents_source_transfer(tmp_path):
-    class UnknownQuota(CodexService):
+@pytest.mark.parametrize('exhausted', [False, True], ids=['unknown', 'exhausted'])
+def test_codex_quota_blocks_source_transfer(tmp_path, exhausted):
+    class Quota(CodexService):
         async def check(self):
+            if exhausted:
+                return dict(
+                    available=False,
+                    auth='chatgpt',
+                    version='0.136.0',
+                    reason='Лимит Codex исчерпан; ожидание сброса',
+                    limits_checked=True,
+                )
             return dict(available=True, auth='chatgpt', version='0.136.0', reason='', limits_checked=False)
 
-    service = UnknownQuota()
+    service = Quota()
     with TestClient(
         create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
     ) as client:
@@ -308,36 +307,7 @@ def test_codex_unknown_quota_prevents_source_transfer(tmp_path):
             client,
             lambda: (
                 m
-                if 'Лимиты' in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
-                else None
-            ),
-        )
-        assert not service.inputs and summary(material) is None
-
-
-def test_codex_exhausted_quota_is_visible_without_source_transfer(tmp_path):
-    class Exhausted(CodexService):
-        async def check(self):
-            return dict(
-                available=False,
-                auth='chatgpt',
-                version='0.136.0',
-                reason='Лимит Codex исчерпан; ожидание сброса',
-                limits_checked=True,
-            )
-
-    service = Exhausted()
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=service), headers=HEADERS
-    ) as client:
-        item = setup_reader(client, theses=True)
-        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        material = wait_for(
-            client,
-            lambda: (
-                m
-                if 'Лимит Codex исчерпан'
+                if ('Лимит Codex исчерпан' if exhausted else 'Лимиты')
                 in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
                 else None
             ),
@@ -361,11 +331,11 @@ def test_large_cli_output_cannot_block_connection_check(tmp_path, monkeypatch):
                     pending.result(timeout=3)
             assert response.status_code == 200
             assert 'Проверка Codex не завершена' in response.json()['message']
+            assert len(response.content) < 1000
+            assert response.json()['state'] == 'unavailable'
 
 
 def test_current_cli_prerelease_version_is_reported_without_losing_patch_suffix(tmp_path, monkeypatch):
-    from oko.processing.codex import LocalCodex
-
     fake_cli(
         tmp_path,
         monkeypatch,

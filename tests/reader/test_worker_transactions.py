@@ -1,6 +1,3 @@
-from oko.processing.contracts import ProcessingError
-from tests.support.codex import CodexService
-
 """Real SQL failure boundaries for the three independent cron workers."""
 
 import asyncio
@@ -9,7 +6,9 @@ import json
 import pytest
 
 from oko.domain.job import Job
+from oko.processing.contracts import ProcessingError
 from oko.storage.transaction import TransactionAborted, transaction
+from tests.support.codex import CodexService
 from tests.support.collection_acceptance import apply_simulated_collection, running_collection_job
 from tests.support.filters import filter_model
 from tests.support.job_claim import claim_job, retry_job
@@ -488,8 +487,6 @@ def test_changed_telegram_album_key_is_rejected_without_duplicate_or_rekey(tmp_p
 
     from oko.collection.adapters import ExternalKey, ExternalReference, Platform
     from oko.domain.publication import PublicationIdentityConflict
-    from tests.support.source import StructuredSource
-    from tests.support.synthetic_material import material as Material
 
     store, item, _, _ = worker_library(tmp_path)
     old = 'https://t.me/fixture/6'
@@ -635,7 +632,8 @@ def test_unapplied_collection_effects_abort_publication_and_cursor_commit(tmp_pa
         store.db.close()
 
 
-def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path):
+@pytest.mark.parametrize('retry', [False, True])
+def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path, retry):
     from tests.support.source import publication, publication_packet
 
     fail = [False]
@@ -654,10 +652,12 @@ def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path):
                     [publication_packet(publication('https://example.test/failed', 100))], 'failed-cursor', 'fixture'
                 )
                 fail[0] = True
-                try:
+                with pytest.raises(RuntimeError, match='synthetic effects failure'):
                     store.jobs.apply_collection(effects, job=job)
-                except RuntimeError as error:
-                    assert str(error) == 'synthetic effects failure'
+                if retry:
+                    fail[0] = False
+                    store.jobs.apply_collection(effects, job=job)
+                    store.jobs.finish(job)
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/failed'").fetchone()
             is None
@@ -667,41 +667,8 @@ def test_caught_collection_effect_failure_still_aborts_transaction(tmp_path):
         store.db.close()
 
 
-def test_retrying_caught_effect_failure_cannot_commit_partial_transaction(tmp_path):
-    from oko.storage.transaction import TransactionAborted
-    from tests.support.source import publication, publication_packet
-
-    fail = [False]
-
-    def fault(point):
-        if fail[0] and point == 'collection_effects_before_completion':
-            raise RuntimeError('synthetic effects failure')
-
-    store, _, _, _ = worker_library(tmp_path, fault=fault)
-    try:
-        with pytest.raises(TransactionAborted):
-            with transaction(store.db):
-                job = running_collection_job(store, 'discover', 'fixture')
-                effects = store.discovery.accept(
-                    [publication_packet(publication('https://example.test/retried', 100))], '{}', 'fixture'
-                )
-                fail[0] = True
-                with pytest.raises(RuntimeError, match='synthetic effects failure'):
-                    store.jobs.apply_collection(effects, job=job)
-                fail[0] = False
-                store.jobs.apply_collection(effects, job=job)
-                store.jobs.finish(job)
-        assert (
-            store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/retried'").fetchone()
-            is None
-        )
-    finally:
-        store.db.close()
-
-
 def test_caught_discovery_conflict_cannot_commit_earlier_page_items(tmp_path):
     from oko.domain.publication import PublicationOwnershipConflict
-    from oko.storage.transaction import TransactionAborted
     from tests.support.source import publication, publication_packet
 
     store, item, _, _ = worker_library(tmp_path)
@@ -736,7 +703,6 @@ def test_caught_discovery_conflict_cannot_commit_earlier_page_items(tmp_path):
 def test_collection_requires_original_job_outcome_before_commit(tmp_path, ending):
     from dataclasses import replace
 
-    from oko.domain.job import Job
     from oko.storage.work.job_repository import JobRejected
     from tests.support.source import publication, publication_packet
 
@@ -773,10 +739,6 @@ def test_collection_requires_original_job_outcome_before_commit(tmp_path, ending
 
 
 def test_caught_collected_publication_failure_cannot_commit_partial_content(tmp_path):
-    from oko.storage.transaction import TransactionAborted
-    from tests.support.source import StructuredSource
-    from tests.support.synthetic_material import material as Material
-
     fail = [False]
 
     def fault(point):
@@ -800,8 +762,10 @@ def test_caught_collected_publication_failure_cannot_commit_partial_content(tmp_
         store.db.close()
 
 
-@pytest.mark.parametrize('kind,target', [('discover', 'other'), ('fetch', 'fixture')])
-def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, target):
+@pytest.mark.parametrize(
+    'kind,target,retry', [('discover', 'other', False), ('fetch', 'fixture', False), ('discover', 'other', True)]
+)
+def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, target, retry):
     from oko.storage.work.job_repository import JobRejected
     from tests.support.source import publication, publication_packet
 
@@ -820,39 +784,13 @@ def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, 
                 )
                 with pytest.raises(JobRejected, match='does not own this result'):
                     store.jobs.apply_collection(effects, job=job)
-                store.jobs.finish(job)
+                if retry:
+                    store.jobs.apply_collection(effects, job=correct)
+                    store.jobs.finish(correct)
+                else:
+                    store.jobs.finish(job)
         assert (
             store.db.execute("SELECT 1 FROM publications WHERE external_id='https://example.test/wrong-job'").fetchone()
-            is None
-        )
-    finally:
-        store.db.close()
-
-
-def test_retry_after_wrong_collection_job_cannot_commit(tmp_path):
-    from oko.storage.transaction import TransactionAborted
-    from oko.storage.work.job_repository import JobRejected
-    from tests.support.source import publication, publication_packet
-
-    store, _, _, _ = worker_library(tmp_path)
-    try:
-        with pytest.raises(TransactionAborted):
-            with transaction(store.db):
-                wrong = running_collection_job(store, 'discover', 'other', bind=False)
-                correct = running_collection_job(store, 'discover', 'fixture')
-                effects = store.discovery.accept(
-                    [publication_packet(publication('https://example.test/wrong-then-right', 100))],
-                    'changed',
-                    'fixture',
-                )
-                with pytest.raises(JobRejected):
-                    store.jobs.apply_collection(effects, job=wrong)
-                store.jobs.apply_collection(effects, job=correct)
-                store.jobs.finish(correct)
-        assert (
-            store.db.execute(
-                "SELECT 1 FROM publications WHERE external_id='https://example.test/wrong-then-right'"
-            ).fetchone()
             is None
         )
     finally:
@@ -862,7 +800,6 @@ def test_retry_after_wrong_collection_job_cannot_commit(tmp_path):
 def test_collection_result_cannot_move_to_new_job_generation(tmp_path):
     from dataclasses import replace
 
-    from oko.storage.transaction import TransactionAborted
     from oko.storage.work.job_repository import JobRejected
     from tests.support.source import publication, publication_packet
 
@@ -965,7 +902,6 @@ def test_collection_result_and_retry_outcome_commit_together(tmp_path):
 
 @pytest.mark.parametrize('complete', [True, False])
 def test_discovery_acceptance_invalidates_an_older_running_fetch(tmp_path, complete):
-
     store, item, _, _ = worker_library(tmp_path)
     try:
         publication = store.publication(item)
@@ -993,7 +929,6 @@ def test_discovery_acceptance_invalidates_an_older_running_fetch(tmp_path, compl
 
 
 def test_collection_admission_ignores_media_url_completion_but_detects_body_change(tmp_path):
-
     store, item, _, _ = worker_library(tmp_path)
     try:
         content = {
@@ -1020,7 +955,6 @@ def test_collection_admission_ignores_media_url_completion_but_detects_body_chan
 
 
 def test_unrequested_subtitles_do_not_complete_processing_when_theses_are_enabled(tmp_path):
-
     store, item, _, _ = worker_library(tmp_path)
     try:
         with transaction(store.db):

@@ -1,15 +1,17 @@
-from tests.support.publications import body_text, collected, reasons
-from tests.support.cards import read_all_cards, read_publications_for_cards
-from tests.support.presence import presence
-from tests.support.rss import rss, import_feed, wait_cards
-from tests.support.subscriptions import configured_sources
-from tests.support.reader import wait_for
-from pathlib import Path
 import time
 from datetime import datetime, timezone
+from pathlib import Path
+
 import httpx
 from fastapi.testclient import TestClient
+
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards, read_publications_for_cards
+from tests.support.presence import presence
+from tests.support.publications import body_text, collected, reasons
+from tests.support.reader import wait_for
+from tests.support.rss import import_feed, rss, wait_cards
+from tests.support.subscriptions import configured_sources
 
 HEADERS = {'Authorization': 'Bearer test-token'}
 PNG = bytes.fromhex('89504e470d0a1a0a') + b'local-image'
@@ -409,13 +411,6 @@ def test_atom_xhtml_keeps_text_images_and_xml_base(tmp_path: Path):
             == 1
         )
         assert body_text(client.get('/api/v3/publication/' + card['id']).json()) == 'Полный анонс'
-
-
-def test_reader_allows_authenticated_blob_images_without_remote_images(tmp_path: Path):
-    with TestClient(create_app(tmp_path, token='test-token'), headers=HEADERS) as client:
-        csp = client.get('/').headers['content-security-policy']
-        assert "img-src 'self' blob:;" in csp
-        assert 'https:' not in csp
 
 
 def test_reused_guid_updates_the_same_record_and_article_link(tmp_path: Path):

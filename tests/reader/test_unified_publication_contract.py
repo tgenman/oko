@@ -1,5 +1,3 @@
-from tests.support.codex import CodexService
-
 """A publication response owns its immediate reading inputs and job states."""
 
 import httpx
@@ -25,43 +23,7 @@ def rss_source(request):
     )
 
 
-def test_saved_media_has_the_original_file_and_publication_links(tmp_path):
-    from tests.support.storage import database
-
-    root = publication_root(tmp_path)
-    with TestClient(
-        create_app(root, token='test', api_only=True, rss_enabled=True, rss_transport=httpx.MockTransport(rss_source)),
-        headers=HEADERS,
-    ) as client:
-        import_feed(client)
-        presence(client, 'reader')
-        item = wait_cards(client, idle=False)[0]['id']
-        wait_for(
-            client,
-            lambda: any(
-                m['kind'] == 'image' for m in client.get('/api/v3/publication/' + item).json().get('media', [])
-            ),
-        )
-        with database(root) as db:
-            article_row = db.execute("SELECT id,content FROM publications WHERE platform='other_web'").fetchone()
-            article = article_row[1]
-            parent = db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()[0]
-            media = db.execute(
-                "SELECT id,source_url FROM media_files WHERE publication_id=(SELECT id FROM publications WHERE platform='other_web')"
-            ).fetchone()
-        assert any(
-            b.get('type') == 'publication'
-            and b.get('publication_id') == article_row[0]
-            and b.get('source_url') == 'https://web.example/article'
-            for b in parent['blocks']
-        )
-        block = next(b for b in article['blocks'] if b['type'] == 'media')
-        assert block['media_id'] == media[0]
-        assert block['source_url'] == media[1] == 'https://cdn.example/article.png'
-        assert block['publication_url'] == 'https://web.example/article'
-
-
-def test_publication_response_contains_linked_article_media_and_jobs(tmp_path):
+def test_linked_article_media_and_jobs_match_saved_content(tmp_path):
     root = publication_root(tmp_path)
     with TestClient(
         create_app(root, token='test', api_only=True, rss_enabled=True, rss_transport=httpx.MockTransport(rss_source)),
@@ -138,6 +100,29 @@ def test_publication_response_contains_linked_article_media_and_jobs(tmp_path):
             j['operation'] == 'download_media' and j['object_id'] == image['id'] and j['status'] == 'done'
             for j in result['jobs']
         )
+        assert_saved_article(root, item)
+
+
+def assert_saved_article(root, item):
+    from tests.support.storage import database
+
+    with database(root) as db:
+        article_row = db.execute("SELECT id,content FROM publications WHERE platform='other_web'").fetchone()
+        article = article_row[1]
+        parent = db.execute('SELECT content FROM publications WHERE id=%s', (item,)).fetchone()[0]
+        media = db.execute(
+            "SELECT id,source_url FROM media_files WHERE publication_id=(SELECT id FROM publications WHERE platform='other_web')"
+        ).fetchone()
+    assert any(
+        b.get('type') == 'publication'
+        and b.get('publication_id') == article_row[0]
+        and b.get('source_url') == 'https://web.example/article'
+        for b in parent['blocks']
+    )
+    block = next(b for b in article['blocks'] if b['type'] == 'media')
+    assert block['media_id'] == media[0]
+    assert block['source_url'] == media[1] == 'https://cdn.example/article.png'
+    assert block['publication_url'] == 'https://web.example/article'
 
 
 def test_unified_response_exposes_running_media_without_fetching_descriptions_again(tmp_path):
@@ -186,30 +171,6 @@ def test_unified_response_exposes_running_media_without_fetching_descriptions_ag
             release.set()
 
 
-def test_external_media_carries_its_display_data_in_a_common_block(tmp_path):
-    from tests.support.telegram import configure_fast_web, settled
-    from tests.support.telegram_web import external_page, AUDIO
-
-    def source(request):
-        return httpx.Response(
-            200, text=external_page([(11, 'Own text' + AUDIO)], before=int(request.url.params.get('before', '0')))
-        )
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(source)), headers=HEADERS
-    ) as client:
-        configure_fast_web(client)
-        assert (
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}).status_code
-            == 200
-        )
-        item = settled(client, timeout=15)[0]['id']
-        result = client.get('/api/v3/publication/' + item).json()
-        block = next(b for b in result['content']['blocks'] if b['type'] == 'external_media')
-        assert block['kind'] == 'audio' and block['url'] == 'https://t.me/fixture/11'
-        assert block['title'] == 'A recorded lesson' and block['author'] == 'Fixture author'
-
-
 def test_album_media_blocks_keep_their_own_message_links(tmp_path):
     from tests.support.telegram import configure_fast_web, settled
     from tests.support.telegram_web import page
@@ -247,56 +208,6 @@ def test_album_media_blocks_keep_their_own_message_links(tmp_path):
             ('https://cdn.example/5.jpg', 'https://t.me/fixture/5'),
             ('https://cdn.example/6.jpg', 'https://t.me/fixture/6'),
         ]
-
-
-def test_response_keeps_accepted_summary_while_new_attempt_is_running(tmp_path):
-    import asyncio
-    import threading
-    from tests.reviews.test_publication_processing import coordinated_model, setup
-    from tests.support.telegram_web import page
-    from tests.support.cards import read_all_cards
-
-    root = publication_root(tmp_path)
-    entered, release = threading.Event(), threading.Event()
-    held = [False]
-    native = coordinated_model([])
-
-    async def model(request):
-        if held[0]:
-            entered.set()
-            while not release.is_set():
-                await asyncio.sleep(0.01)
-        return native.handler(request)
-
-    source = httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Original text')])))
-    with TestClient(
-        create_app(root, token='test', api_only=True, rss_transport=source, codex_client=CodexService(model)),
-        headers=HEADERS,
-    ) as client:
-        try:
-            setup(client)
-            item = wait_for(
-                client,
-                lambda: (
-                    cards[0]['id']
-                    if (cards := read_all_cards(client, '/api/v3/cards'))
-                    and client.get('/api/v3/publication/' + cards[0]['id']).json()['summarized_content'].get('points')
-                    else None
-                ),
-            )
-            before = client.get('/api/v3/publication/' + item).json()['summarized_content']
-            held[0] = True
-            assert client.post('/api/v3/materials/' + item + '/theses/retry').status_code == 200
-            assert entered.wait(10)
-            during = client.get('/api/v3/publication/' + item).json()
-            assert during['summarized_content'] == before
-            assert '_reader' not in str(during['filtered_content'])
-            assert any(
-                j['operation'] == 'theses' and j['object_id'] == item and j['status'] == 'running'
-                for j in during['jobs']
-            )
-        finally:
-            release.set()
 
 
 def test_common_content_is_readable_without_reader_metadata(tmp_path):

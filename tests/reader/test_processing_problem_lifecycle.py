@@ -161,16 +161,6 @@ def test_processing_waits_for_pending_initial_collection_even_with_text(tmp_path
 
             preparation = store.results.prepare(item, 'filter')
             assert preparation.outcome == 'waiting' and preparation.reason == 'input_pending'
-    finally:
-        store.db.close()
-
-
-def test_processing_uses_saved_content_after_collection(tmp_path, postgres_url):
-    from tests.support.worker_library import worker_library
-
-    store, item, _, _ = worker_library(tmp_path, database_url=postgres_url)
-    try:
-        with store.db:
             store.db.execute("UPDATE publications SET status='pending_filtering' WHERE id=%s", (item,))
             preparation = store.results.prepare(item, 'filter')
             assert preparation.outcome == 'model' and preparation.input is not None

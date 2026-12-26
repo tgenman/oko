@@ -6,9 +6,9 @@ from io import BytesIO
 import httpx
 import pytest
 
-from oko.collection.adapters import AdapterException, AdapterErrorKind, Platform
+from oko.collection.adapters import AdapterErrorKind, AdapterException, Platform
 from oko.collection.youtube.adapter import YouTubeAdapter
-from tests.support.youtube import CHANNEL, VIDEO, PNG, feed_xml
+from tests.support.youtube import CHANNEL, PNG, VIDEO, feed_xml
 
 
 class Captions:
@@ -23,10 +23,12 @@ class Captions:
 
 def test_youtube_discovery_describes_video_cover_and_subtitles_without_downloading():
     calls = []
-    captions = Captions()
+    captions = Captions('Оригинальные субтитры')
 
     def respond(request):
         calls.append(str(request.url))
+        if request.url.host == 'i.ytimg.com':
+            return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
         assert request.url.path == '/feeds/videos.xml'
         return httpx.Response(200, text=feed_xml())
 
@@ -47,18 +49,7 @@ def test_youtube_discovery_describes_video_cover_and_subtitles_without_downloadi
     assert all(media.publication_url == value.metadata.reference.url for media in value.media)
     assert all('/feeds/videos.xml?' in url for url in calls)
     assert asyncio.run(adapter.fetch(value.metadata.reference)).metadata.title == value.metadata.title
-
-
-def test_youtube_files_stream_independently_and_missing_subtitles_are_notice():
-    captions = Captions('Оригинальные субтитры')
-    calls = []
-
-    def respond(request):
-        calls.append(str(request.url))
-        assert request.url.host == 'i.ytimg.com'
-        return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
-
-    adapter = YouTubeAdapter(captions, httpx.MockTransport(respond))
+    calls.clear()
     from oko.collection.youtube.adapter import video_reference
 
     ref = video_reference(VIDEO)
@@ -193,6 +184,7 @@ def test_cover_rejects_non_image_and_oversize_without_accepting_partial_bytes():
 
 def test_paused_history_never_advances_and_cancel_opens_next_normal_window():
     import json
+
     from oko.workers.feed_discovery import discover_youtube
 
     calls = []

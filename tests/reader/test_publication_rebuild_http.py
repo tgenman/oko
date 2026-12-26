@@ -1,12 +1,13 @@
-from tests.support.codex import allow_codex, configure_codex
-from tests.support.codex import CodexService
-
 """A rebuilt publication becomes visible only after its complete replacement."""
 
 import asyncio
 import threading
+
 import httpx
+import pytest
+
 from tests.support.app import create_app
+from tests.support.codex import CodexService, allow_codex, configure_codex
 from tests.support.reader import wait_for
 from tests.support.telegram import configure_fast_web, settled
 from tests.support.telegram_web import page
@@ -21,7 +22,8 @@ def body_text(publication):
     )
 
 
-def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path):
+@pytest.mark.parametrize('viewed', [False, True])
+def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path, viewed):
     phase = [0]
     started, release = threading.Event(), threading.Event()
 
@@ -54,6 +56,8 @@ def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path):
             assert started.wait(10)
             held = client.get('/api/v3/publication/' + item).json()
             assert body_text(held) == 'Old text' and client.get(old_url).content == b'old-image'
+            if viewed:
+                assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
             release.set()
             current = wait_for(
                 client,
@@ -62,6 +66,8 @@ def test_rebuild_keeps_old_text_and_media_until_new_file_is_ready(tmp_path):
             )
             new_url = next(m['url'] for m in current['media'] if m['url'])
             assert client.get(new_url).content == b'new-image'
+            if viewed:
+                assert item not in [card['id'] for card in client.get('/api/v3/cards').json()['items']]
         finally:
             release.set()
 
@@ -259,44 +265,6 @@ def test_rebuild_shared_article_preserves_other_publication_results(tmp_path):
             == before['processing_metadata']['summary']['input_hash']
         )
         assert after['processing_metadata']['summary']['stale'] is True
-
-
-def test_viewed_while_rebuilding_accepts_late_file(tmp_path):
-    phase = [0]
-    started, release = threading.Event(), threading.Event()
-
-    async def source(request):
-        if request.url.host == 'cdn.example':
-            if phase[0]:
-                started.set()
-                while not release.is_set():
-                    await asyncio.sleep(0.01)
-            return httpx.Response(200, content=b'new' if phase[0] else b'old', headers={'content-type': 'image/jpeg'})
-        photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/image.jpg\')"></a>'
-        return httpx.Response(200, text=page([(11, ('New text' if phase[0] else 'Old text') + photo)]))
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(source)), headers=HEADERS
-    ) as client:
-        try:
-            configure_fast_web(client)
-            client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-            client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-            item = settled(client, timeout=15)[0]['id']
-            phase[0] = 1
-            assert client.post('/api/v3/materials/' + item + '/rebuild').status_code == 200
-            assert started.wait(10)
-            assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
-            release.set()
-            value = wait_for(
-                client,
-                lambda: v if body_text(v := client.get('/api/v3/publication/' + item).json()) == 'New text' else None,
-                timeout=15,
-            )
-            assert client.get(next(m['url'] for m in value['media'] if m['url'])).content == b'new'
-            assert item not in [card['id'] for card in client.get('/api/v3/cards').json()['items']]
-        finally:
-            release.set()
 
 
 def test_rebuild_reuses_results_only_when_its_input_is_unchanged(tmp_path):

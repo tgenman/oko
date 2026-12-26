@@ -1,90 +1,16 @@
-from tests.support.codex import allow_codex, configure_codex
-from tests.support.codex import CodexService
-from tests.support.publications import summary, reason, body_text
-from tests.support.reader import HEADERS
-from tests.support.reader import wait_for
-from tests.support.reader import setup_reader
-from tests.support.models import summary_model
-
 import json
 import time
 from pathlib import Path
-import pytest
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
+from tests.support.codex import CodexService, allow_codex
+from tests.support.models import summary_model
+from tests.support.publications import reason, summary
+from tests.support.reader import HEADERS, setup_reader, wait_for
 from tests.support.synthetic_source import SyntheticSource
-
-
-def test_codex_theses_follow_inherited_prompt_and_remain_with_original(tmp_path: Path):
-    calls = []
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=summary_model(calls)),
-        headers=HEADERS,
-    ) as client:
-        item = setup_reader(client, theses=True)
-        assert (
-            client.patch(
-                '/api/v3/settings/oko/global',
-                json={'theses': True, 'prompt_theses': 'Один тезис о просмотре.'},
-            ).status_code
-            == 200
-        )
-        allow_codex(client)
-        material = wait_for(
-            client, lambda: m if summary((m := client.get('/api/v3/publication/' + item).json())) else None
-        )
-        assert summary(material)['points'][0]['text'] == 'Просмотрено удаляет текст.'
-        assert body_text(material).startswith('Это тестовая публикация.')
-        assert 'Один тезис о просмотре.' in calls[0]['prompt']
-        assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
-        retained = client.get('/api/v3/publication/' + item).json()
-        assert summary(retained) == summary(material)
-        assert body_text(retained) == body_text(material)
-
-
-def test_codex_never_receives_forbidden_content(tmp_path: Path):
-    calls = []
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=summary_model(calls)),
-        headers=HEADERS,
-    ) as client:
-        item = setup_reader(client, theses=True)
-        configure_codex(client)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        m = wait_for(
-            client, lambda: m if reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') else None
-        )
-        assert 'Запрещена публичная' in reason(m, 'theses')
-        assert not calls
-        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        wait_for(client, lambda: summary(client.get('/api/v3/publication/' + item).json()))
-        assert calls
-
-
-def test_codex_reply_with_unknown_source_is_rejected(tmp_path: Path):
-    def reply(request):
-        return dict(points=[dict(text='Выдуманный тезис', sources=[dict(id='outsider', url='https://evil.org')])])
-
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test', codex_client=CodexService(reply)),
-        headers=HEADERS,
-    ) as client:
-        item = setup_reader(client, theses=True)
-        allow_codex(client)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        m = wait_for(
-            client,
-            lambda: (
-                m
-                if 'неизвестный источник'
-                in (reason((m := client.get('/api/v3/publication/' + item).json()), 'theses') or '')
-                else None
-            ),
-        )
-        assert summary(m) is None
-        assert not list(tmp_path.glob('content/*/1/theses.md'))
 
 
 class HeldModel:

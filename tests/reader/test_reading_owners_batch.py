@@ -1,14 +1,22 @@
-"""Read owner facts once without weakening linked-publication permissions."""
-
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from oko.storage.library import material_read
 from oko.storage.snapshot import reading_snapshot
 from oko.storage.transaction import read_snapshot, transaction
-from tests.support.reader import HEADERS
+from tests.support.app import create_app
+from tests.support.cards import read_all_cards
+from tests.support.codex import configure_codex
+from tests.support.models import summary_model
+from tests.support.presence import presence
+from tests.support.publication_pipeline import publication_root
+from tests.support.reader import HEADERS, wait_for
 from tests.support.reading_cost import library, traced_app, tracing, wait_for_recovery
 from tests.support.storage import Store
+from tests.support.subscriptions import add_sources
+from tests.support.v3 import TestClient as SchemaClient
+from tests.support.youtube import CHANNEL, PNG, VIDEO, feed_xml
 
 
 def seed(root):
@@ -80,10 +88,6 @@ def test_owner_inputs_keep_direct_public_ai_and_link_order_without_duplicate_sql
             assert store.inputs.live_settings(item)['public_ai'] is True
     finally:
         store.db.close()
-
-
-def test_publication_http_preserves_link_order_and_conditional_response(tmp_path):
-    _, item = seed(tmp_path)
     app = traced_app(tmp_path)
     with TestClient(app, headers=HEADERS) as client:
         wait_for_recovery(app)
@@ -153,3 +157,134 @@ def test_linked_owner_remains_in_public_ai_check_when_viewed_or_deleted(tmp_path
             assert store.inputs.live_settings(item)['public_ai'] is False
     finally:
         store.db.close()
+
+
+@pytest.fixture
+def shared(tmp_path):
+    root = publication_root(tmp_path)
+
+    def response(request):
+        return (
+            httpx.Response(
+                200,
+                text=feed_xml().replace(VIDEO, 'lmnopqrstuv')
+                if any(value.endswith('c' * 22) for value in request.url.params.values())
+                else feed_xml(),
+            )
+            if request.url.path == '/feeds/videos.xml'
+            else httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
+        )
+
+    class Captions:
+        async def fetch(self, video):
+            return 'Shared captions'
+
+    models = []
+    with SchemaClient(
+        create_app(
+            root,
+            token='test',
+            api_only=True,
+            rss_enabled=True,
+            rss_transport=httpx.MockTransport(response),
+            youtube_captions=Captions(),
+            codex_client=summary_model(models),
+        ),
+        headers=HEADERS,
+    ) as client:
+        presence(client, 'reader')
+        client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
+        feeds = []
+        for n, channel in enumerate((CHANNEL, 'UC' + 'b' * 22)):
+            url = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + channel
+            result = add_sources(client, [(url, 'Feed ' + str(n), 'Folder ' + str(n))])
+            assert result.status_code == 200, result.text
+            feed = next(f for f in result.json()['feeds'] if url in f['original_urls'])
+            feeds.append(feed)
+            client.patch('/api/v3/feeds/' + feed['id'], json={'theses': False})
+        wait_for(client, lambda: 'Publication ownership conflict' in client.get('/api/v3/status/details').text)
+        yield client, feeds, root, models
+
+
+def test_conflicting_feed_cannot_control_ai_or_inherit_the_video(shared):
+    client, feeds, _, models = shared
+    cards = read_all_cards(client, '/api/v3/cards')
+    assert len(cards) == 1
+    item = cards[0]['id']
+    original = client.get('/api/v3/publication/' + item).json()
+    owner = original['feed_id']
+    other = next(feed['id'] for feed in feeds if feed['id'] != owner)
+    assert [card['id'] for card in read_all_cards(client, '/api/v3/cards', params={'feed': owner})] == [item]
+    assert read_all_cards(client, '/api/v3/cards', params={'feed': other}) == []
+    details = client.get('/api/v3/status/details').text
+    assert all(value in details for value in ('Publication ownership conflict', item, owner, other))
+    assert sorted(feed['count'] for feed in client.get('/api/v3/reading-composition').json()['feeds']) == [0, 1]
+    configure_codex(client)
+    client.patch('/api/v3/feeds/' + other, json={'public_ai': False})
+    client.patch('/api/v3/feeds/' + owner, json={'public_ai': True})
+    client.patch('/api/v3/settings/feed/' + owner, json={'theses': True})
+    wait_for(client, lambda: client.get('/api/v3/publication/' + item).json()['summarized_content'].get('points'))
+    assert len(models) == 1
+    original = wait_for(
+        client,
+        lambda: (
+            m
+            if (m := client.get('/api/v3/publication/' + item).json())
+            and any(media['url'] is not None for media in m['media'])
+            else None
+        ),
+    )
+    assert original['feed_id'] == owner
+    assert client.delete('/api/v3/feeds/' + owner).status_code == 200
+    wait_for(
+        client, lambda: not any(feed['id'] == owner for feed in client.get('/api/v3/subscriptions').json()['feeds'])
+    )
+    assert read_all_cards(client, '/api/v3/cards', params={'feed': other}) == []
+    assert client.get('/api/v3/publication/' + item).status_code == 404
+
+
+def test_link_cycle_and_files_remain_after_root_is_viewed(tmp_path):
+    from tests.support.telegram_web import page
+
+    root = publication_root(tmp_path)
+    options = dict(
+        token='test',
+        api_only=True,
+        rss_transport=httpx.MockTransport(lambda request: httpx.Response(200, text=page([(11, 'Public post')]))),
+    )
+    with SchemaClient(create_app(root, **options), headers=HEADERS) as client:
+        presence(client, 'reader')
+        client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
+        client.post(
+            '/api/v3/telegram/connect',
+            json=dict(source_locator='@fixture', folder='Inbox', initial_history={'mode': 'count', 'count': '1'}),
+        )
+        item = wait_for(client, lambda: next(iter(read_all_cards(client, '/api/v3/cards')), None))['id']
+    # Synthetic pre-existing graph. New adapters only add direct article links;
+    # Existing linked material remains saved after viewing.
+    store = Store(root, lambda _: None)
+    try:
+        with store.db:
+            for identity in ('cycle-a', 'cycle-b'):
+                store.db.execute(
+                    "INSERT INTO publications ( id , url , platform , external_id , discovered_at ) VALUES ( %s , %s , 'other_web' , %s , 1 )",
+                    (identity, 'https://example.test/' + identity, 'https://example.test/' + identity),
+                )
+            store.db.executemany(
+                'INSERT INTO publication_links VALUES ( %s , %s )',
+                [(item, 'cycle-a'), ('cycle-a', 'cycle-b'), ('cycle-b', 'cycle-a')],
+            )
+            store.db.execute(
+                "INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status,storage_key) VALUES ('cycle-media','cycle-a','image','https://example.test/file','file','ready','media/cycle-a/file')"
+            )
+            store.db.execute("UPDATE publications SET media_ids='[\"cycle-media\"]' WHERE id='cycle-a'")
+    finally:
+        store.db.close()
+    cached = root / 'media' / 'cycle-a' / 'file'
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b'Unneeded cycle data')
+    with SchemaClient(create_app(root, **options), headers=HEADERS) as client:
+        presence(client, 'reader')
+        assert client.post('/api/v3/materials/' + item + '/viewed').status_code == 200
+        assert cached.read_bytes() == b'Unneeded cycle data'
+        assert client.get('/api/v3/publication/' + item).status_code == 200

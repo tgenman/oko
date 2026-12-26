@@ -1,15 +1,13 @@
-from tests.support.cards import read_all_cards
-
 """Operational credentials cannot become reader credentials or expose inputs."""
-import json
 
-import pytest
-import httpx
+import json
 import time
+
+import httpx
 from fastapi.testclient import TestClient
 
-from oko.observability import event
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
 
 TOKEN = 'synthetic-metrics-credential-00000000000000'
 
@@ -36,20 +34,6 @@ def test_metrics_have_a_separate_read_only_authorization_boundary(tmp_path):
         )
         assert client.get('/api/v3/status', headers=dict(headers, Host='reader:8765')).status_code == 403
         assert client.post('/metrics', headers=headers).status_code == 405
-
-
-def test_request_labels_use_templates_not_material_ids_or_query_values(tmp_path):
-    app = create_app(tmp_path, api_only=True, token='service', metrics_token=TOKEN)
-    with TestClient(app) as client:
-        response = client.get(
-            '/api/v3/publication/private-publication-identifier', headers={'Authorization': 'Bearer service'}
-        )
-        assert response.status_code in (404, 422)
-        client.get('/unmatched-secret-url?private_key=never-export-this')
-        text = client.get('/metrics', headers={'Authorization': 'Bearer ' + TOKEN}).text
-        assert '/api/v3/publication/{item}' in text
-        assert 'private-publication-identifier' not in text
-        assert 'never-export-this' not in text and 'unmatched-secret-url' not in text
 
 
 def test_real_collection_attempts_export_timings_without_source_contents(tmp_path, capsys):
@@ -103,7 +87,15 @@ def test_real_collection_attempts_export_timings_without_source_contents(tmp_pat
                 break
             assert time.monotonic() < deadline
             time.sleep(0.02)
+        response = client.get(
+            '/api/v3/publication/private-publication-identifier', headers={'Authorization': 'Bearer service'}
+        )
+        assert response.status_code in (404, 422)
+        client.get('/unmatched-secret-url?private_key=never-export-this')
         text = client.get('/metrics', headers={'Authorization': 'Bearer ' + TOKEN}).text
+        assert '/api/v3/publication/{item}' in text
+        assert 'private-publication-identifier' not in text
+        assert 'never-export-this' not in text and 'unmatched-secret-url' not in text
         assert 'oko_work_attempt_duration_seconds_count{kind="discover"}' in text
         assert 'oko_work_attempts_total{kind="discover",outcome="returned"}' in text
         assert canary not in text and 'Private title' not in text

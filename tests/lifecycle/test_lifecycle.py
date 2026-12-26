@@ -1,15 +1,19 @@
-from tests.support.codex import configure_codex
 import time
+
+import pytest
 from fastapi.testclient import TestClient
+
 from tests.support.app import create_app
-from tests.support.reader import Clock, wait_for
 from tests.support.cards import read_all_cards
+from tests.support.codex import configure_codex
+from tests.support.reader import Clock, wait_for
 from tests.support.synthetic_source import SyntheticSource
 
 HEADERS = {'Authorization': 'Bearer test-token'}
 
 
-def test_collection_and_process_continue_without_any_browser(tmp_path):
+@pytest.mark.parametrize('api_only', [False, True])
+def test_explicit_lifetime_collects_without_browser_until_stopped(tmp_path, api_only):
     clock = Clock()
     exits = []
     with TestClient(
@@ -18,6 +22,7 @@ def test_collection_and_process_continue_without_any_browser(tmp_path):
             source=SyntheticSource(),
             token='test-token',
             **clock.options(),
+            api_only=api_only,
             lease=6,
             grace=15,
             shutdown=lambda: exits.append(True),
@@ -35,18 +40,6 @@ def test_collection_and_process_continue_without_any_browser(tmp_path):
         assert client.post('/api/v3/stop').status_code == 200
         wait_for(client, lambda: exits)
         assert client.get('/api/v3/status').json()['runtime_state'] == 'stopped'
-
-
-def test_power_remains_stopped_without_browser_and_after_restart(tmp_path):
-    clock = Clock()
-    with TestClient(create_app(tmp_path, token='test-token', **clock.options()), headers=HEADERS) as client:
-        assert client.put('/api/v3/power', json={'enabled': False}).status_code == 200
-        clock.now += 86400
-        assert client.get('/api/v3/status').json()['runtime_state'] == 'disabled'
-    with TestClient(create_app(tmp_path, token='test-token'), headers=HEADERS) as client:
-        assert client.get('/api/v3/status').json()['work_allowed'] is False
-        assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
-        assert client.get('/api/v3/status').json()['work_allowed'] is True
 
 
 def test_processing_completes_without_browser_after_restart(tmp_path):

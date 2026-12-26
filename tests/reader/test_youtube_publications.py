@@ -1,8 +1,5 @@
-from tests.support.codex import configure_codex
-from tests.support.codex import CodexService
-from tests.support.publications import reasons, subtitle_text
-
 """YouTube media and processing through the target reader HTTP pipeline."""
+
 import asyncio
 import json
 import threading
@@ -12,9 +9,11 @@ import pytest
 
 from tests.support.app import create_app
 from tests.support.cards import read_all_cards
+from tests.support.codex import CodexService, configure_codex
 from tests.support.models import summary_model
 from tests.support.presence import presence
 from tests.support.publication_pipeline import publication_root
+from tests.support.publications import reasons, subtitle_text
 from tests.support.reader import HEADERS, wait_for
 from tests.support.v3 import TestClient
 from tests.support.youtube import PNG, VIDEO, History, feed_xml, subscribe
@@ -357,9 +356,13 @@ def test_youtube_rediscovery_keeps_saved_title_media_and_processing(tmp_path):
         assert client.get(cover).content == PNG
 
 
-def test_missing_captions_are_downloaded_again_after_reader_detects_loss(tmp_path):
+@pytest.mark.parametrize('unread', [False, True], ids=['open', 'unread'])
+def test_missing_captions_are_repaired_on_open_or_unread(tmp_path, unread):
+    import time
+
     from tests.support.storage import database
 
+    shift = [0]
     root = publication_root(tmp_path)
     calls = []
 
@@ -379,6 +382,8 @@ def test_missing_captions_are_downloaded_again_after_reader_detects_loss(tmp_pat
         create_app(
             root,
             token='test',
+            wall_clock=lambda: time.time() + shift[0],
+            clock=lambda: time.monotonic() + shift[0],
             api_only=True,
             rss_enabled=True,
             rss_transport=httpx.MockTransport(response),
@@ -408,74 +413,14 @@ def test_missing_captions_are_downloaded_again_after_reader_detects_loss(tmp_pat
                 "SELECT storage_key FROM media_files WHERE publication_id=%s AND resource_key='youtube:subtitles'",
                 (card['id'],),
             ).fetchone()[0]
+        if unread:
+            assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
         (root / key).unlink()
-        client.get('/api/v3/publication/' + card['id'])
-        wait_for(
-            client,
-            lambda: (
-                len(calls) >= 2
-                and subtitle_text(client, client.get('/api/v3/publication/' + card['id']).json())
-                == 'Recovered captions.'
-            ),
-            timeout=30,
-        )
-        assert calls == [VIDEO, VIDEO]
-
-
-def test_unview_repairs_missing_captions_without_opening_publication(tmp_path):
-    from tests.support.storage import database
-
-    root = publication_root(tmp_path)
-    calls = []
-
-    class Captions:
-        async def fetch(self, video):
-            calls.append(video)
-            return 'Recovered captions.'
-
-    def response(request):
-        return (
-            httpx.Response(200, text=feed_xml())
-            if request.url.path == '/feeds/videos.xml'
-            else httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
-        )
-
-    with TestClient(
-        create_app(
-            root,
-            token='test',
-            api_only=True,
-            rss_enabled=True,
-            rss_transport=httpx.MockTransport(response),
-            youtube_captions=Captions(),
-            youtube_history=History([VIDEO]),
-            codex_client=summary_model([]),
-        ),
-        headers=HEADERS,
-    ) as client:
-        configure_codex(client)
-        client.patch('/api/v3/settings/oko/global', json={'theses': True, 'prompt_filters': ''})
-        subscribe(client)
-        presence(client, 'reader')
-        card = wait_for(
-            client,
-            lambda: next(
-                (
-                    c
-                    for c in read_all_cards(client, '/api/v3/cards')
-                    if client.get('/api/v3/publication/' + c['id']).json()['summarized_content'].get('points')
-                ),
-                None,
-            ),
-        )
-        with database(root) as db:
-            key = db.execute(
-                "SELECT storage_key FROM media_files WHERE publication_id=%s AND resource_key='youtube:subtitles'",
-                (card['id'],),
-            ).fetchone()[0]
-        assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
-        (root / key).unlink()
-        assert client.post('/api/v3/cards/unread', json={'ids': [card['id']]}).status_code == 204
+        shift[0] += 11
+        if unread:
+            assert client.post('/api/v3/cards/unread', json={'ids': [card['id']]}).status_code == 204
+        else:
+            client.get('/api/v3/publication/' + card['id'])
         wait_for(
             client,
             lambda: (

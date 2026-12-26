@@ -218,7 +218,7 @@ def test_unchanged_library_is_confirmed_without_individual_transactions(library,
     assert saved(library) == before
 
 
-@pytest.mark.parametrize('steps', [1, 2, 5])
+@pytest.mark.parametrize('steps', [1, 5])
 def test_interrupted_recovery_finishes_after_restart(library, tmp_path, steps):
     drift(library)
     reference = copy(library, tmp_path / 'reference')

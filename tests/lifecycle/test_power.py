@@ -1,11 +1,11 @@
 """Persistent work power, distinct from terminating the reader process."""
 
-from tests.support.cards import read_all_cards
 from fastapi.testclient import TestClient
 
-from tests.support.synthetic_source import SyntheticSource
 from tests.support.app import create_app
+from tests.support.cards import read_all_cards
 from tests.support.reader import setup_reader
+from tests.support.synthetic_source import SyntheticSource
 
 HEADERS = {'Authorization': 'Bearer test'}
 
@@ -31,8 +31,10 @@ def test_disabled_oko_keeps_reading_and_local_actions_and_survives_restart(tmp_p
     with TestClient(create_app(tmp_path, **options), headers=HEADERS) as client:
         assert client.get('/api/v3/status').json()['runtime_state'] == 'disabled'
         assert len(read_all_cards(client, '/api/v3/cards')) == 2
+        assert client.get('/api/v3/status').json()['work_allowed'] is False
         assert client.put('/api/v3/power', json={'enabled': True}).status_code == 200
         assert client.get('/api/v3/status').json()['runtime_state'] == 'running'
+        assert client.get('/api/v3/status').json()['work_allowed'] is True
 
 
 def test_disabled_oko_rejects_every_external_command_but_keeps_local_settings(tmp_path):
@@ -77,11 +79,12 @@ def test_power_rejects_late_download_and_resumes_interrupted_material(tmp_path):
     import asyncio
     import threading
     import time
+
     from oko.collection.contracts import DiscoveryResult
-    from tests.support.source import publication
-    from tests.support.synthetic_material import material as Material
     from tests.support.presence import presence
     from tests.support.reader import wait_for
+    from tests.support.source import publication
+    from tests.support.synthetic_material import material as Material
 
     started, release = threading.Event(), threading.Event()
 

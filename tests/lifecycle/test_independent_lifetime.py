@@ -1,42 +1,10 @@
 """Independent execution observed through the reader HTTP interface."""
 
-import time
-
-import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.app import create_app
-from tests.support.cards import read_all_cards
-from tests.support.reader import Clock, wait_for
-from tests.support.synthetic_source import SyntheticSource
 
 HEADERS = {'Authorization': 'Bearer test'}
-
-
-@pytest.mark.parametrize('api_only', [False, True])
-def test_explicit_execution_collects_without_presence_until_stop(tmp_path, api_only):
-    clock = Clock()
-    exits = []
-    with TestClient(
-        create_app(
-            tmp_path,
-            token='test',
-            source=SyntheticSource(),
-            clock=clock,
-            api_only=api_only,
-            shutdown=lambda: exits.append(True),
-        ),
-        headers=HEADERS,
-    ) as client:
-        cards = wait_for(client, lambda: read_all_cards(client, '/api/v3/cards'))
-        assert len(cards) == 3
-        clock.now += 100
-        time.sleep(0.05)
-        assert client.get('/api/v3/status').json()['runtime_state'] != 'stopped'
-        assert exits == []
-        assert client.post('/api/v3/stop').status_code == 200
-        wait_for(client, lambda: exits)
-        assert client.get('/api/v3/status').json()['runtime_state'] == 'stopped'
 
 
 def test_api_only_process_runs_without_frontend_or_node_and_reuses_own_profile(tmp_path):

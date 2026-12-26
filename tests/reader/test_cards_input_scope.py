@@ -1,6 +1,6 @@
-"""Card reads stay bounded while preserving reading and linked-media behaviour."""
-
 import json
+import os
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 from oko.storage.transaction import transaction
 from tests.support.performance_seed import seed
 from tests.support.reader import HEADERS
-from tests.support.reading_cost import traced_app, tracing, wait_for_recovery
+from tests.support.reading_cost import library, traced_app, tracing, wait_for_recovery
+from tests.support.reading_measurements import ReadingMeasurements
+from tests.support.storage import database
 
 
 def test_cards_have_bounded_cost_and_preserve_read_and_hidden_filters(tmp_path):
@@ -135,3 +137,61 @@ def test_linked_media_and_empty_children_do_not_create_n_plus_one(tmp_path):
             ).status_code
             == 304
         )
+
+
+def test_selected_cost_does_not_move_to_files_or_json(tmp_path):
+    results = []
+    for others in [26, 100]:
+        root = tmp_path / str(others)
+
+        feeds, _ = library(root, [26, 1, 1, 1])
+        # Only the number of foreign rows varies. Copy an accepted record in each
+        # feed in one statement instead of running discovery for every extra row.
+        with database(root) as db:
+            db.execute(
+                """INSERT INTO publications(id,platform,external_id,feed_id,url,title,content,status,discovered_at)
+                SELECT p.id || '-' || n, p.platform, p.external_id || '-' || n, p.feed_id,
+                       p.url || '-' || n, p.title, p.content, p.status, n
+                FROM publications p CROSS JOIN generate_series(2,%s) AS n
+                WHERE p.feed_id <> %s""",
+                (others, feeds[0]),
+            )
+            assert db.execute('SELECT count(*) FROM publications').fetchone()[0] == 26 + 3 * others
+        app = traced_app(root)
+        with TestClient(app, headers=HEADERS) as client, ReadingMeasurements(client, app, root) as measure:
+            response, cost = measure.request('selected', 'GET', '/api/v3/cards', params={'feed': feeds[0]})
+            assert len(response.json()['items']) == 26
+            assert cost['content_opens'] == 0
+            assert len(measure.files) == 0
+            results.append(cost)
+    for key in ['sql', 'content_opens', 'content_stats', 'read_bytes', 'json_loads', 'json_input_bytes']:
+        assert results[1][key] <= results[0][key] + 2, (key, results)
+    output = Path(os.environ.get('OKO_TEST_ARTIFACT_DIR', tmp_path))
+    output.mkdir(parents=True, exist_ok=True)
+    (output / 'foreign-materials.json').write_text(json.dumps(results, indent=2))
+    print('SCOPE_ACCEPTANCE', json.dumps(results))
+
+
+def test_publication_and_conditional_read_skip_history_but_hide_deleted_feed(tmp_path):
+    feeds, items = library(tmp_path, [1])
+    app = traced_app(tmp_path)
+    with TestClient(app, headers=HEADERS) as client:
+        wait_for_recovery(app)
+        tracing(client, app)
+
+        first = client.get('/api/v3/publication/' + items[0])
+        assert first.status_code == 200, first.text
+        assert first.json()['id'] == items[0]
+        queries = list(app.state.last_sql)
+        assert not any('initial_history' in query.lower() or 'history_members' in query.lower() for query in queries)
+        assert len(queries) <= 12, queries
+
+        unchanged = client.get('/api/v3/publication/' + items[0], headers={'If-None-Match': first.headers['ETag']})
+        assert unchanged.status_code == 304, unchanged.text
+        queries = list(app.state.last_sql)
+        assert not any('initial_history' in query.lower() or 'history_members' in query.lower() for query in queries)
+        assert len(queries) <= 12, queries
+
+        assert client.delete('/api/v3/feeds/' + feeds[0]).status_code == 200
+        hidden = client.get('/api/v3/publication/' + items[0], headers={'If-None-Match': first.headers['ETag']})
+        assert hidden.status_code == 404, hidden.text

@@ -1,14 +1,12 @@
-from tests.support.codex import CodexService
-from tests.support.codex import allow_codex
-
 """Viewing a publication preserves its readable contents."""
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
+from tests.support.app import create_app
+from tests.support.codex import CodexService, allow_codex
 from tests.support.presence import presence
 from tests.support.processes import wait_cards
-from tests.support.app import create_app
 from tests.support.synthetic_source import SyntheticSource
 
 
@@ -33,37 +31,24 @@ def test_viewed_publication_remains_readable(tmp_path):
         assert shown.status_code == 200
         viewed = next(item for item in shown.json()['items'] if item['id'] == card['id'])
         assert viewed['viewed'] is True
-        assert client.post('/api/v3/cards/unread', json={'ids': [card['id']]}).status_code == 204
-        assert card['id'] in [item['id'] for item in client.get('/api/v3/cards').json()['items']]
-
-
-def test_viewed_publication_survives_later_collection(tmp_path):
-    from tests.support.reader import wait_for
-
     with TestClient(
         create_app(tmp_path, source=SyntheticSource(), token='test-token'),
         headers={'Authorization': 'Bearer test-token'},
     ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        presence(client, 'a')
-        card = wait_cards(client, 3)[0]
-        url = '/api/v3/publication/' + card['id']
-        wait_for(client, lambda: bool(client.get(url).json()['content'].get('blocks')))
-        assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
-        assert client.post('/api/v3/collect').status_code == 200
-        wait_for(
-            client,
-            lambda: (
-                not any(work['phase'] == 'collecting' for work in client.get('/api/v3/status/details').json()['work'])
-            ),
-        )
+        presence(client, 'b')
+        shown = client.get('/api/v3/cards?show_read=true').json()['items']
+        assert any(item['id'] == card['id'] and item['viewed'] for item in shown)
         assert client.get(url).status_code == 200
+        assert client.post('/api/v3/cards/unread', json={'ids': [card['id']]}).status_code == 204
+        assert card['id'] in [item['id'] for item in client.get('/api/v3/cards').json()['items']]
 
 
 def test_rediscovery_does_not_duplicate_or_change_viewed_publication(tmp_path):
     import httpx
+
     from tests.support.reader import wait_for
-    from tests.support.rss import import_feed, rss, wait_cards as wait_rss_cards
+    from tests.support.rss import import_feed, rss
+    from tests.support.rss import wait_cards as wait_rss_cards
 
     description = ['Original excerpt']
 
@@ -101,6 +86,7 @@ def test_rediscovery_does_not_duplicate_or_change_viewed_publication(tmp_path):
 
 def test_unlinked_article_is_preserved_and_readable_when_linked_again(tmp_path):
     import httpx
+
     from tests.support.reader import wait_for
     from tests.support.telegram import configure_fast_web, settled
     from tests.support.telegram_web import page
@@ -134,21 +120,6 @@ def test_unlinked_article_is_preserved_and_readable_when_linked_again(tmp_path):
         wait_for(client, lambda: 'Preserved first article' in str(client.get(url).json()), timeout=15)
 
 
-def test_viewed_publication_survives_restart(tmp_path):
-    options = dict(source=SyntheticSource(), token='test-token')
-    headers = {'Authorization': 'Bearer test-token'}
-    with TestClient(create_app(tmp_path, **options), headers=headers) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False})
-        presence(client, 'a')
-        card = wait_cards(client, 3)[0]
-        assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
-    with TestClient(create_app(tmp_path, **options), headers=headers) as client:
-        presence(client, 'b')
-        shown = client.get('/api/v3/cards?show_read=true').json()['items']
-        assert any(item['id'] == card['id'] and item['viewed'] for item in shown)
-        assert client.get('/api/v3/publication/' + card['id']).status_code == 200
-
-
 def test_diagnostics_for_viewed_publication_are_not_forgotten(tmp_path):
     with TestClient(
         create_app(tmp_path, source=SyntheticSource(), token='test-token'),
@@ -172,6 +143,7 @@ def test_diagnostics_for_viewed_publication_are_not_forgotten(tmp_path):
 
 def test_failed_collection_remains_visible_after_viewing(tmp_path):
     import httpx
+
     from tests.support.reader import wait_for
     from tests.support.rss import import_feed, rss
 
@@ -206,8 +178,10 @@ def test_failed_collection_remains_visible_after_viewing(tmp_path):
 
 def test_failure_after_viewing_is_reported(tmp_path):
     import asyncio
-    import httpx
     from threading import Event
+
+    import httpx
+
     from tests.support.reader import wait_for
     from tests.support.rss import import_feed, rss
 
@@ -245,9 +219,10 @@ def test_failure_after_viewing_is_reported(tmp_path):
             release.set()
 
 
-def test_fetch_started_before_viewing_completes(tmp_path):
+def test_viewing_does_not_cancel_running_or_queued_fetch(tmp_path):
     import asyncio
     from threading import Event
+
     from tests.support.reader import wait_for
     from tests.support.synthetic_source import SyntheticAdapter
 
@@ -271,77 +246,28 @@ def test_fetch_started_before_viewing_completes(tmp_path):
         try:
             presence(client, 'a')
             assert started.wait(5)
-            fetching = wait_for(
-                client,
-                lambda: next(
-                    (
-                        card
-                        for card in client.get('/api/v3/cards').json()['items']
-                        if card['source_url'] == active_url[0]
-                    ),
-                    None,
-                ),
+            cards = wait_for(
+                client, lambda: rows if len(rows := client.get('/api/v3/cards').json()['items']) >= 2 else None
             )
-            url = '/api/v3/publication/' + fetching['id']
-            assert client.post('/api/v3/cards/read', json={'ids': [fetching['id']]}).status_code == 204
+            active = next(card for card in cards if card['source_url'] == active_url[0])
+            queued = next(card for card in cards if card['source_url'] != active_url[0])
+            for card in (active, queued):
+                assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
             release.set()
-            wait_for(client, lambda: bool(client.get(url).json()['content'].get('blocks')))
-            assert client.get(url).json()['content']['blocks']
-        finally:
-            release.set()
-
-
-def test_pending_fetch_continues_after_viewing(tmp_path):
-    import asyncio
-    from threading import Event
-    from tests.support.reader import wait_for
-    from tests.support.synthetic_source import SyntheticAdapter
-
-    started, release = Event(), Event()
-    active_url = []
-
-    class DelayedAdapter(SyntheticAdapter):
-        async def fetch(self, publication):
-            if not active_url:
-                active_url.append(publication.url)
-                started.set()
-                await asyncio.to_thread(release.wait, 30)
-            return await super().fetch(publication)
-
-    class DelayedSource(SyntheticSource):
-        def publication_adapter(self):
-            return DelayedAdapter()
-
-    with TestClient(
-        create_app(tmp_path, source=DelayedSource(), token='test-token'), headers={'Authorization': 'Bearer test-token'}
-    ) as client:
-        try:
-            presence(client, 'a')
-            assert started.wait(5)
-            pending = wait_for(
-                client,
-                lambda: next(
-                    (
-                        card
-                        for card in client.get('/api/v3/cards').json()['items']
-                        if card['source_url'] != active_url[0]
-                    ),
-                    None,
-                ),
-            )
-            url = '/api/v3/publication/' + pending['id']
-            assert client.post('/api/v3/cards/read', json={'ids': [pending['id']]}).status_code == 204
-            release.set()
-            wait_for(client, lambda: bool(client.get(url).json()['content'].get('blocks')))
-            assert client.get(url).json()['content']['blocks']
+            for card in (active, queued):
+                url = '/api/v3/publication/' + card['id']
+                wait_for(client, lambda: bool(client.get(url).json()['content'].get('blocks')))
+                assert client.get(url).json()['content']['blocks']
         finally:
             release.set()
 
 
 def test_readding_deleted_feed_restores_saved_publication(tmp_path):
     import httpx
-    from tests.support.rss import import_feed, rss, wait_cards as wait_rss_cards
+
     from tests.support.reader import wait_for
+    from tests.support.rss import import_feed, rss
+    from tests.support.rss import wait_cards as wait_rss_cards
     from tests.support.subscriptions import add_source
 
     def response(request):
@@ -376,8 +302,10 @@ def test_readding_deleted_feed_restores_saved_publication(tmp_path):
 
 def test_deleting_feed_during_discovery_keeps_late_publications(tmp_path):
     import asyncio
-    import httpx
     from threading import Event
+
+    import httpx
+
     from tests.support.reader import wait_for
     from tests.support.rss import rss
     from tests.support.subscriptions import add_source
@@ -446,9 +374,11 @@ def test_deleting_feed_during_discovery_keeps_late_publications(tmp_path):
 
 @pytest.mark.parametrize('restore', [False, True])
 def test_deleted_feed_keeps_retry_after_and_resumes_started_discovery(tmp_path, restore):
-    import httpx
     import time
     from datetime import datetime
+
+    import httpx
+
     from tests.support.reader import Clock, wait_for
     from tests.support.rss import rss
 
@@ -508,6 +438,7 @@ def test_deleted_feed_keeps_retry_after_and_resumes_started_discovery(tmp_path, 
 
 def test_restoring_feed_preserves_terminal_discovery_failure(tmp_path):
     import httpx
+
     from tests.support.reader import wait_for
     from tests.support.rss import rss
 
@@ -550,6 +481,7 @@ def test_restoring_feed_preserves_terminal_discovery_failure(tmp_path):
 
 def test_readding_deleted_telegram_channel_restores_identity(tmp_path):
     import httpx
+
     from tests.support.telegram_web import page
 
     def response(request):
@@ -568,84 +500,12 @@ def test_readding_deleted_telegram_channel_restores_identity(tmp_path):
         assert restored.json()['feed_id'] == identity
 
 
-def test_viewed_publication_keeps_downloaded_media_accessible(tmp_path):
-    import httpx
-    from tests.support.telegram import configure_fast_web, settled
-    from tests.support.telegram_web import page
-
-    photo = (
-        '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/photo.jpg\')"></a>'
-    )
-
-    def response(request):
-        if request.url.host == 'cdn.example':
-            return httpx.Response(200, content=b'synthetic-image', headers={'content-type': 'image/jpeg'})
-        return httpx.Response(200, text=page([(11, 'Photo' + photo)]))
-
-    app = create_app(tmp_path, token='test-token', api_only=True, rss_transport=httpx.MockTransport(response))
-    with TestClient(app, headers={'Authorization': 'Bearer test-token'}) as client:
-        configure_fast_web(client)
-        connected = client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        assert connected.status_code == 200
-        card = settled(client)[0]
-        publication = client.get('/api/v3/publication/' + card['id']).json()
-        url = next(media['url'] for media in publication['media'] if media['url'])
-        assert client.get(url).content == b'synthetic-image'
-        assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
-        assert client.get(url).content == b'synthetic-image'
-        assert client.delete('/api/v3/feeds/' + connected.json()['feed_id']).status_code == 200
-        assert client.get(url).status_code == 404
-
-
-def test_media_download_started_before_viewing_completes(tmp_path):
-    import asyncio
-    import httpx
-    from threading import Event
-    from tests.support.reader import wait_for
-    from tests.support.telegram import configure_fast_web
-    from tests.support.telegram_web import page
-
-    started, release = Event(), Event()
-    photo = (
-        '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/photo.jpg\')"></a>'
-    )
-
-    async def response(request):
-        if request.url.host == 'cdn.example':
-            started.set()
-            await asyncio.to_thread(release.wait, 30)
-            return httpx.Response(200, content=b'delayed-image', headers={'content-type': 'image/jpeg'})
-        return httpx.Response(200, text=page([(11, 'Photo' + photo)]))
-
-    app = create_app(tmp_path, token='test-token', api_only=True, rss_transport=httpx.MockTransport(response))
-    with TestClient(app, headers={'Authorization': 'Bearer test-token'}) as client:
-        try:
-            configure_fast_web(client)
-            assert (
-                client.post(
-                    '/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'}
-                ).status_code
-                == 200
-            )
-            assert started.wait(10)
-            card = wait_for(client, lambda: next(iter(client.get('/api/v3/cards').json()['items']), None))
-            assert client.post('/api/v3/cards/read', json={'ids': [card['id']]}).status_code == 204
-            release.set()
-
-            def saved_media():
-                result = client.get('/api/v3/publication/' + card['id']).json()
-                return next((media['url'] for media in result['media'] if media.get('url')), None)
-
-            media_url = wait_for(client, saved_media)
-            assert client.get(media_url).content == b'delayed-image'
-        finally:
-            release.set()
-
-
 def test_deleted_feed_finishes_media_after_its_folder_is_removed(tmp_path):
     import asyncio
-    import httpx
     from threading import Event
+
+    import httpx
+
     from tests.support.reader import wait_for
     from tests.support.telegram import configure_fast_web
     from tests.support.telegram_web import page
@@ -691,6 +551,7 @@ def test_started_theses_are_saved_after_viewing(tmp_path):
     import asyncio
     import json
     from threading import Event
+
     from tests.support.codex import CodexService, configure_codex
     from tests.support.reader import wait_for
 
@@ -731,9 +592,11 @@ def test_started_theses_are_saved_after_viewing(tmp_path):
 
 def test_viewed_reload_preserves_stale_theses_without_automatic_reprocessing(tmp_path):
     import httpx
+
     from tests.support.codex import CodexService, configure_codex
     from tests.support.reader import wait_for
-    from tests.support.rss import import_feed, rss, wait_cards as wait_rss_cards
+    from tests.support.rss import import_feed, rss
+    from tests.support.rss import wait_cards as wait_rss_cards
 
     text = ['Original synthetic text']
 
@@ -779,11 +642,14 @@ def test_viewed_reload_preserves_stale_theses_without_automatic_reprocessing(tmp
 
 def test_viewed_hidden_publication_keeps_stale_filter_until_refiltered(tmp_path):
     import asyncio
-    import httpx
     from threading import Event
+
+    import httpx
+
     from tests.support.filters import filter_model
     from tests.support.reader import wait_for
-    from tests.support.rss import import_feed, rss, wait_cards as wait_rss_cards
+    from tests.support.rss import import_feed, rss
+    from tests.support.rss import wait_cards as wait_rss_cards
 
     excerpt = ['Реклама: original']
     calls = []
@@ -860,9 +726,10 @@ def test_viewed_hidden_publication_keeps_stale_filter_until_refiltered(tmp_path)
 
 def test_same_publication_in_another_feed_is_reported_as_conflict(tmp_path):
     import httpx
+
     from tests.support.reader import wait_for
     from tests.support.subscriptions import add_source
-    from tests.support.youtube import CHANNEL, VIDEO, PNG, feed_xml
+    from tests.support.youtube import CHANNEL, PNG, VIDEO, feed_xml
 
     def response(request):
         if request.url.path == '/feeds/videos.xml':
@@ -893,46 +760,11 @@ def test_same_publication_in_another_feed_is_reported_as_conflict(tmp_path):
         assert [card['id'] for card in client.get('/api/v3/cards').json()['items']] == [original['id']]
 
 
-def test_viewed_summary_is_preserved_and_marked_stale_after_settings_change(tmp_path):
-    import time
-    from tests.support.codex import CodexService, configure_codex
-    from tests.support.reader import wait_for
-
-    model = CodexService()
-    with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test-token', codex_client=model),
-        headers={'Authorization': 'Bearer test-token'},
-    ) as client:
-        client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
-        presence(client, 'reader')
-        cards = wait_cards(client, 3)
-        item = cards[0]['id']
-        configure_codex(client)
-        client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
-        client.patch('/api/v3/settings/oko/global', json={'theses': True})
-        url = '/api/v3/publication/' + item
-        # Summaries of the other cards must not run into the call count below.
-        wait_for(
-            client,
-            lambda: all(
-                client.get('/api/v3/publication/' + card['id']).json()['summarized_content'].get('points')
-                for card in cards
-            ),
-        )
-        before = client.get(url).json()
-        client.post('/api/v3/cards/read', json={'ids': [item]})
-        calls = len(model.inputs)
-        client.patch('/api/v3/settings/oko/global', json={'prompt_theses': 'A changed instruction'})
-        time.sleep(0.2)
-        after = client.get(url).json()
-        assert after['summarized_content'] == before['summarized_content']
-        assert after['processing_metadata']['summary']['stale'] is True
-        assert len(model.inputs) == calls
-
-
 def test_unview_keeps_stale_summary_while_new_summary_is_running(tmp_path):
     import asyncio
+    import time
     from threading import Event
+
     from tests.support.codex import CodexService, configure_codex
     from tests.support.reader import wait_for
 
@@ -945,23 +777,37 @@ def test_unview_keeps_stale_summary_while_new_summary_is_running(tmp_path):
                 await asyncio.to_thread(release.wait, 30)
             return await super().complete(prompt, schema, directory, choice)
 
+    model = Model()
     with TestClient(
-        create_app(tmp_path, source=SyntheticSource(), token='test-token', codex_client=Model()),
+        create_app(tmp_path, source=SyntheticSource(), token='test-token', codex_client=model),
         headers={'Authorization': 'Bearer test-token'},
     ) as client:
         try:
             client.patch('/api/v3/settings/oko/global', json={'theses': False, 'prompt_filters': ''})
             presence(client, 'reader')
-            item = wait_cards(client, 3)[0]['id']
+            cards = wait_cards(client, 3)
+            item = cards[0]['id']
             configure_codex(client)
             client.patch('/api/v3/feeds/fixture', json={'public_ai': True})
             client.patch('/api/v3/settings/oko/global', json={'theses': True})
             url = '/api/v3/publication/' + item
-            previous = wait_for(
-                client, lambda: value if (value := client.get(url).json())['summarized_content'].get('points') else None
+            # Summaries of the other cards must not run into the call count below.
+            wait_for(
+                client,
+                lambda: all(
+                    client.get('/api/v3/publication/' + card['id']).json()['summarized_content'].get('points')
+                    for card in cards
+                ),
             )
+            previous = client.get(url).json()
             client.post('/api/v3/cards/read', json={'ids': [item]})
+            calls = len(model.inputs)
             client.patch('/api/v3/settings/oko/global', json={'prompt_theses': 'A changed instruction'})
+            time.sleep(0.2)
+            after = client.get(url).json()
+            assert after['summarized_content'] == previous['summarized_content']
+            assert after['processing_metadata']['summary']['stale'] is True
+            assert len(model.inputs) == calls
             hold[0] = True
             assert client.post('/api/v3/cards/unread', json={'ids': [item]}).status_code == 204
             assert started.wait(5)
@@ -976,11 +822,14 @@ def test_unview_keeps_stale_summary_while_new_summary_is_running(tmp_path):
 
 def test_restored_history_keeps_stale_summary_until_new_result(tmp_path):
     import asyncio
-    import httpx
     from threading import Event
+
+    import httpx
+
     from tests.support.codex import CodexService, configure_codex
     from tests.support.reader import wait_for
-    from tests.support.rss import import_feed, rss, wait_cards as wait_rss_cards
+    from tests.support.rss import import_feed, rss
+    from tests.support.rss import wait_cards as wait_rss_cards
 
     hold, started, release = [False], Event(), Event()
 

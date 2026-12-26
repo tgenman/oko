@@ -6,8 +6,8 @@ from contextlib import contextmanager
 import psycopg
 import pytest
 
-from oko.storage.postgres_schema import Migration
 from oko.storage.postgres_migrations import SchemaMismatch, migrate, verify
+from oko.storage.postgres_schema import Migration
 
 
 @pytest.fixture
@@ -24,6 +24,9 @@ def test_atomic_release_and_restart(connections):
     first = Migration(131, 'library', 'CREATE TABLE library(id text PRIMARY KEY)')
     broken = Migration(132, 'broken', 'CREATE TABLE partial(id text); SELECT missing_column FROM library')
     with connections() as db:
+        with pytest.raises(ValueError, match='consecutive'):
+            migrate(db, [Migration(132, 'gap', 'SELECT 1')])
+        assert db.execute("SELECT to_regclass('oko_schema_migrations')").fetchone()[0] is None
         with pytest.raises(SchemaMismatch, match='not been migrated'):
             verify(db, [first])
         with pytest.raises(psycopg.errors.UndefinedColumn):
@@ -32,6 +35,12 @@ def test_atomic_release_and_restart(connections):
             "SELECT to_regclass('library'),to_regclass('partial'),to_regclass('oko_schema_migrations')"
         ).fetchone() == (None, None, None)
         migrate(db, [first])
+        with db.transaction():
+            db.execute('SET TRANSACTION READ ONLY')
+            verify(db, [first])
+            with pytest.raises(ValueError, match='idle autocommit'):
+                migrate(db, [first])
+        verify(db, [first])
         db.execute("INSERT INTO library VALUES ('saved')")
     with connections() as restarted:
         migrate(restarted, [first])
@@ -73,26 +82,25 @@ def test_second_migration_cannot_enter_locked_release(connections):
         verify(contender, [first])
 
 
-def test_verification_is_read_only_and_migration_requires_idle_owner(connections):
-    first = Migration(131, 'library', 'CREATE TABLE library(id text PRIMARY KEY)')
-    with connections() as db:
-        with pytest.raises(ValueError, match='consecutive'):
-            migrate(db, [Migration(132, 'gap', 'SELECT 1')])
-        assert db.execute("SELECT to_regclass('oko_schema_migrations')").fetchone()[0] is None
-        migrate(db, [first])
-        with db.transaction():
-            db.execute('SET TRANSACTION READ ONLY')
-            verify(db, [first])
-            with pytest.raises(ValueError, match='idle autocommit'):
-                migrate(db, [first])
-        verify(db, [first])
-
-
 def test_native_library_constraints_and_persistent_job_identity(connections):
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
         migrate(db, MIGRATIONS)
+        names = ('items_read', 'items_by_feed', 'unviewed_items_by_feed', 'reading_memberships')
+        assert (
+            db.execute(
+                'SELECT viewname FROM pg_views WHERE schemaname=current_schema() AND viewname=ANY(%s)', (list(names),)
+            ).fetchall()
+            == []
+        )
+        assert db.execute('SELECT viewname FROM pg_views WHERE schemaname=current_schema()').fetchall() == []
+        assert (
+            db.execute(
+                'SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND NOT t.tgisinternal'
+            ).fetchall()
+            == []
+        )
         verify(db, MIGRATIONS)
         assert db.execute("SELECT value FROM state WHERE key='work-enabled'").fetchone() == ('false',)
         with db.transaction():
@@ -124,36 +132,6 @@ def test_native_library_constraints_and_persistent_job_identity(connections):
         )
         assert restarted.execute("SELECT size_bytes FROM media_files WHERE id='media'").fetchone()[0] == 5000000000
         assert restarted.execute("SELECT feed_id FROM publications WHERE id='article'").fetchone()[0] == 'first'
-
-
-def test_job_execution_settings_rejects_incomplete_snapshots(connections):
-    from oko.storage.postgres_schema import MIGRATIONS
-
-    with connections() as db:
-        migrate(db, MIGRATIONS[:6])
-        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
-            db.execute("INSERT INTO jobs(kind,item,execution_settings) VALUES ('filter','broken','{}')")
-
-
-def test_current_schema_has_no_legacy_publication_views(connections):
-    from oko.storage.postgres_schema import MIGRATIONS
-
-    with connections() as db:
-        migrate(db, MIGRATIONS)
-        names = ('items_read', 'items_by_feed', 'unviewed_items_by_feed', 'reading_memberships')
-        assert (
-            db.execute(
-                'SELECT viewname FROM pg_views WHERE schemaname=current_schema() AND viewname=ANY(%s)', (list(names),)
-            ).fetchall()
-            == []
-        )
-        assert db.execute('SELECT viewname FROM pg_views WHERE schemaname=current_schema()').fetchall() == []
-        assert (
-            db.execute(
-                'SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND NOT t.tgisinternal'
-            ).fetchall()
-            == []
-        )
 
 
 def test_old_incomplete_ledger_is_not_adopted(connections):
@@ -440,6 +418,8 @@ def test_release_136_preserves_results_and_codex_retries(connections):
                     '{"generation":2,"parameters":{"processor":"codex","model":"saved","fast":true,"reasoning_effort":"low"}}')""")
         before = db.execute('SELECT to_jsonb(p) FROM publications p').fetchall()
         migrate(db, MIGRATIONS[:6])
+        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+            db.execute("INSERT INTO jobs(kind,item,execution_settings) VALUES ('filter','broken','{}')")
         assert db.execute(
             'SELECT kind,status,input_snapshot,execution_settings FROM jobs ORDER BY kind'
         ).fetchall() == [

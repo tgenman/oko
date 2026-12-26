@@ -3,10 +3,10 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 from fastapi.responses import StreamingResponse
+from fastapi.testclient import TestClient
 
-from oko.reader.password_auth import PasswordAccess, MAX_AGE, user_record
+from oko.reader.password_auth import MAX_AGE, PasswordAccess, user_record
 from tests.support.app import create_app
 
 PASSWORD = 'synthetic-password'
@@ -132,7 +132,13 @@ def test_https_origin_and_forwarded_headers_do_not_grant_access(tmp_path, creden
         assert client.post('/login', data={'username': 'alice', 'password': PASSWORD}).status_code == 403
 
 
-def test_rate_limit_includes_different_logins_and_survives_restart(tmp_path, credentials):
+def test_rate_limit_includes_different_logins_and_survives_restart(tmp_path, credentials, monkeypatch):
+    # Repeated unknown users share the dummy salt. Keep real password verification.
+    from functools import lru_cache
+
+    from oko.reader import password_auth
+
+    monkeypatch.setattr(password_auth, 'password_hash', lru_cache(maxsize=2)(password_auth.password_hash))
     app = setup(tmp_path, credentials)
     with TestClient(app) as client:
         for n in range(30):

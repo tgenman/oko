@@ -1,11 +1,10 @@
 """Whole-post web restrictions through the real reader HTTP interface."""
 
-from tests.support.telegram import configure_fast_web
 import httpx
 
 from tests.support.app import create_app
 from tests.support.codex import CodexService, configure_codex
-from tests.support.telegram import settled
+from tests.support.telegram import configure_fast_web, settled
 from tests.support.telegram_web import external_page, mark_post_unavailable
 from tests.support.v3 import TestClient
 
@@ -132,10 +131,6 @@ def test_whole_post_restriction_is_saved_as_unavailable_without_ai(tmp_path):
         assert_not_reported(client)
 
 
-import pytest
-import time
-
-
 def test_previous_local_text_is_kept_when_whole_post_becomes_restricted(tmp_path):
     restricted = [False]
 
@@ -219,34 +214,8 @@ def test_missing_saved_file_is_downloaded_again_without_refetching_post(tmp_path
         assert client.get(file['url']).content == b'saved photo'
         assert sum('t.me' in url for url in calls) == old_post_calls
         assert any(job['object_id'] == media_id and job['status'] == 'done' for job in recovered['jobs'])
+        import time
 
-
-def test_retry_missing_file_preserves_source_wait_deadline(tmp_path):
-    import time
-    from tests.support.reader import wait_for
-    from tests.support.storage import database
-
-    calls = []
-    photo = (
-        '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/photo.jpg\')"></a>'
-    )
-
-    def response(request):
-        calls.append(str(request.url))
-        if request.url.host == 'cdn.example':
-            return httpx.Response(200, content=b'file', headers={'content-type': 'image/jpeg'})
-        return httpx.Response(200, text=unavailable_page(int(request.url.params.get('before', '0')), 'Saved', photo))
-
-    with TestClient(
-        create_app(tmp_path, token='test', api_only=True, rss_transport=httpx.MockTransport(response)),
-        headers={'Authorization': 'Bearer test'},
-    ) as client:
-        configure_fast_web(client)
-        client.post('/api/v3/telegram/connect', json={'source_locator': '@fixture', 'folder': 'Inbox'})
-        item = settled(client)[0]['id']
-        wait_for(
-            client, lambda: any(media['url'] for media in client.get('/api/v3/publication/' + item).json()['media'])
-        )
         deadline = time.time() + 600
         with database(tmp_path) as db:
             media = db.execute(

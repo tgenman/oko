@@ -37,6 +37,9 @@ def test_telegram_window_is_inclusive_chronological_and_fixed():
         assert first.has_more
         second = await adapter.discover(feed.reference, first.next_cursor, 2)
         assert [p.metadata.reference.key.external_id for p in second.publications] == ['https://t.me/fixture/6']
+        (value,) = second.publications
+        assert value.content['extra']['telegram'] == {'members': [6]}
+        assert value.content['blocks'] == [{'type': 'text', 'role': 'body', 'text': 'Post 6'}]
         assert not second.has_more
         replay = await adapter.discover(feed.reference, cursor, 2)
         assert replay == first
@@ -49,16 +52,19 @@ def test_telegram_window_is_inclusive_chronological_and_fixed():
 
 def test_album_counts_once_and_media_streams_to_caller_owned_output():
     from io import BytesIO
+
     from oko.collection.telegram.adapter import TelegramWebAdapter
 
-    anchors = ''.join(f'<a class="grouped_media_wrap" href="https://t.me/fixture/{i}?single"></a>' for i in (5, 6))
-    photo = '<a class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/photo\')"></a>'
+    photos = ''.join(
+        f'<a class="grouped_media_wrap" href="https://t.me/fixture/{i}?single"><span class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/{i}.jpg\')"></span></a>'
+        for i in (5, 6)
+    )
 
     def response(request):
         if request.url.host == 'cdn.example':
             return httpx.Response(200, content=b'photo')
         before = int(request.url.params.get('before', '0'))
-        rows = [(3, 'Old'), (5, 'Album' + anchors + photo), (8, 'New')]
+        rows = [(3, 'Old'), (5, 'Album' + photos), (8, 'New')]
         return httpx.Response(200, text=page([(i, text) for i, text in rows if not before or i < before]))
 
     async def scenario():
@@ -70,6 +76,10 @@ def test_album_counts_once_and_media_streams_to_caller_owned_output():
         album = found.publications[0]
         assert album.content['extra']['telegram']['members'] == [5, 6]
         assert album.metadata.reference.key.external_id == 'https://t.me/fixture/5'
+        assert [(m.source_url, m.publication_url) for m in found.publications[0].media] == [
+            ('https://cdn.example/5.jpg', 'https://t.me/fixture/5'),
+            ('https://cdn.example/6.jpg', 'https://t.me/fixture/6'),
+        ]
         output = BytesIO()
         media = await adapter.download_media(album.metadata.reference, album.media[0], output)
         assert output.getvalue() == b'photo'
@@ -79,30 +89,8 @@ def test_album_counts_once_and_media_streams_to_caller_owned_output():
     asyncio.run(scenario())
 
 
-def test_album_media_preserves_the_url_of_its_own_message():
-    from oko.collection.telegram.adapter import TelegramWebAdapter
-
-    photos = ''.join(
-        f'<a class="grouped_media_wrap" href="https://t.me/fixture/{i}?single"><span class="tgme_widget_message_photo_wrap" style="background-image:url(\'https://cdn.example/{i}.jpg\')"></span></a>'
-        for i in (5, 6)
-    )
-
-    async def scenario():
-        adapter = TelegramWebAdapter(
-            httpx.MockTransport(lambda request: httpx.Response(200, text=page([(5, 'Album' + photos)])))
-        )
-        feed = await adapter.resolve_feed('https://t.me/s/fixture')
-        found = await adapter.discover(feed.reference, feed.latest_cursor, 10)
-        assert [(m.source_url, m.publication_url) for m in found.publications[0].media] == [
-            ('https://cdn.example/5.jpg', 'https://t.me/fixture/5'),
-            ('https://cdn.example/6.jpg', 'https://t.me/fixture/6'),
-        ]
-
-    asyncio.run(scenario())
-
-
 def test_failed_page_can_retry_same_window_without_admitting_new_posts():
-    from oko.collection.adapters import AdapterException, AdapterErrorKind
+    from oko.collection.adapters import AdapterErrorKind, AdapterException
     from oko.collection.telegram.adapter import TelegramWebAdapter
 
     failing = [False]
@@ -168,6 +156,7 @@ def test_broken_record_preserves_other_posts_and_known_key_for_fetch(broken_url)
 
 def test_telegram_media_uses_saved_locator_without_rechecking_post():
     from io import BytesIO
+
     from oko.collection.telegram.adapter import TelegramWebAdapter
 
     path = ['old']
@@ -207,7 +196,7 @@ def test_telegram_media_uses_saved_locator_without_rechecking_post():
 
 
 def test_no_usable_keys_is_diagnosed_instead_of_confirming_empty_source():
-    from oko.collection.adapters import AdapterException, AdapterErrorKind
+    from oko.collection.adapters import AdapterErrorKind, AdapterException
     from oko.collection.telegram.adapter import TelegramWebAdapter
 
     html = page([(3, 'Unknown identity')]).replace('data-post="fixture/3"', 'data-post="bogus"')
@@ -226,8 +215,8 @@ def test_no_usable_keys_is_diagnosed_instead_of_confirming_empty_source():
 
 
 def test_canonical_telegram_returns_telegraph_reference_without_fetching_the_article():
-    from oko.collection.telegram.adapter import TelegramWebAdapter
     from oko.collection.adapters import Platform
+    from oko.collection.telegram.adapter import TelegramWebAdapter
 
     calls = []
 
@@ -246,19 +235,5 @@ def test_canonical_telegram_returns_telegraph_reference_without_fetching_the_art
         fetched = await adapter.fetch(value.metadata.reference)
         assert fetched.linked_publications == (ref,)
         assert all('api.telegra.ph' not in url for url in calls)
-
-    asyncio.run(scenario())
-
-
-def test_telegram_adapter_returns_display_blocks_without_legacy_manifest():
-    from oko.collection.telegram.adapter import TelegramWebAdapter
-
-    async def scenario():
-        adapter = TelegramWebAdapter(httpx.MockTransport(lambda _: httpx.Response(200, text=page([(11, 'Post text')]))))
-        feed = await adapter.resolve_feed('https://t.me/s/fixture')
-        result = await adapter.discover(feed.reference, feed.latest_cursor, 10)
-        (value,) = result.publications
-        assert value.content['extra']['telegram'] == {'members': [11]}
-        assert value.content['blocks'] == [{'type': 'text', 'role': 'body', 'text': 'Post text'}]
 
     asyncio.run(scenario())

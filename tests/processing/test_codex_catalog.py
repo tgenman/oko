@@ -4,6 +4,8 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
+
 from oko.processing import codex_catalog
 
 
@@ -79,11 +81,20 @@ def test_catalog_reads_every_page_and_normalises_capabilities_without_inference(
             dict(
                 data=[model(serviceTiers=[dict(id='priority', name='Fast', description='speed')])], nextCursor='page2'
             ),
-            dict(data=[model('standard')], nextCursor=None),
+            dict(
+                data=[
+                    model('standard'),
+                    model('gpt-fast', additionalSpeedTiers=['ultrafast']),
+                    model('legacy', additionalSpeedTiers=['fast']),
+                    model('hidden', hidden=True),
+                ],
+                nextCursor=None,
+            ),
         ],
     )
     result = asyncio.run(codex_catalog.catalog())
-    assert result == [
+    assert [(row['model'], row['fast_supported']) for row in result[2:]] == [('gpt-fast', False), ('legacy', True)]
+    assert result[:2] == [
         dict(
             model='synthetic',
             display_name='Synthetic',
@@ -114,43 +125,23 @@ def test_catalog_reads_every_page_and_normalises_capabilities_without_inference(
     assert server.closed
 
 
-def test_catalog_sanitises_failure_and_terminates_owned_process(monkeypatch):
-    import pytest
+@pytest.mark.parametrize(
+    'pages',
+    [
+        [dict(data=[model(defaultReasoningEffort='alien')])],
+        [dict(data=[model()], nextCursor='loop'), dict(data=[], nextCursor='loop')],
+    ],
+    ids=['effort', 'cursor'],
+)
+def test_invalid_catalog_is_sanitized_and_closes_its_process(monkeypatch, pages):
     from oko.processing.contracts import ProcessingError
 
-    server, _ = transport(monkeypatch, [dict(data=[model(defaultReasoningEffort='alien')])])
+    server, _ = transport(monkeypatch, pages)
     with pytest.raises(ProcessingError) as caught:
         asyncio.run(codex_catalog.catalog())
     assert 'alien' not in caught.value.label
     assert 'каталог' in caught.value.label
     assert server.closed
-
-
-def test_catalog_rejects_cursor_loop_and_partial_results(monkeypatch):
-    import pytest
-    from oko.processing.contracts import ProcessingError
-
-    server, _ = transport(monkeypatch, [dict(data=[model()], nextCursor='loop'), dict(data=[], nextCursor='loop')])
-    with pytest.raises(ProcessingError):
-        asyncio.run(codex_catalog.catalog())
-    assert server.closed
-
-
-def test_catalog_fast_is_capability_not_a_model_name(monkeypatch):
-    transport(
-        monkeypatch,
-        [
-            dict(
-                data=[
-                    model('gpt-fast', additionalSpeedTiers=['ultrafast']),
-                    model('legacy', additionalSpeedTiers=['fast']),
-                    model('hidden', hidden=True),
-                ]
-            )
-        ],
-    )
-    result = asyncio.run(codex_catalog.catalog())
-    assert [(row['model'], row['fast_supported']) for row in result] == [('gpt-fast', False), ('legacy', True)]
 
 
 def test_catalog_cancellation_kills_its_owned_process(monkeypatch):
