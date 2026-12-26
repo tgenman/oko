@@ -9,7 +9,28 @@ concurrency:
   group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  reuse:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      proof: ${{ steps.lookup.outcome == 'success' && steps.lookup.outputs.proof || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        id: checkout
+        continue-on-error: true
+      - id: lookup
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_reuse.py
   build:
+    needs: reuse
+    if: "!cancelled() && (needs.reuse.result != 'success' || needs.reuse.outputs.proof == '')"
     name: Build and static checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -77,6 +98,8 @@ jobs:
   tests:
     name: ${{ matrix.job }} checks
     needs: build
+    # The default condition also skips when the optional "reuse" job was skipped.
+    if: "!cancelled() && needs.build.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.suite == 'python' && 45 || 15 }}
     env:
@@ -174,6 +197,7 @@ jobs:
   postgres:
     name: PostgreSQL integration
     needs: build
+    if: "!cancelled() && needs.build.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -232,36 +256,55 @@ jobs:
   check:
     name: Full checks
     if: always()
-    needs: [build, tests, postgres]
+    needs: [reuse, build, tests, postgres]
+    env:
+      PR_RUN: ${{ needs.reuse.result == 'success' && needs.reuse.outputs.proof || '' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Require every check group to succeed
+      - name: Require a confirmed PR run or every check group to succeed
         env:
           BUILD_RESULT: ${{ needs.build.result }}
           TEST_RESULT: ${{ needs.tests.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
-        run: test "$BUILD_RESULT" = success && test "$TEST_RESULT" = success && test "$POSTGRES_RESULT" = success
+        run: |
+          if [ -n "$PR_RUN" ]; then
+            test "$BUILD_RESULT/$TEST_RESULT/$POSTGRES_RESULT" = skipped/skipped/skipped
+            echo "Full checks confirmed by $PR_RUN"
+          else
+            test "$BUILD_RESULT/$TEST_RESULT/$POSTGRES_RESULT" = success/success/success
+          fi
+      - uses: actions/checkout@v4
+        if: env.PR_RUN == ''
       - uses: actions/download-artifact@v4
+        if: env.PR_RUN == ''
         with:
           name: ci-shard-plan
           path: .scratch/ci-shards/
       - uses: actions/download-artifact@v4
+        if: env.PR_RUN == ''
         with:
           pattern: check-reports-*
           path: .scratch/ci-results/
       - name: Require complete disjoint coverage and aggregate successful timings
-        run: python3 scripts/ci_shards.py verify --plan .scratch/ci-shards/plan.json --reports .scratch/ci-results --timings .scratch/check-cache/ci-timings.json > .scratch/ci-shards/coverage.json
+        id: audit
+        if: env.PR_RUN == ''
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            tree=$(git rev-parse 'HEAD^{tree}')
+            echo "suffix=-$GITHUB_RUN_ATTEMPT-$tree" >> "$GITHUB_OUTPUT"
+          fi
+          python3 scripts/ci_shards.py verify --plan .scratch/ci-shards/plan.json --reports .scratch/ci-results --timings .scratch/check-cache/ci-timings.json > .scratch/ci-shards/coverage.json
       - name: Save successful aggregate timing hints
+        if: env.PR_RUN == ''
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .scratch/check-cache/ci-timings.json
           key: ci-shard-timings-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', 'package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.PR_RUN == ''
         with:
-          name: ci-coverage-audit
+          name: ci-coverage-audit${{ steps.audit.outputs.suffix }}
           path: .scratch/ci-shards/
           if-no-files-found: error
           overwrite: true
