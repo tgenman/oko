@@ -809,6 +809,10 @@ def test_collection_rejects_job_for_another_operation_or_target(tmp_path, kind, 
     try:
         with pytest.raises(TransactionAborted):
             with transaction(store.db):
+                if kind == 'fetch':
+                    store.db.execute(
+                        "INSERT INTO publications(id,platform,external_id) VALUES ('fixture','rss','fixture')"
+                    )
                 job = running_collection_job(store, kind, target, bind=False)
                 correct = running_collection_job(store, 'discover', 'fixture')
                 effects = store.discovery.accept(
@@ -922,6 +926,10 @@ def test_collection_accept_requires_matching_bound_job(tmp_path, kind, target):
     try:
         with pytest.raises(JobRejected, match='does not own this result'):
             with transaction(store.db):
+                if kind == 'fetch':
+                    store.db.execute(
+                        "INSERT INTO publications(id,platform,external_id) VALUES ('fixture','rss','fixture')"
+                    )
                 if kind is not None:
                     running_collection_job(store, kind, target)
                 store.discovery.accept(

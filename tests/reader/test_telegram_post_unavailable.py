@@ -254,7 +254,7 @@ def test_retry_missing_file_preserves_source_wait_deadline(tmp_path):
             ).fetchone()
             (tmp_path / media['storage_key']).unlink()
             db.execute(
-                "UPDATE jobs SET status='pending',wait_scope='test-wait',retry_at=%s,next=%s,reason_code='source-wait',reason_message='Wait' WHERE kind='download_media' AND item=%s",
+                "INSERT INTO jobs(status,wait_scope,retry_at,next,reason_code,reason_message,kind,item) VALUES ('pending','test-wait',%s,%s,'source-wait','Wait','download_media',%s)",
                 (deadline, time.monotonic() + 600, media['id']),
             )
         before = len([url for url in calls if 'cdn.example' in url])

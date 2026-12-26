@@ -18,12 +18,11 @@ from oko.storage.feeds.history import History
 from oko.storage.feeds.settings_repository import SettingsRepository
 from oko.storage.feeds.source_configuration import changed as source_changed
 from oko.storage.feeds.telegram import TelegramAccess
-from oko.storage.library import material_read, records
+from oko.storage.library import material_read
 from oko.storage.reader_status import changed as status_changed
 from oko.storage.rows import READER_FEED_COLUMNS
 from oko.storage.snapshot import reading_value
 from oko.storage.transaction import begin_write, lock_graph, require_transaction
-from oko.storage.work import transitions
 from oko.storage.work.job_repository import JobRepository
 from oko.subscriptions.history import InitialHistory
 from oko.subscriptions.subscriptions import (
@@ -422,7 +421,6 @@ class SubscriptionRepository:
             'importance',
             'public_ai',
             'telegram_peer',
-            'telegram_username',
         )
         source_modified = any(field in source_fields and feed.get(field) != value for field, value in values.items())
         for field, value in values.items():
@@ -512,7 +510,7 @@ class SubscriptionRepository:
             identity = self.new_feed_id()
             folder_id = self.ensure_folder(folder)
             self.db.execute(
-                "INSERT INTO feeds ( id , identity , title , kind , folder_id , original_urls , connection , transport , telegram_peer , telegram_username ) VALUES ( %s , %s , %s , 'telegram' , %s , %s , 'connected' , %s , %s , %s )",
+                "INSERT INTO feeds ( id , identity , title , kind , folder_id , original_urls , connection , transport , telegram_peer  ) VALUES ( %s , %s , %s , 'telegram' , %s , %s , 'connected' , %s , %s )",
                 (
                     identity,
                     'telegram-instance:' + identity,
@@ -521,7 +519,6 @@ class SubscriptionRepository:
                     [source],
                     None,
                     info.get('peer'),
-                    info.get('username'),
                 ),
             )
             source_changed(self.db)
@@ -536,22 +533,10 @@ class SubscriptionRepository:
         result: dict[str, Any] = self.feeds_with_history(identity)[0]
         return result
 
-    def change_telegram_access(self, feed: str, binding: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
-        require_transaction(self.db)
-        begin_write(self.db)
-        lock_graph(self.db)
-        self.check_owner('feed', feed)
-        self.telegram.change_access(feed, binding, info)
-        self.details.record(feed, 'modified')
-        result = dict(self.feeds_with_history(feed)[0])
-        self.configure_feed(feed)
-        self.changed_adapter(feed)
-        return result
-
     def feed(self, feed: str) -> bool:
         return (
             self.db.execute(
-                "SELECT 1 FROM feeds WHERE id = %s AND adapter IN ( 'telegram_web_adapter' , 'rss_adapter' , 'youtube_adapter' )",
+                "SELECT 1 FROM feeds WHERE id = %s AND platform IN ('telegram','rss','youtube')",
                 (feed,),
             ).fetchone()
             is not None
@@ -559,13 +544,12 @@ class SubscriptionRepository:
 
     def sync_feeds(self, feeds: list[str]) -> None:
         require_transaction(self.db)
-        if self.db.execute("SELECT 1 FROM state WHERE key = 'publication-pipeline'").fetchone():
-            for feed in feeds:
-                self.configure_feed(feed)
+        for feed in feeds:
+            self.configure_feed(feed)
 
     def configure_feed(self, feed: str) -> None:
         row = self.db.execute(
-            'SELECT transport,kind,original_urls,config::text AS config,telegram_username,telegram_peer FROM feeds WHERE id = %s',
+            'SELECT transport,kind,original_urls,telegram_peer FROM feeds WHERE id = %s',
             (feed,),
         ).fetchone()
         binding = self.telegram.binding(feed)
@@ -575,14 +559,14 @@ class SubscriptionRepository:
             if isinstance(urls, str):
                 urls = json.loads(urls)
             url = normalized(urls[0])
-            platform, external_id, adapter = 'rss', url, 'rss_adapter'
+            platform, external_id = 'rss', url
             if transport == 'youtube':
                 ref = feed_reference(url)
-                platform, external_id, adapter = 'youtube', ref.key.external_id, 'youtube_adapter'
+                platform, external_id = 'youtube', ref.key.external_id
                 url = ref.url
             self.db.execute(
-                "UPDATE feeds SET platform = %s , external_id = %s , url = %s , adapter = %s , config = '{}' , enabled = %s WHERE id = %s",
-                (platform, external_id, url, adapter, int(row['transport'] is not None), feed),
+                'UPDATE feeds SET platform = %s , external_id = %s , url = %s WHERE id = %s',
+                (platform, external_id, url, feed),
             )
             return
         if not row or not binding or binding['kind'] != 'web':
@@ -590,22 +574,9 @@ class SubscriptionRepository:
         url = reference('https://t.me/s/' + binding['username']).url
         external_id = str(row['telegram_peer']) if row['telegram_peer'] is not None else url
         self.db.execute(
-            "UPDATE feeds SET platform = 'telegram' , external_id = %s , url = %s , adapter = 'telegram_web_adapter' , config = %s::jsonb WHERE id = %s",
-            (external_id, url, json.dumps({**json.loads(row['config']), **binding}), feed),
+            "UPDATE feeds SET platform = 'telegram' , external_id = %s , url = %s WHERE id = %s",
+            (external_id, url, feed),
         )
-
-    def changed_adapter(self, feed: str) -> None:
-        """Invalidate old opaque descriptions atomically with a binding change."""
-        db = self.db
-        db.execute("UPDATE feeds SET cursor = '' WHERE id = %s", (feed,))
-
-        transitions.invalidate_adapter(
-            db,
-            feed,
-            "SELECT 'download_media',m.id,'unavailable','media-metadata-changed','Обновляется описание вложения после смены доступа',current_setting('oko.wall')::double precision\n            FROM media_files m JOIN publications p ON p.id=m.publication_id\n            WHERE p.feed_id=%s AND m.status<>'ready'",
-        )
-        records.invalidate_media(db, feed)
-        records.invalidate_publications(db, feed)
 
     def advance_settings(self, scope: str = 'oko', owner: str = 'global') -> None:
         require_transaction(self.db)

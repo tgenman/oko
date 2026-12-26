@@ -96,11 +96,7 @@ class Publications:
             if row['id'] not in retained
         ]
         if removed:
-            transitions.retire(
-                self.db,
-                removed,
-                "SELECT 'download_media',m.id,'cancelled',jsonb_build_object('retired_media_key',m.storage_key)\n                FROM media_files m WHERE m.id=ANY(%s)",
-            )
+            transitions.discard(self.db, 'download_media', removed)
         records.delete_media(self.db, item)
         for row in media:
             if (

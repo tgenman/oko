@@ -675,10 +675,10 @@ def test_retry_keeps_saved_captions_and_download_job(tmp_path):
         material = wait(client, lambda m: captions_state(m) == 'available' and not loading(m))
         with psycopg.connect(database_url(tmp_path)) as db:
             first = db.execute(
-                "SELECT j.id,m.id FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
+                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
                 (material['id'],),
             ).fetchone()
-        assert first is not None
+        assert first is not None and first[1:] == ('ready', None)
         assert client.post('/api/v3/materials/' + material['id'] + '/retry').status_code == 200
         shift[0] += 60
         wait(client, lambda m: not loading(m))
@@ -686,10 +686,10 @@ def test_retry_keeps_saved_captions_and_download_job(tmp_path):
         assert captions.calls == [VIDEO]
         with psycopg.connect(database_url(tmp_path)) as db:
             second = db.execute(
-                "SELECT j.id,m.id,j.status FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
+                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
                 (material['id'],),
             ).fetchone()
-        assert second is not None and second[0] == first[0] and second[2] == 'done'
+        assert second == first
 
 
 def test_retry_does_not_recheck_saved_subtitles(tmp_path):
@@ -717,10 +717,10 @@ def test_retry_does_not_recheck_saved_subtitles(tmp_path):
         material = wait(client, lambda m: captions_state(m) == 'available' and not loading(m))
         with psycopg.connect(database_url(tmp_path)) as db:
             first = db.execute(
-                "SELECT j.id FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
+                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
                 (material['id'],),
             ).fetchone()
-        assert first is not None
+        assert first is not None and first[1:] == ('ready', None)
         assert client.post('/api/v3/materials/' + material['id'] + '/retry').status_code == 200
         shift[0] += 60
         wait(client, lambda m: not loading(m))
@@ -731,7 +731,7 @@ def test_retry_does_not_recheck_saved_subtitles(tmp_path):
         assert captions.calls == [VIDEO]
         with psycopg.connect(database_url(tmp_path)) as db:
             second = db.execute(
-                "SELECT j.id,j.status,j.reason_code FROM media_files m JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
+                "SELECT m.id,m.status,j.id FROM media_files m LEFT JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=%s AND m.resource_key='youtube:subtitles'",
                 (material['id'],),
             ).fetchone()
-        assert second == (first[0], 'done', None)
+        assert second == first

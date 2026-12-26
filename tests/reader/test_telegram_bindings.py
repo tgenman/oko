@@ -26,6 +26,13 @@ def test_web_binding_needs_no_account_and_duplicates_are_normalized(tmp_path):
         )
         assert response.status_code == 200, response.text
         feed = response.json()['feed_id']
+        assert (
+            client.post(
+                '/api/v3/telegram/connect',
+                json={'feed_id': feed, 'source_locator': 'https://t.me/s/Telegram/392', 'folder': 'Web'},
+            ).status_code
+            == 422
+        )
         assert response.json()['access'] == {
             'kind': 'web',
             'username': 'telegram',

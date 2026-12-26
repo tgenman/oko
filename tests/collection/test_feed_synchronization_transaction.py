@@ -15,7 +15,7 @@ def test_feed_configuration_is_rolled_back_with_caller(tmp_path):
     try:
         feed = store.subscriptions.feeds()[0]['id']
         with transaction(store.db):
-            store.db.execute('UPDATE feeds SET enabled = 0 WHERE id = %s', (feed,))
+            store.db.execute('UPDATE feeds SET url = %s WHERE id = %s', ('stale', feed))
 
         with pytest.raises(RuntimeError, match='owning transaction'):
             store.subscriptions.sync_feeds([feed])
@@ -23,13 +23,19 @@ def test_feed_configuration_is_rolled_back_with_caller(tmp_path):
         with pytest.raises(ValueError, match='abort action'):
             with transaction(store.db):
                 store.subscriptions.sync_feeds([feed])
-                assert store.db.execute('SELECT enabled FROM feeds WHERE id = %s', (feed,)).fetchone()[0] == 1
+                assert (
+                    store.db.execute('SELECT url FROM feeds WHERE id = %s', (feed,)).fetchone()[0]
+                    == 'https://example.test/feed'
+                )
                 raise ValueError('abort action')
-        assert store.db.execute('SELECT enabled FROM feeds WHERE id = %s', (feed,)).fetchone()[0] == 0
+        assert store.db.execute('SELECT url FROM feeds WHERE id = %s', (feed,)).fetchone()[0] == 'stale'
 
         with transaction(store.db):
             store.subscriptions.sync_feeds([feed])
-        assert store.db.execute('SELECT enabled FROM feeds WHERE id = %s', (feed,)).fetchone()[0] == 1
+        assert (
+            store.db.execute('SELECT url FROM feeds WHERE id = %s', (feed,)).fetchone()[0]
+            == 'https://example.test/feed'
+        )
     finally:
         store.db.close()
 

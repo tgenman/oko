@@ -137,7 +137,7 @@ def test_lost_local_file_does_not_turn_into_a_normal_external_notice(tmp_path):
             row = db.execute(
                 "SELECT status,reason_message FROM jobs WHERE kind='download_media' AND item=%s", (media_id,)
             ).fetchone()
-            assert row and tuple(row) == ('done', None)
+            assert row is None
 
 
 def test_external_document_metadata_text_and_restart(tmp_path):

@@ -21,7 +21,6 @@ from oko.processing.codex import CodexClient, DisconnectedCodex
 from oko.processing.codex import status as codex_status
 from oko.processing.contracts import ProcessingError
 from oko.processing.execution import CodexSettings
-from oko.storage.database import INTEGRITY_ERRORS
 from oko.storage.feeds.subscriptions import SubscriptionRepository
 from oko.storage.library.reader_versions import ReaderVersions
 from oko.storage.reading.composition import FolderContents, ReadingComposition
@@ -592,7 +591,7 @@ class ReaderApplication:
                     raise ActionError('missing', 'Результат недоступен для пересоздания')
 
     async def connect_telegram_binding(
-        self, source: str, folder: str, history: InitialHistory | None, feed_id: str | None = None
+        self, source: str, folder: str, history: InitialHistory | None
     ) -> dict[str, Any]:
 
         kind, address = locator(source)
@@ -604,20 +603,9 @@ class ReaderApplication:
             with self.execution.read_access():
                 subscriptions = self.subscriptions
                 duplicates = subscriptions.telegram.owners([(kind, str(address))], active_only=True)
-                if any(identity != feed_id for identity in duplicates):
+                if duplicates:
                     raise TelegramConflict(
                         'duplicate_source', subscriptions.telegram.duplicates(duplicates), 'Источник уже подключён'
-                    )
-                previous = subscriptions.telegram.binding(feed_id) if feed_id else None
-                if feed_id and not previous:
-                    raise TelegramConflict(
-                        'access_immutable', dict(feed_id=feed_id), 'Фид не найден или не имеет привязки Telegram'
-                    )
-                if feed_id and not subscriptions.feed(feed_id):
-                    raise TelegramConflict(
-                        'access_immutable',
-                        dict(feed_id=feed_id),
-                        'Этот сохранённый фид ещё не поддерживает смену доступа',
                     )
         if kind != 'username':
             raise ValueError('Веб-доступ требует публичный username')
@@ -630,29 +618,8 @@ class ReaderApplication:
             raise TelegramConflict('source_unavailable', dict(retry_at=None), error.label, 503) from None
         binding = dict(kind='web', username=info['username'], preview_url=info['preview_url'])
         async with connection.accept() as current:
-            if feed_id:
-                with current.db.access_lock:
-                    binding_changed = current.subscriptions.telegram.binding(feed_id) != previous
-                if binding_changed:
-                    raise TelegramConflict(
-                        'source_identity_conflict',
-                        dict(feed_id=feed_id),
-                        'Привязка изменилась во время проверки; повторите действие',
-                    )
-                try:
-                    with transaction(current.db):
-                        result = current.subscriptions.change_telegram_access(feed_id, binding, info)
-                        current.collection_jobs.change_adapter(feed_id)
-                        self.jobs.invalidate({feed_id})
-                except INTEGRITY_ERRORS:
-                    raise TelegramConflict(
-                        'source_identity_conflict', dict(feed_id=feed_id), 'Внешний ключ уже принадлежит другому фиду'
-                    ) from None
-                await self.jobs.cancel({feed_id}, invalidate=False)
-                self._sources.pop(feed_id, None)
-            else:
-                with transaction(current.db):
-                    result = current.subscriptions.connect_telegram(binding, info, source, folder, history)
+            with transaction(current.db):
+                result = current.subscriptions.connect_telegram(binding, info, source, folder, history)
             self._sync_sources()
             return result
 

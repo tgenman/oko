@@ -8,7 +8,6 @@ import base64
 import binascii
 import hashlib
 import json
-import math
 from typing import Any
 
 from oko.storage.database import Database, expect_row
@@ -28,62 +27,24 @@ class TelegramAccess:
 
     @reading_value
     def _bindings(self, feeds: tuple[str, ...] | None) -> dict[str, dict[str, Any]]:
-        query = 'SELECT feed,binding,binding_raw FROM telegram_bindings'
+        query = 'SELECT feed,binding FROM telegram_bindings'
         params: tuple[list[str], ...] = ()
         if feeds is not None:
             query += ' WHERE feed = ANY(%s)'
             params = (list(feeds),)
-        return {
-            row['feed']: json.loads(row['binding_raw']) if row['binding_raw'] is not None else row['binding']
-            for row in self.db.execute(query, params)
-        }
+        return {row['feed']: row['binding'] for row in self.db.execute(query, params)}
 
     @reading_value
     def binding(self, feed: str) -> dict[str, Any] | None:
-        row = self.db.execute('SELECT binding,binding_raw FROM telegram_bindings WHERE feed = %s', (feed,)).fetchone()
-        return (json.loads(row[1]) if row[1] is not None else row[0]) if row else None
+        row = self.db.execute('SELECT binding FROM telegram_bindings WHERE feed = %s', (feed,)).fetchone()
+        return row[0] if row else None
 
     def put_binding(self, feed: str, binding: dict[str, Any]) -> None:
-        encoded = json.dumps(binding)
-
-        def same(left: Any, right: Any) -> bool:
-            if type(left) is not type(right):
-                return False
-            if isinstance(left, float):
-                return left == right and (left != 0 or math.copysign(1, left) == math.copysign(1, right))
-            if isinstance(left, list):
-                return len(left) == len(right) and all(same(a, b) for a, b in zip(left, right))
-            if isinstance(left, dict):
-                return left.keys() == right.keys() and all(same(value, right[key]) for key, value in left.items())
-            return bool(left == right)
-
-        try:
-            before = json.loads(encoded)
-            pending = [(before, 0)]
-            deep = False
-            while pending:
-                value, depth = pending.pop()
-                if depth >= 900:
-                    deep = True
-                    break
-                if isinstance(value, dict):
-                    pending.extend((part, depth + 1) for part in value.values())
-                elif isinstance(value, list):
-                    pending.extend((part, depth + 1) for part in value)
-            valid = (
-                not deep
-                and expect_row(self.db.execute("SELECT pg_input_is_valid(%s,'jsonb')", (encoded,)).fetchone())[0]
-            )
-            after = expect_row(self.db.execute('SELECT %s::jsonb', (encoded,)).fetchone())[0] if valid else None
-            raw = None if valid and same(before, after) else encoded
-        except (RecursionError, ValueError):
-            raw = encoded
-        native = encoded if raw is None else None
         changed = self.db.execute(
-            """INSERT INTO telegram_bindings (feed,binding,binding_raw,indexed_role) VALUES (%s,%s::jsonb,%s,%s)
-            ON CONFLICT(feed) DO UPDATE SET binding=excluded.binding,binding_raw=excluded.binding_raw,indexed_role=excluded.indexed_role
-            WHERE telegram_bindings.binding::text IS DISTINCT FROM excluded.binding::text OR telegram_bindings.binding_raw IS DISTINCT FROM excluded.binding_raw OR telegram_bindings.indexed_role IS DISTINCT FROM excluded.indexed_role""",
-            (feed, native, raw, binding.get('role')),
+            """INSERT INTO telegram_bindings (feed,binding) VALUES (%s,%s::jsonb)
+            ON CONFLICT(feed) DO UPDATE SET binding=excluded.binding
+            WHERE telegram_bindings.binding IS DISTINCT FROM excluded.binding""",
+            (feed, json.dumps(binding)),
         ).rowcount
         if changed:
             source_changed(self.db)
@@ -138,51 +99,6 @@ class TelegramAccess:
             ]
         )
 
-    def change_access(self, feed: str, binding: dict[str, Any], info: dict[str, Any]) -> None:
-        """Apply verified channel access inside Runtime's acceptance transaction."""
-        row = expect_row(
-            self.db.execute(
-                'SELECT kind,transport,connection,telegram_peer FROM feeds WHERE id = %s',
-                (feed,),
-            ).fetchone()
-        )
-        previous = self.binding(feed)
-        if row['kind'] != 'telegram' or row['transport'] == 'rss' or not previous:
-            raise TelegramConflict('access_immutable', dict(feed_id=feed), 'Способ доступа этого фида изменить нельзя')
-        known_peer = row['telegram_peer']
-        if known_peer is not None and info.get('peer') != known_peer:
-            raise TelegramConflict(
-                'source_identity_conflict', dict(feed_id=feed), 'Не подтверждён прежний канал Telegram'
-            )
-        if info.get('kind') not in (None, 'channel'):
-            raise TelegramConflict(
-                'access_immutable', dict(feed_id=feed), 'Смена доступа поддерживается только для каналов'
-            )
-        aliases = {name.lower() for name in [info.get('username'), *info.get('usernames', [])] if isinstance(name, str)}
-        if previous['kind'] == 'web' and previous['username'].lower() not in aliases:
-            raise TelegramConflict(
-                'source_identity_conflict', dict(feed_id=feed), 'Username прежнего фида не подтверждён клиентом'
-            )
-        owners = [owner for owner in self.conflicts(self.claims(info), info.get('peer')) if owner != feed]
-        if owners:
-            raise TelegramConflict(
-                'source_identity_conflict', dict(feed_id=feed), 'Внешний ключ уже принадлежит другому фиду'
-            )
-        self.put_binding(feed, binding)
-        self.db.execute(
-            "UPDATE feeds SET telegram_peer = %s , telegram_username = %s , transport = NULL , connection = 'connected' , config = %s::jsonb , cursor = '' WHERE id = %s",
-            (
-                info.get('peer', known_peer),
-                info.get('username'),
-                json.dumps(dict(source_kind=info.get('kind', 'channel'))),
-                feed,
-            ),
-        )
-        source_changed(self.db)
-        self.save_metadata(feed, info)
-        for claim in self.claims(info):
-            self.claim(feed, claim, 'explicit access change')
-
     def refresh(self, feed: str, info: dict[str, Any]) -> None:
         claims = self.claims(info)
         with self.db:
@@ -206,12 +122,6 @@ class TelegramAccess:
                 'Группы Telegram пока не поддерживаются; подключите канал',
                 400,
             )
-        if info.get('kind') == 'channel':
-            row = self.db.execute('SELECT config::text AS config FROM feeds WHERE id = %s', (feed,)).fetchone()
-            if row:
-                config = json.loads(row[0])
-                config['source_kind'] = info['kind']
-                self.db.execute('UPDATE feeds SET config = %s::jsonb WHERE id = %s', (json.dumps(config), feed))
         if 'avatar' not in info:
             return
         if info['avatar'] is None:

@@ -1239,10 +1239,6 @@ class TelegramAccess(RootModel[TelegramUnconfiguredAccess | TelegramWebAccess]):
 class TelegramConnectRequest(WireModel):
     model_config = ConfigDict(extra="forbid")
     access: TelegramWebAccessRequest | MISSING = MISSING
-    feed_id: OpaqueId | MISSING = Field(
-        default=MISSING,
-        description="Explicitly change access for this existing Telegram feed. Preserve its settings and publications; verify source identity before applying.",
-    )
     folder: StrictStr = Field(..., max_length=200, min_length=1)
     initial_history: HistoryCountSelection = Field(
         default={"count": "20", "mode": "count"},

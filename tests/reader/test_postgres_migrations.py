@@ -130,7 +130,7 @@ def test_job_execution_settings_rejects_incomplete_snapshots(connections):
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
-        migrate(db, MIGRATIONS)
+        migrate(db, MIGRATIONS[:6])
         with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
             db.execute("INSERT INTO jobs(kind,item,execution_settings) VALUES ('filter','broken','{}')")
 
@@ -234,8 +234,8 @@ def test_problem_start_survives_the_removal_of_saved_problems(connections):
         db.execute(
             "INSERT INTO reader_action_results(id,identity,body,started,result) VALUES ('a','a','{}',1,'pending')"
         )
-        migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS)
+        migrate(db, MIGRATIONS[:6])
+        verify(db, MIGRATIONS[:6])
         assert dict(db.execute('SELECT item,problem_since FROM jobs').fetchall()) == {
             'known': 100,
             'queued': 600,
@@ -255,7 +255,7 @@ def test_typed_history_preserves_populated_release_and_rejects_invalid_writes(co
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
-        migrate(db, MIGRATIONS[:-3])
+        migrate(db, MIGRATIONS[:3])
         db.execute("""INSERT INTO feeds(id,initial_history_expected,initial_history_run)
             SELECT 'feed-'||n,true,'run-'||n FROM generate_series(1,189) n""")
         db.execute("""INSERT INTO initial_history(feed,selection,frozen,paused,scan_complete)
@@ -279,12 +279,12 @@ def test_typed_history_preserves_populated_release_and_rejects_invalid_writes(co
         db.execute("""INSERT INTO history_deferred_events(feed,item,transitions)
             VALUES ('feed-1','post-189','{}')""")
         with pytest.raises(psycopg.errors.RaiseException, match='deferred'):
-            migrate(db, MIGRATIONS)
+            migrate(db, MIGRATIONS[:6])
         assert db.execute('SELECT count(*) FROM history_deferred_events').fetchone() == (1,)
         db.execute('DELETE FROM history_deferred_events')
         db.execute("UPDATE history_members SET outcome='unsupported' WHERE item='post-1'")
         with pytest.raises(psycopg.errors.RaiseException, match='outcome'):
-            migrate(db, MIGRATIONS)
+            migrate(db, MIGRATIONS[:6])
         db.execute("UPDATE history_members SET outcome='loaded' WHERE item='post-1'")
         saved = db.execute("SELECT selection FROM initial_history WHERE feed='feed-2'").fetchone()[0]
         for bad in (
@@ -303,10 +303,10 @@ def test_typed_history_preserves_populated_release_and_rejects_invalid_writes(co
                 (saved, json.dumps(bad)),
             )
             with pytest.raises(psycopg.Error, match='134|warnings'):
-                migrate(db, MIGRATIONS)
+                migrate(db, MIGRATIONS[:6])
         db.execute("UPDATE initial_history SET selection=%s WHERE feed='feed-2'", (saved,))
-        migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS)
+        migrate(db, MIGRATIONS[:6])
+        verify(db, MIGRATIONS[:6])
         assert db.execute("""SELECT count(*) FROM initial_history WHERE requested=5 AND resume=17
             AND frozen=1 AND paused=0 AND scan_complete=1""").fetchone() == (189,)
         assert db.execute("""SELECT run,restore_unread,warnings,discovery_error,discovery_retry_at,requests,stop_reason,waiting
@@ -367,20 +367,20 @@ def test_typed_history_rejects_unfinished_or_ownerless_missing_publications_atom
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
-        migrate(db, MIGRATIONS[:-3])
+        migrate(db, MIGRATIONS[:3])
         db.execute("INSERT INTO feeds(id,initial_history_expected) VALUES ('finished',true), ('inflight',true)")
         db.execute("""INSERT INTO initial_history(feed,selection,frozen,scan_complete)
             SELECT id,'{"mode":"count","count":5}',1,1 FROM feeds""")
         db.execute("""INSERT INTO history_members(feed,item,outcome) VALUES
             ('finished','old','viewed'),('inflight','missing','loaded'),('orphan','lost','incomplete')""")
         with pytest.raises(psycopg.errors.RaiseException, match='without its history'):
-            migrate(db, MIGRATIONS)
+            migrate(db, MIGRATIONS[:6])
         assert db.execute('SELECT count(*) FROM history_members').fetchone() == (3,)
         db.execute("DELETE FROM history_members WHERE feed='orphan'")
         db.execute("UPDATE initial_history SET frozen=%s,scan_complete=%s WHERE feed='inflight'", (frozen, complete))
         with pytest.raises(psycopg.errors.RaiseException, match='unfinished.*inflight'):
-            migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS[:-3])
+            migrate(db, MIGRATIONS[:6])
+        verify(db, MIGRATIONS[:3])
         assert db.execute('SELECT item,outcome FROM history_members ORDER BY item').fetchall() == [
             ('missing', 'loaded'),
             ('old', 'viewed'),
@@ -427,7 +427,7 @@ def test_release_136_preserves_results_and_codex_retries(connections):
     from oko.storage.postgres_schema import MIGRATIONS
 
     with connections() as db:
-        migrate(db, MIGRATIONS[:-1])
+        migrate(db, MIGRATIONS[:5])
         db.execute("INSERT INTO feeds(id) VALUES ('saved')")
         db.execute("""INSERT INTO settings(field,value) VALUES ('processor','"codex"'),('theses','true')""")
         db.execute("""INSERT INTO state(key,value) VALUES ('processor:llamacpp','old'),('processor:codex','saved')""")
@@ -439,13 +439,7 @@ def test_release_136_preserves_results_and_codex_retries(connections):
                    ('theses','sample','pending','{"input_hash":"next","public_ai":true}',
                     '{"generation":2,"parameters":{"processor":"codex","model":"saved","fast":true,"reasoning_effort":"low"}}')""")
         before = db.execute('SELECT to_jsonb(p) FROM publications p').fetchall()
-        migrate(db, MIGRATIONS)
-        verify(db, MIGRATIONS)
-        assert db.execute('SELECT to_jsonb(p) FROM publications p').fetchall() == before
-        assert db.execute('SELECT field,value FROM settings').fetchall() == [('theses', True)]
-        assert db.execute("SELECT key,value FROM state WHERE key LIKE 'processor:%%'").fetchall() == [
-            ('processor:codex', 'saved')
-        ]
+        migrate(db, MIGRATIONS[:6])
         assert db.execute(
             'SELECT kind,status,input_snapshot,execution_settings FROM jobs ORDER BY kind'
         ).fetchall() == [
@@ -457,3 +451,83 @@ def test_release_136_preserves_results_and_codex_retries(connections):
                 {'generation': 2, 'parameters': {'model': 'saved', 'fast': True, 'reasoning_effort': 'low'}},
             ),
         ]
+        db.execute("""UPDATE jobs SET payload='{"input_revision":"saved"}'""")
+        migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS)
+        assert db.execute('SELECT to_jsonb(p) FROM publications p').fetchall() == before
+        assert db.execute('SELECT field,value FROM settings').fetchall() == [('theses', True)]
+        assert db.execute("SELECT key,value FROM state WHERE key LIKE 'processor:%%'").fetchall() == [
+            ('processor:codex', 'saved')
+        ]
+        assert db.execute('SELECT kind,status FROM jobs ORDER BY kind').fetchall() == [
+            ('filter', 'done'),
+            ('theses', 'pending'),
+        ]
+
+
+def test_release_137_removes_only_idle_jobs(connections):
+    from oko.storage.postgres_schema import MIGRATIONS
+
+    with connections() as db:
+        migrate(db, MIGRATIONS[:6])
+        db.execute("""INSERT INTO feeds(id,kind,transport,original_urls,title,identity,public_ai)
+            SELECT 'f'||n,'rss','rss',ARRAY['https://example.test/'||n],'Feed','feed'||n,1 FROM generate_series(1,189) n;
+            INSERT INTO settings(field,value) VALUES ('theses','false'),('prompt_filters','""');
+            INSERT INTO publications(id,platform,external_id,feed_id,content,status)
+            SELECT 'p'||n,'rss','p'||n,'f1','{"blocks":[{"type":"text","role":"body","text":"Saved"}]}','ready'
+            FROM generate_series(1,20683) n;
+            INSERT INTO initial_history(feed,requested) VALUES ('f1',20);
+            INSERT INTO history_members(feed,item) VALUES ('f1','p1');
+            INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status,storage_key)
+            SELECT 'm'||n,'p'||n,'image','local','image','ready','file'||n FROM generate_series(1,20408) n;
+            INSERT INTO media_files(id,publication_id,resource_key,source_locator,name,status)
+            VALUES ('pending','p1','other','local','file','pending_download');
+            INSERT INTO jobs(kind,item,status,payload,input_snapshot)
+            SELECT 'theses',id,'blocked','{"input_revision":"rev"}','{"input_hash":"hash"}' FROM publications;
+            INSERT INTO jobs(kind,item,status)
+            SELECT 'theses','removed'||n,'cancelled' FROM generate_series(1,1809) n
+            UNION ALL SELECT 'fetch','removed'||n,'cancelled' FROM generate_series(1,467) n
+            UNION ALL SELECT 'fetch','p'||n,'done' FROM generate_series(1,690) n
+            UNION ALL SELECT 'download_media','m'||n,'done' FROM generate_series(1,35838) n
+            UNION ALL SELECT 'download_media','removed'||n,'cancelled' FROM generate_series(1,58) n
+            UNION ALL SELECT 'download_media','pending','pending'
+            UNION ALL SELECT 'discover',id,CASE WHEN id='f1' THEN 'pending' ELSE 'done' END FROM feeds;
+            INSERT INTO jobs(kind,item,status,reason_code,reason_message)
+            SELECT 'fetch','p'||n,'unavailable','source-error','unavailable' FROM generate_series(691,969) n;
+            INSERT INTO jobs(kind,item,status,payload)
+            SELECT 'fetch','p'||n,'done','{"historical_external_media_reason":"old"}' FROM generate_series(970,998) n;
+            """)
+        assert db.execute('SELECT count(*) FROM jobs').fetchone() == (60043,)
+        before = db.execute("""SELECT id,kind,item,status,generation,reason_message FROM jobs
+            WHERE status IN ('unavailable','pending') OR kind='discover' ORDER BY id""").fetchall()
+        migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS)
+        assert (
+            db.execute('SELECT id,kind,item,status,generation,reason_message FROM jobs ORDER BY id').fetchall()
+            == before
+        )
+        assert (
+            db.execute("""SELECT (SELECT count(*) FROM publications),(SELECT count(*) FROM media_files),
+            (SELECT count(*) FROM feeds),(SELECT count(*) FROM history_members),(SELECT count(*) FROM settings)""").fetchone()
+            == (20683, 20409, 189, 1, 2)
+        )
+        db.execute("INSERT INTO jobs(kind,item) VALUES ('fetch','p20683')")
+        db.execute("DELETE FROM publications WHERE id='p20683'")
+        assert db.execute("SELECT 1 FROM jobs WHERE item='p20683'").fetchone() is None
+
+
+def test_release_137_rejects_unowned_work_and_missing_revision(connections):
+    from oko.storage.postgres_schema import MIGRATIONS
+
+    with connections() as db:
+        migrate(db, MIGRATIONS[:6])
+        db.execute("INSERT INTO jobs(kind,item) VALUES ('download_media','missing')")
+        with pytest.raises(psycopg.Error, match='without media file'):
+            migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS[:6])
+        db.execute('DELETE FROM jobs')
+        db.execute("INSERT INTO publications(id,platform,external_id) VALUES ('p','rss','p')")
+        db.execute("""INSERT INTO jobs(kind,item,input_snapshot) VALUES ('filter','p','{"input_hash":"x"}')""")
+        with pytest.raises(psycopg.errors.CheckViolation, match='jobs_processing_revision'):
+            migrate(db, MIGRATIONS)
+        verify(db, MIGRATIONS[:6])

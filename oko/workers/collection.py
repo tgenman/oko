@@ -219,7 +219,7 @@ class CollectionWorker:
         with current.db.access_lock:
             return float(current.subscriptions.telegram_http_settings()['value'])
 
-    def _finish_collection(self, job: Job, error: BaseException | None = None) -> None:
+    def _finish_collection(self, job: Job, error: BaseException | None = None, *, completed: bool = False) -> None:
         current = self.execution.require_store()
         attempt = self.jobs._collection_active.get(job.id)
         if not attempt or attempt.job.generation != job.generation:
@@ -237,7 +237,9 @@ class CollectionWorker:
             dict(error=details, requests=capture.requests, request_count=capture.request_count)
         )
         elapsed = max(0.0, self._clock() - attempt.started)
-        current.collection_status.finish(job, attempt.feed, deepcopy(attempt.saved), elapsed, observation)
+        current.collection_status.finish(
+            job, attempt.feed, deepcopy(attempt.saved), elapsed, observation, completed=completed
+        )
 
         def committed() -> None:
             if self.jobs._collection_active.get(job.id) is attempt:
@@ -471,7 +473,7 @@ class CollectionWorker:
                             else:
                                 current.jobs.finish(job)
                             current.fault('collection_after_finish')
-                            self._finish_collection(job, collection_error)
+                            self._finish_collection(job, collection_error, completed=collection_error is None)
                             current.subscriptions.feed_status(
                                 feed, error=None, gap=observation.gap, changes=observation.changes
                             )
@@ -806,7 +808,9 @@ class CollectionWorker:
                     owner = current.media.owner(job.item)
                     if owner:
                         current.queue.enqueue_fetch(owner)
-            self._finish_collection(job, error)
+            self._finish_collection(
+                job, error, completed=issue.kind == AdapterErrorKind.notice and issue.code != 'subtitles-unavailable'
+            )
 
     async def _execute_media(self, job: Job, capture: Capture) -> None:
         async with self.execution._actions:
@@ -821,7 +825,7 @@ class CollectionWorker:
                         current.jobs.finish(job)
                     return
                 feed = current.media.item_feed(owner)
-                download = media.begin(job.item, str(job.id) + '-' + str(job.generation), current.queue.manual(job))
+                download = media.begin(job.item, str(job.id) + '-' + str(job.generation))
                 if download is None:
                     with current.queue.transaction(self._live):
                         current.jobs.finish(job)
@@ -863,13 +867,11 @@ class CollectionWorker:
                             return
                         current.acceptance.accept(job.item, download, actual, staged)
                         current.jobs.finish(job)
-                        if staged[0] != job.item:
-                            current.collection_jobs.retarget_completed_media(job, staged[0], download.publication_id)
                         if download.media.key == 'youtube:subtitles':
                             current.processing.reconcile_accepted_item(download.publication_id)
                         if caption_attempt and caption_attempt.attempted:
                             current.youtube.completed()
-                        self._finish_collection(job)
+                        self._finish_collection(job, completed=True)
                     current.fault('after_media_commit')
         except CaptionsDeferred:
             pass
@@ -947,13 +949,6 @@ class CollectionWorker:
             now = self._clock()
             if now - self._last_media_cleanup >= 3600:
                 self.execution._store.media.cleanup()
-                for retired, key in self.execution._store.collection_jobs.retired_media_jobs():
-                    if (
-                        retired.id not in self.jobs._collection_active
-                        and self.execution._store.media.retired_file_cleaned(key)
-                    ):
-                        with self.execution._store.queue.transaction(self._live):
-                            self.execution._store.collection_jobs.finish_retired_media_cleanup(retired, key)
                 self._last_media_cleanup = now
             self._sync_sources()
             if now - self._last_collection >= self._collection_interval:

@@ -48,13 +48,13 @@ _FEED_COLUMNS = ','.join('f.' + name for name in READER_FEED_COLUMNS)
 _BATCH_FEED = (
     'SELECT '
     + _FEED_COLUMNS
-    + """, b.binding AS reader_binding,b.binding_raw AS reader_binding_raw,
+    + """,
     COALESCE((SELECT jsonb_agg(jsonb_build_array(
         CASE WHEN s.feed_id IS NOT NULL THEN 'feed' WHEN s.folder_id IS NOT NULL THEN 'folder' ELSE 'oko' END,
         COALESCE(s.feed_id,s.folder_id,'global'), s.field, s.value))
               FROM settings s WHERE (s.folder_id IS NULL AND s.feed_id IS NULL)
                  OR s.folder_id = f.folder_id OR s.feed_id = f.id), '[]'::jsonb) AS reader_settings
-    FROM feeds f LEFT JOIN telegram_bindings b ON b.feed = f.id"""
+    FROM feeds f"""
 )
 
 
@@ -98,8 +98,14 @@ def material_inputs(db: Database, identities: set[str], *, cards_only: bool = Fa
     for start in range(0, len(ids), 400):
         batch = ids[start : start + 400]
         value.items.update({r['id']: r for r in db.execute(_ITEM + ' WHERE i.id = ANY(%s)', (batch,))})
+        # A cached ANY plan chosen for an empty queue scans every new job
+        # against every ID while a settings change grows the queue.
         for r in db.execute(
-            "SELECT j . * , coalesce ( m . publication_id , j . item ) AS reader_item FROM jobs j LEFT JOIN media_files m ON j . kind = 'download_media' AND m . id = j . item WHERE j . item = ANY ( %s ) UNION SELECT j . * , m . publication_id AS reader_item FROM media_files m JOIN jobs j ON j . kind = 'download_media' AND m . id = j . item WHERE m . publication_id = ANY ( %s )",
+            """SELECT j.*,j.item AS reader_item FROM jobs j JOIN unnest(%s::text[]) AS ids(id) ON ids.id=j.item
+            WHERE j.kind<>'download_media'
+            UNION ALL
+            SELECT j.*,m.publication_id AS reader_item FROM media_files m
+            JOIN jobs j ON j.kind='download_media' AND j.item=m.id WHERE m.publication_id=ANY(%s)""",
             (batch, batch),
         ):
             if r['kind'] == 'download_media':

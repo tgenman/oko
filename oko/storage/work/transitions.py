@@ -14,18 +14,6 @@ def resume_codex(db: Database) -> Cursor:
     )
 
 
-def retire(db: Database, removed: list[str], targets: str) -> Cursor:
-    return execute(
-        db,
-        f"""INSERT INTO jobs(kind,item,status,payload)
-            {targets}
-                ON CONFLICT(kind,item) DO UPDATE SET status='cancelled',generation=jobs.generation+1,
-                  reason_code=NULL,reason_message=NULL,problem_since=NULL,
-                  payload=jsonb_set(jobs.payload,'{{retired_media_key}}',excluded.payload->'retired_media_key')""",
-        (removed,),
-    )
-
-
 def recover_download(db: Database, media_id: str | None) -> Cursor:
     return execute(
         db,
@@ -58,6 +46,10 @@ def unblock(db: Database, kind: str, item: str) -> Cursor:
     )
 
 
+def discard(db: Database, kind: str, items: list[str]) -> Cursor:
+    return execute(db, 'DELETE FROM jobs WHERE kind=%s AND item=ANY(%s)', (kind, items))
+
+
 def block(db: Database, kind: str, item: str) -> Cursor:
     return execute(db, "UPDATE jobs SET status='blocked' WHERE kind=%s AND item=%s AND status='pending'", (kind, item))
 
@@ -87,13 +79,6 @@ def retry_stage(db: Database, signature: str, kind: str, item: str) -> Cursor:
         db,
         "UPDATE jobs SET status = 'pending' , input_snapshot=jsonb_build_object('input_hash',%s::text), next = CASE WHEN wait_scope IS NOT NULL THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL THEN retry_at ELSE NULL END , reason_code = NULL , reason_message = NULL , problem_since = NULL , generation = generation + 1 WHERE kind = %s AND item = %s",
         (signature, kind, item),
-    )
-
-
-def backfill(db: Database, revision: str, identity: int) -> Cursor:
-    return db.execute(
-        "UPDATE jobs SET payload=jsonb_set(payload,'{input_revision}',to_jsonb(%s::text)) WHERE id=%s",
-        (revision, identity),
     )
 
 
@@ -147,11 +132,17 @@ def batch(
 
 
 def finish(db: Database, job: Job, reason_code: str | None, reason_message: str | None, carries_reason: bool) -> Cursor:
+    if job.kind in ('download_media', 'fetch') and reason_code is None and reason_message is None:
+        return execute(
+            db,
+            "DELETE FROM jobs WHERE id=%s AND generation=%s AND status='running' AND kind=%s AND item=%s",
+            (job.id, job.generation, job.kind, job.item),
+        )
     return execute(
         db,
         "UPDATE jobs SET status='done',reason_code=%s,reason_message=%s,problem_since="
         + (problem_since() if carries_reason else 'NULL')
-        + ",manual_once=false,retry_at=NULL,retry_delay=0,wait_scope=NULL WHERE id=%s AND generation=%s AND status='running' AND kind=%s AND item=%s",
+        + ",retry_at=NULL,retry_delay=0,wait_scope=NULL WHERE id=%s AND generation=%s AND status='running' AND kind=%s AND item=%s",
         (
             reason_code,
             reason_message,
@@ -161,18 +152,6 @@ def finish(db: Database, job: Job, reason_code: str | None, reason_message: str 
             job.kind,
             job.item,
         ),
-    )
-
-
-def remove_retired(db: Database, job: Job, key: str | None, targets: str) -> Cursor:
-    return execute(
-        db,
-        """DELETE FROM jobs j WHERE j.id=%s AND j.kind='download_media'
-            AND j.item=%s AND j.generation=%s AND j.status<>'running' AND j.payload ? 'retired_media_key'
-            AND j.payload->>'retired_media_key' IS NOT DISTINCT FROM %s
-            """
-        + targets,
-        (job.id, job.item, job.generation, key),
     )
 
 
@@ -202,7 +181,21 @@ def block_attempt(db: Database, identity: int, generation: int) -> Cursor:
     )
 
 
-def stop(db: Database, identity: int, generation: int, transition: str) -> Cursor:
+def stop(db: Database, identity: int, generation: int, *, cancelled: bool) -> Cursor:
+    if cancelled:
+        transition = (
+            "status='cancelled',generation=generation+1,reason_code=NULL,reason_message=NULL,problem_since=NULL"
+        )
+    else:
+        transition = "status='blocked'"
+        removed = execute(
+            db,
+            """DELETE FROM jobs WHERE id=%s AND generation=%s AND status='running'
+            AND reason_code IS NULL AND reason_message IS NULL AND wait_scope IS NULL""",
+            (identity, generation),
+        )
+        if removed.rowcount:
+            return removed
     return execute(
         db,
         f"UPDATE jobs SET {transition} WHERE id = %s AND generation = %s AND status = 'running'",
@@ -233,7 +226,7 @@ def refresh_discovery(db: Database, now: float, wall: float, feed: str) -> Curso
 def retry_fetch(db: Database, now: float, wall: float, item: str) -> Cursor:
     return execute(
         db,
-        "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , manual_once = CASE WHEN ( status = 'done' AND reason_message IS NOT NULL ) THEN true ELSE manual_once END , status = 'pending' , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'fetch' AND item = %s",
+        "UPDATE jobs SET queued_wall = CASE WHEN kind IN ('discover','fetch','download_media') AND status != 'pending' THEN extract(epoch FROM clock_timestamp()) ELSE queued_wall END , status = 'pending' , reason_code = NULL , reason_message = NULL , problem_since = NULL , next = CASE WHEN reason_code LIKE '%%FloodWaitError' OR reason_code = 'youtube-admission' OR ( wait_scope IS NOT NULL AND retry_at > %s ) THEN next ELSE 0 END , retry_at = CASE WHEN wait_scope IS NOT NULL AND retry_at > %s THEN retry_at ELSE NULL END , generation = generation + 1 WHERE kind = 'fetch' AND item = %s",
         (now, wall, item),
     )
 
@@ -255,24 +248,12 @@ def rebuild(db: Database, item: str, wall: float) -> Cursor:
     )
 
 
-def manual_fetch(db: Database, item: str) -> Cursor:
-    return db.execute("UPDATE jobs SET manual_once = true WHERE kind = 'fetch' AND item = %s", (item,))
-
-
 def claim(db: Database, identity: int, generation: int) -> Cursor:
     return execute(
         db,
-        """UPDATE jobs SET status='running',attempt=attempt+1,generation=1+greatest(generation,
-                coalesce((SELECT value::bigint FROM state WHERE key='job-dispatch-generation'),0))
+        """UPDATE jobs SET status='running',attempt=attempt+1,generation=generation+1
             WHERE id=%s AND status='pending' AND generation=%s RETURNING id,kind,item,generation""",
         (identity, generation),
-    )
-
-
-def dispatch(db: Database, generation: str) -> Cursor:
-    return db.execute(
-        "INSERT INTO state VALUES ( 'job-dispatch-generation' , %s ) ON CONFLICT ( key ) DO UPDATE SET value = excluded . value",
-        (generation,),
     )
 
 
@@ -347,25 +328,6 @@ def fetch_if_done(db: Database, item: str) -> Cursor:
     )
 
 
-def cancel_downloads(db: Database, feed: str, targets: str) -> Cursor:
-    return execute(
-        db,
-        "UPDATE jobs SET status='cancelled', generation=generation+1, reason_message=NULL, reason_code=NULL, problem_since=NULL, retry_at = NULL , retry_delay = 0 , wait_scope = NULL , next = 0 WHERE kind = 'download_media' "
-        + targets,
-        (feed,),
-    )
-
-
-def fetch_all(db: Database, feed: str, targets: str) -> Cursor:
-    return execute(
-        db,
-        'INSERT INTO jobs ( kind , item , queued_wall ) '
-        + targets
-        + " ON CONFLICT ( kind , item ) DO UPDATE SET queued_wall = CASE WHEN jobs.kind IN ('discover','fetch','download_media') AND jobs.status != 'pending' THEN excluded.queued_wall ELSE jobs.queued_wall END , status = 'pending' , generation = jobs . generation + 1 , next = 0 , retry_at = NULL , retry_delay = 0 , wait_scope = NULL , reason_message = NULL , reason_code = NULL , problem_since = NULL",
-        (feed,),
-    )
-
-
 def retry_download(db: Database, item: str, wall: float) -> Cursor:
     return execute(
         db,
@@ -411,6 +373,8 @@ def invalidate(db: Database, wall: float, ids: list[int]) -> Cursor:
 
 
 def rebuilt_media(db: Database, item: str, code: str | None, message: str | None) -> Cursor:
+    if code is None:
+        return discard(db, 'download_media', [item])
     return execute(
         db,
         """INSERT INTO jobs(kind,item,status,reason_code,reason_message) VALUES ('download_media',%s,'done',%s,%s)
@@ -459,7 +423,7 @@ def cancel_unavailable(db: Database, item: str, targets: str) -> Cursor:
 def complete_media(db: Database, identity: int) -> Cursor:
     return execute(
         db,
-        "UPDATE jobs SET status='done',reason_code=NULL,reason_message=NULL,problem_since=NULL WHERE id=%s AND status='unavailable' AND reason_code='media-metadata-changed'",
+        "DELETE FROM jobs WHERE id=%s AND status='unavailable' AND reason_code='media-metadata-changed'",
         (identity,),
     )
 
@@ -487,19 +451,6 @@ def save_attempt(db: Database, feed: str, data: str, job: int) -> Cursor:
 def clear_attempts(db: Database, feed: str) -> Cursor:
     return db.execute(
         "UPDATE jobs SET feed_id=NULL, collection_attempt=NULL WHERE status='done' AND (reason_message IS NULL OR (kind='download_media' AND reason_code='subtitles_absent')) AND feed_id=%s AND collection_attempt IS NOT NULL",
-        (feed,),
-    )
-
-
-def invalidate_adapter(db: Database, feed: str, targets: str) -> Cursor:
-    return execute(
-        db,
-        f"""INSERT INTO jobs(kind,item,status,reason_code,reason_message,problem_since)
-            {targets}
-            ON CONFLICT(kind,item) DO UPDATE SET status='unavailable',generation=jobs.generation+1,
-                reason_code=excluded.reason_code,
-                reason_message=excluded.reason_message,problem_since="""
-        + problem_since('excluded.reason_code'),
         (feed,),
     )
 

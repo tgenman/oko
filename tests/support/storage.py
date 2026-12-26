@@ -151,20 +151,20 @@ def clone_database(source: Path, destination: Path) -> None:
         target_row = target.execute('SELECT current_schema()').fetchone()
         assert target_row is not None
         target_schema = target_row[0]
-        tables = [
-            r[0]
-            for r in target.execute(
-                "SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename!='oko_schema_migrations'"
-            )
-        ]
+        tables = dict(
+            target.execute("""SELECT table_name,array_agg(column_name::text ORDER BY ordinal_position)
+            FROM information_schema.columns WHERE table_schema=current_schema()
+                AND table_name<>'oko_schema_migrations' AND is_generated='NEVER' GROUP BY table_name""").fetchall()
+        )
         target.execute('SET LOCAL session_replication_role=replica')
         target.execute(
             sql.SQL('TRUNCATE {}').format(sql.SQL(',').join(sql.Identifier(target_schema, name) for name in tables))
         )
-        for name in tables:
+        for name, fields in tables.items():
+            columns = sql.SQL(',').join(map(sql.Identifier, fields))
             target.execute(
-                sql.SQL('INSERT INTO {} OVERRIDING SYSTEM VALUE SELECT * FROM {}').format(
-                    sql.Identifier(target_schema, name), sql.Identifier(source_schema, name)
+                sql.SQL('INSERT INTO {} ({}) OVERRIDING SYSTEM VALUE SELECT {} FROM {}').format(
+                    sql.Identifier(target_schema, name), columns, columns, sql.Identifier(source_schema, name)
                 )
             )
         for table, column in target.execute(

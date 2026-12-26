@@ -148,9 +148,7 @@ def save_material(store: Store, job: Job, material: PublicationContent) -> None:
     ).fetchone():
         media_job = claim_job(store, store.clock(), feeds=[store.media.item_feed(job.item)], media_only=True)
         assert media_job is not None
-        download = store.media.begin(
-            media_job.item, str(media_job.id) + '-' + str(media_job.generation), store.queue.manual(media_job)
-        )
+        download = store.media.begin(media_job.item, str(media_job.id) + '-' + str(media_job.generation))
         assert download is not None
         try:
             with MediaOutput(download.temporary, lambda: store.queue.valid(media_job)) as output:

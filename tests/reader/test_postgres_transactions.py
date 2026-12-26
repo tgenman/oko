@@ -33,6 +33,7 @@ def test_one_commit_publishes_data_and_callbacks_to_an_independent_reader(databa
         with transaction(writer):
             writer.execute("INSERT INTO state VALUES ('test','saved')")
             with writer:
+                writer.execute("INSERT INTO publications(id,platform,external_id) VALUES ('article','rss','article')")
                 writer.execute("INSERT INTO jobs(kind,item) VALUES ('fetch','article')")
             writer.after_commit(
                 lambda: callbacks.append(reader.execute("SELECT value FROM state WHERE key='test'").fetchone()[0])

@@ -12,10 +12,6 @@ class Recovery:
     def _recover_steps(self, *, startup: bool) -> Generator[None, None, None]:
         initial = startup
         while True:
-            # Legacy attempts need their revision before direct reconciliation,
-            # otherwise a saved terminal outcome could be mistaken for new input.
-            if startup:
-                yield from self.processing.backfill_processing_steps()
             yield from self.processing.recovery_steps(seed=initial)
             initial = False
             # User commands may have changed settings or membership between steps.

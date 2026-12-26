@@ -373,11 +373,7 @@ def test_interrupted_attempt_uses_new_model_on_next_attempt(postgres_url, tmp_pa
             assert job is not None
             prepared = store.results.prepare(item, 'filter')
             assert prepared.input is not None
-            store.queue.save_execution(
-                job,
-                prepared.input.input_hash,
-                {'model': 'test-small', 'reasoning_effort': 'low', 'fast': False},
-            )
+            store.jobs.save_input(job, prepared.input)
         storage_action(
             store.effects, 'configure_codex', CodexSettings.model_validate(configuration('test-large', 'high'))
         )

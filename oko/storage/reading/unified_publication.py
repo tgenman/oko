@@ -58,6 +58,17 @@ def project(db: Database, root: Path, item: str, now: float, wall: float) -> dic
             if block.get('type') == 'media' and block.get('presentation') == 'circle'
         }
         for file in inputs.media.get(identity, []):
+            if file['status'] == 'ready' and file['reader_job_id'] is None:
+                jobs.append(
+                    dict(
+                        operation='download_media',
+                        object_id=file['id'],
+                        status='done',
+                        reason_code=None,
+                        reason_message=None,
+                        retry_at=None,
+                    )
+                )
             role = roles.get(file['id'], 'attachment')
             url = (
                 '/api/v3/materials/' + identity + '/media/' + file['id']

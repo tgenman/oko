@@ -94,18 +94,17 @@ def test_settings_reenable_blocked_processing_with_same_input(tmp_path, postgres
         before = store.db.execute(
             "SELECT id,input_snapshot FROM jobs WHERE kind='filter' AND item=%s", (item,)
         ).fetchone()
-        for enabled, expected in [(False, 'blocked'), (True, 'pending')]:
+        for enabled, expected in [(False, None), (True, 'pending')]:
             with transaction(store.db):
                 subscription_action(store, 'update_settings', 'feed', 'fixture', Overrides(filter_enabled=enabled))
                 storage_action(store.effects, 'settings_changed', 'feed', 'fixture')
             after = store.db.execute(
-                'SELECT id,input_snapshot,status FROM jobs WHERE id=%s', (before['id'],)
+                "SELECT input_snapshot,status FROM jobs WHERE kind='filter' AND item=%s", (item,)
             ).fetchone()
-            assert (after['id'], after['input_snapshot'], after['status']) == (
-                before['id'],
-                before['input_snapshot'],
-                expected,
-            )
+            if expected is None:
+                assert after is None
+            else:
+                assert tuple(after) == (before['input_snapshot'], expected)
     finally:
         store.db.close()
 

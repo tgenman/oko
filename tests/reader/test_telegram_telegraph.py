@@ -95,7 +95,7 @@ def test_direct_articles_are_complete_local_and_unique_without_recursive_crawlin
         assert any(media['id'] in article_media and media['url'] is not None for media in partial['media'])
         with database(tmp_path) as db:
             db.execute(
-                "UPDATE jobs SET status='unavailable',reason_code='article-unavailable',reason_message='Article access restricted' WHERE kind='fetch' AND item=(SELECT id FROM publications WHERE platform='telegraph' AND title='Title One')"
+                "INSERT INTO jobs(kind,item,status,reason_code,reason_message) SELECT 'fetch',id,'unavailable','article-unavailable','Article access restricted' FROM publications WHERE platform='telegraph' AND title='Title One'"
             )
         partial = client.get('/api/v3/publication/' + identity).json()
         assert 'Article access restricted' in reasons(partial)

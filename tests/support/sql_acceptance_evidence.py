@@ -52,7 +52,7 @@ def archive_evidence():
                 "INSERT INTO history_members ( feed , item ) VALUES ( 'fixture' , %s )",
                 [(f'archive-{n}',) for n in range(20000)],
             )
-            s.db.execute("INSERT INTO jobs(kind,item) VALUES ('filter','pending')")
+            s.db.execute("INSERT INTO jobs(kind,item) VALUES ('filter','archive-1')")
             analyze(s.db)
         operations = {
             'unviewed': (

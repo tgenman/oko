@@ -136,10 +136,10 @@ class MediaFiles:
             is not None
         )
 
-    def begin(self, identity: str, attempt: str, revalidate: bool) -> MediaDownload | None:
+    def begin(self, identity: str, attempt: str) -> MediaDownload | None:
         row = self.db.execute(
-            "SELECT m . * , i . platform , i . external_id , i . url FROM media_files m JOIN publications i ON i . id = m . publication_id WHERE m . id = %s AND ( m . status = 'pending_download' OR m . status = 'ready' AND %s = 1 ) ",
-            (identity, revalidate),
+            "SELECT m . * , i . platform , i . external_id , i . url FROM media_files m JOIN publications i ON i . id = m . publication_id WHERE m . id = %s AND m.status='pending_download'",
+            (identity,),
         ).fetchone()
         if row is None:
             return None
@@ -226,12 +226,6 @@ class MediaFiles:
     def release(self, download: MediaDownload) -> None:
         self.active_paths.difference_update((download.temporary, download.final))
         download.temporary.unlink(missing_ok=True)
-
-    def retired_file_cleaned(self, key: str | None) -> bool:
-        if key is None:
-            return True
-        path = resolve_key(self.root, key)
-        return bool(path is not None and path not in self.active_paths and not path.exists() and not path.is_symlink())
 
     def cleanup(self) -> None:
         """Runs under Runtime's file admission, outside a database transaction."""
